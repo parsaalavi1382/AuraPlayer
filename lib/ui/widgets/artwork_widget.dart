@@ -1,0 +1,232 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/metadata/metadata_scanner.dart';
+import '../../core/providers/app_providers.dart';
+import '../../models/track.dart';
+import '../theme/aura_theme.dart';
+
+/// Displays extracted album artwork for a [Track] with High-DPI scaling,
+/// sibling-album fallback, vector vinyl disc placeholder (matching `disc.svg`),
+/// and optional animated 3-bar equalizer overlay during active playback.
+class ArtworkWidget extends ConsumerWidget {
+  final Track? track;
+  final double size;
+  final double borderRadius;
+  final bool isPlayingOverlay;
+
+  const ArtworkWidget({
+    super.key,
+    required this.track,
+    this.size = 44,
+    this.borderRadius = 8,
+    this.isPlayingOverlay = false,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.auraColors;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (size * dpr).round().clamp(32, 1024);
+
+    Widget artChild;
+    final t = track;
+    if (t == null) {
+      artChild = _DefaultDiscPlaceholder(size: size, palette: palette);
+    } else if (t.artworkPath != null && t.artworkPath!.isNotEmpty) {
+      artChild = Image.file(
+        File(t.artworkPath!),
+        width: size,
+        height: size,
+        cacheWidth: cachePx,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) =>
+            _DefaultDiscPlaceholder(size: size, palette: palette),
+      );
+    } else {
+      final allTracks = ref.watch(libraryProvider.select((s) => s.tracks));
+      artChild = FutureBuilder<Uint8List?>(
+        key: ValueKey('art_${t.path}_${t.albumKey}'),
+        future: MetadataScanner.loadTrackArtworkBytes(
+          t,
+          libraryTracks: allTracks,
+        ),
+        builder: (context, snapshot) {
+          final bytes = snapshot.data;
+          if (bytes != null && bytes.isNotEmpty) {
+            return Image.memory(
+              bytes,
+              width: size,
+              height: size,
+              cacheWidth: cachePx,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) =>
+                  _DefaultDiscPlaceholder(size: size, palette: palette),
+            );
+          }
+          return _DefaultDiscPlaceholder(size: size, palette: palette);
+        },
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            artChild,
+            if (isPlayingOverlay)
+              ColoredBox(
+                color: Colors.black.withValues(alpha: 0.48),
+                child: Center(
+                  child: _PlayingEqualizerBars(
+                    color: palette.accent,
+                    size: (size * 0.42).clamp(14.0, 26.0),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DefaultDiscPlaceholder extends StatelessWidget {
+  final double size;
+  final AuraPalette palette;
+
+  const _DefaultDiscPlaceholder({
+    required this.size,
+    required this.palette,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: palette.surfaceHover,
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _VinylDiscPainter(
+          discColor: palette.textSecondary.withValues(alpha: 0.35),
+          accentColor: palette.accent.withValues(alpha: 0.65),
+          bgColor: palette.surfaceHover,
+        ),
+      ),
+    );
+  }
+}
+
+class _VinylDiscPainter extends CustomPainter {
+  final Color discColor;
+  final Color accentColor;
+  final Color bgColor;
+
+  const _VinylDiscPainter({
+    required this.discColor,
+    required this.accentColor,
+    required this.bgColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final outerRadius = size.shortestSide * 0.34;
+
+    final discFill = Paint()
+      ..color = discColor.withValues(alpha: 0.22)
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, outerRadius, discFill);
+
+    final ringPaint = Paint()
+      ..color = discColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (size.shortestSide * 0.035).clamp(1.0, 2.5);
+    canvas.drawCircle(center, outerRadius, ringPaint);
+    canvas.drawCircle(center, outerRadius * 0.68, ringPaint..strokeWidth = 1.0);
+
+    final labelFill = Paint()
+      ..color = accentColor
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, outerRadius * 0.36, labelFill);
+
+    final spindleFill = Paint()
+      ..color = bgColor
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, outerRadius * 0.13, spindleFill);
+  }
+
+  @override
+  bool shouldRepaint(covariant _VinylDiscPainter oldDelegate) {
+    return oldDelegate.discColor != discColor ||
+        oldDelegate.accentColor != accentColor ||
+        oldDelegate.bgColor != bgColor;
+  }
+}
+
+class _PlayingEqualizerBars extends StatefulWidget {
+  final Color color;
+  final double size;
+
+  const _PlayingEqualizerBars({
+    required this.color,
+    required this.size,
+  });
+
+  @override
+  State<_PlayingEqualizerBars> createState() => _PlayingEqualizerBarsState();
+}
+
+class _PlayingEqualizerBarsState extends State<_PlayingEqualizerBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 750),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final phase = _controller.value * 2 * math.pi;
+        final barWidth = (widget.size / 5).clamp(2.5, 5.0);
+        return SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: List.generate(3, (index) {
+              final factor =
+                  0.32 + 0.68 * (0.5 + 0.5 * math.sin(phase + index * 1.35));
+              return Container(
+                width: barWidth,
+                height: widget.size * factor,
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              );
+            }),
+          ),
+        );
+      },
+    );
+  }
+}

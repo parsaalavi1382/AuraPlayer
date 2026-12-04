@@ -1,30 +1,782 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:auraplayer/core/artist_splitter.dart';
+import 'package:auraplayer/core/audio/aura_audio_handler.dart';
+import 'package:auraplayer/core/audio/os_media_controls.dart';
+import 'package:auraplayer/core/audio/playback_controller.dart';
+import 'package:auraplayer/core/database/app_database.dart';
+import 'package:auraplayer/core/lrc_parser.dart';
+import 'package:auraplayer/core/lyrics/stash_lyrics_motion.dart';
+import 'package:auraplayer/core/providers/app_providers.dart';
+import 'package:auraplayer/main.dart';
+import 'package:auraplayer/models/lyric_line.dart';
+import 'package:auraplayer/models/player_state_model.dart';
+import 'package:auraplayer/models/track.dart';
+import 'package:auraplayer/ui/theme/aura_theme.dart';
+import 'package:auraplayer/ui/widgets/synced_lyrics_view.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
-import 'package:auraplayer/main.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('Multi-artist splitter (artist_splitter.dart)', () {
+    test('splits delimited strings and preserves word boundaries', () {
+      final result = splitArtists(
+        'Daft Punk & Pharrell Williams feat. Nile Rodgers, Soft Cell',
+        kDefaultArtistSeparators,
+      );
+      expect(result, [
+        'Daft Punk',
+        'Pharrell Williams',
+        'Nile Rodgers',
+        'Soft Cell',
+      ]);
+    });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    test('splits multi-value tag lists and strips trailing semicolons', () {
+      final result = splitArtists(
+        ['Travis Scott', 'Future; 2 Chainz;', 'travis scott'],
+        kDefaultArtistSeparators,
+      );
+      expect(result, ['Travis Scott', 'Future', '2 Chainz']);
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    test('falls back to Unknown Artist on null or empty input', () {
+      expect(splitArtists(null, kDefaultArtistSeparators), ['Unknown Artist']);
+      expect(splitArtists('   ', kDefaultArtistSeparators), ['Unknown Artist']);
+    });
   });
+
+  group('Enhanced LRC parser (lrc_parser.dart)', () {
+    test('parses standard and syllable-timed LRC lines', () {
+      const sample = '''
+[00:05.00]First line
+[00:10.50]<00:10.50>Hello <00:11.20>world
+''';
+      final lines = parseLrc(sample);
+      expect(lines.length, 2);
+      expect(lines[0].timestamp, closeTo(5.0, 0.01));
+      expect(lines[0].text, 'First line');
+      expect(lines[0].syllables, isNull);
+
+      expect(lines[1].timestamp, closeTo(10.5, 0.01));
+      expect(lines[1].text, 'Hello world');
+      expect(lines[1].syllables, isNotNull);
+      expect(lines[1].syllables!.length, 2);
+    });
+
+    test(
+        'parses trailing end-timestamps, intra-word syllables, voice & [bg:...] markers',
+        () {
+      const sample = '''
+[00:01.00]v1: <00:01.00>beau<00:01.20>ti<00:01.40>ful<00:01.60> <00:01.80>day<00:02.20> [bg:<00:01.90>ooh<00:02.30>]
+[00:05.00]Hello [00:05.50]inline [00:06.00]
+''';
+      final lines = parseLrc(sample);
+      expect(lines.length, 2);
+
+      // Intra-word syllables stay joined without extra spaces and respect explicit end times
+      expect(lines[0].voice, 'v1');
+      expect(lines[0].text, 'beautiful day');
+      expect(lines[0].endTime, closeTo(2.20, 0.01));
+      expect(lines[0].syllables!.length, 4);
+      expect(lines[0].syllables![2].endTime, closeTo(1.60, 0.01));
+      expect(lines[0].syllables![3].endTime, closeTo(2.20, 0.01));
+      expect(lines[0].backgroundVocals.length, 1);
+      expect(lines[0].backgroundVocals.first.text, 'ooh');
+      expect(lines[0].backgroundVocals.first.isBackground, isTrue);
+
+      // Inline bracket word timing
+      expect(lines[1].text, 'Hello inline');
+      expect(lines[1].hasWordTiming, isTrue);
+      expect(lines[1].endTime, closeTo(6.00, 0.01));
+    });
+
+    test('parses Apple Music TTML timed lyrics with background vocals', () {
+      const ttml = '''
+<tt><body><div>
+  <p begin="00:01.000" end="00:03.500" ttm:agent="v1">
+    <span begin="00:01.000" end="00:01.500">Star</span>
+    <span begin="00:01.600" end="00:02.400">light</span>
+    <span ttm:role="x-bg"><span begin="00:02.500" end="00:03.400">(shine)</span></span>
+  </p>
+</div></body></tt>
+''';
+      final lines = parseTtml(ttml);
+      expect(lines.length, 1);
+      expect(lines.first.voice, 'v1');
+      expect(lines.first.text, 'Star light');
+      expect(lines.first.syllables!.length, 2);
+      expect(lines.first.backgroundVocals.length, 1);
+      // Stash TtmlParser strips parens from x-bg spans: "(shine)" -> "shine"
+      expect(lines.first.backgroundVocals.first.text, 'shine');
+    });
+
+    test('ports Stash CubicSpline, MotionSpring, EmphasisMotion, breaks & layout math 1:1', () {
+      // Spline knots match Stash LyricsMotion.kt exactly
+      expect(StashLyricsMotion.wordScale.at(0.0), closeTo(0.95, 1e-4));
+      expect(StashLyricsMotion.wordScale.at(0.7), closeTo(1.0505, 1e-4));
+      expect(StashLyricsMotion.wordScale.at(1.0), closeTo(1.0, 1e-4));
+      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseUpcoming, 0.0), closeTo(-0.2, 1e-4));
+      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseActive, 0.5), closeTo(0.4, 1e-4));
+      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseSung, 1.0), closeTo(1.0, 1e-4));
+
+      // Underdamped MotionSpring settles cleanly toward goal
+      final spring = MotionSpring(0.95, StashLyricsMotion.scaleFreq, StashLyricsMotion.scaleDamp);
+      spring.setGoal(1.0);
+      for (var i = 0; i < 180; i++) {
+        spring.step(1.0 / 60.0);
+      }
+      expect(spring.value, closeTo(1.0, 0.01));
+
+      // isEmphasis: >=1000ms LTR true; RTL false (preserves cursive ligatures)
+      const longLtr = LyricSyllable(text: 'hold', startTime: 1.0, endTime: 2.2, charStart: 0, charEnd: 4);
+      const longRtl = LyricSyllable(text: 'سلام', startTime: 1.0, endTime: 2.2, charStart: 0, charEnd: 4);
+      expect(stashIsEmphasis(longLtr), isTrue);
+      expect(stashIsEmphasis(longRtl), isFalse);
+
+      // Layout math matches Stash LyricsModeModel.kt
+      expect(stashLyricFontSizeSp(393.0), closeTo((393.0 - 48.0) / 14.0, 0.01));
+      expect(stashLyricBlurDp(0, 24.0), 0.0);
+      expect(stashLyricBlurDp(1, 24.0), 0.0);
+      expect(stashLyricBlurDp(2, 24.0), greaterThan(0.0));
+      expect(stashLyricBlurDp(3, 24.0), greaterThan(stashLyricBlurDp(2, 24.0)));
+
+      // linesWithBreaks inserts intro break for >=3s intro & keeps >=3s gaps
+      final broken = linesWithBreaks(const [
+        LyricLine(timestamp: 4.0, endTime: 6.0, text: 'First'),
+        LyricLine(timestamp: 6.0, endTime: 10.0, text: ''),
+        LyricLine(timestamp: 10.0, endTime: 12.0, text: 'Second'),
+      ]);
+      expect(broken.length, 4);
+      expect(broken.first.text, isEmpty);
+      expect(broken[2].text, isEmpty);
+    });
+
+    test('parses Spicy Lyrics Syllable JSON format (Stash SpicyLyricsSource.kt)', () {
+      const spicyJson = '''
+      {
+        "Status": 200,
+        "Body": {
+          "Type": "Syllable",
+          "StartTime": 1.0,
+          "EndTime": 4.0,
+          "Content": [
+            {
+              "Type": "Vocal",
+              "OppositeAligned": true,
+              "Lead": {
+                "StartTime": 1.0,
+                "EndTime": 3.0,
+                "Syllables": [
+                  {"Text": "beau", "StartTime": 1.0, "EndTime": 1.4, "IsPartOfWord": true},
+                  {"Text": "tiful", "StartTime": 1.4, "EndTime": 2.0, "IsPartOfWord": false},
+                  {"Text": "sky", "StartTime": 2.1, "EndTime": 3.0, "IsPartOfWord": false}
+                ]
+              },
+              "Background": [
+                {
+                  "StartTime": 2.5,
+                  "EndTime": 3.6,
+                  "Syllables": [
+                    {"Text": "yeah", "StartTime": 2.5, "EndTime": 3.6, "IsPartOfWord": false}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+      ''';
+      final lines = parseJsonLyrics(spicyJson);
+      expect(lines.length, 1);
+      expect(lines.first.oppositeAligned, isTrue);
+      expect(lines.first.text, 'beautiful sky');
+      expect(lines.first.syllables!.length, 3);
+      expect(lines.first.syllables![0].partOfWord, isTrue);
+      expect(lines.first.syllables![1].partOfWord, isFalse);
+      expect(lines.first.effectiveEndTime, closeTo(3.6, 0.01));
+      expect(lines.first.backgroundVocals.length, 1);
+      expect(lines.first.backgroundVocals.first.text, 'yeah');
+    });
+  });
+
+  group('AuraAudioHandler 5-platform MediaItem & artUri', () {
+    test('builds valid file:// artUri only for existing artwork files', () async {
+      final tempDir = await Directory.systemTemp.createTemp('auraplayer_art_');
+      try {
+        final artFile = File('${tempDir.path}/cover.png');
+        await artFile.writeAsBytes([0x89, 0x50, 0x4E, 0x47]);
+
+        final validUri = AuraAudioHandler.buildValidArtUri(artFile.path);
+        expect(validUri, isNotNull);
+        expect(validUri!.scheme, 'file');
+
+        final missingUri =
+            AuraAudioHandler.buildValidArtUri('${tempDir.path}/missing.png');
+        expect(missingUri, isNull);
+
+        final handler = AuraAudioHandler();
+        final track = Track(
+          path: '/music/test.mp3',
+          title: 'Midnight',
+          artists: const ['Daft Punk'],
+          album: 'Discovery',
+          duration: 240.0,
+          artworkPath: artFile.path,
+        );
+        handler.syncMediaItem(track);
+        expect(handler.mediaItem.value?.title, 'Midnight');
+        expect(handler.mediaItem.value?.artUri?.scheme, 'file');
+
+        handler.syncPlaybackState(
+          isPlaying: true,
+          position: const Duration(seconds: 12),
+          hasQueue: true,
+          queueIndex: 0,
+        );
+        expect(handler.playbackState.value.playing, isTrue);
+        expect(handler.playbackState.value.androidCompactActionIndices, [0, 1, 2]);
+      } finally {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    });
+  });
+
+  group('SQLite AppDatabase & PlaybackController', () {
+    late AppDatabase db;
+
+    setUp(() async {
+      sqfliteFfiInit();
+      db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    test('persists tracks, favorites, and enforces queue uniqueness', () async {
+      const t1 = Track(
+        path: '/music/a.mp3',
+        title: 'Song A',
+        artists: ['Artist 1'],
+        album: 'Album X',
+        duration: 180,
+      );
+      const t2 = Track(
+        path: '/music/b.flac',
+        title: 'Song B',
+        artists: ['Artist 2'],
+        album: 'Album Y',
+        duration: 210,
+      );
+      await db.upsertTracks([t1, t2]);
+
+      final stored = await db.getAllTracks();
+      expect(stored.length, 2);
+
+      final favAdded = await db.toggleFavorite(t1.path);
+      expect(favAdded, isTrue);
+
+      final byPath = {for (final t in stored) t.path: t};
+      final controller = PlaybackController(
+        database: db,
+        trackLookup: (p) => byPath[p],
+        osMediaControls: NoopOsMediaControls(),
+        enableNativeAudio: false,
+      );
+      await controller.initialize();
+
+      await controller.playAll([t1.path, t2.path]);
+      expect(controller.state.queue, [t1.path, t2.path]);
+
+      // Adding an already-queued track moves it instead of duplicating.
+      await controller.addToQueue(t1.path);
+      expect(controller.state.queue.length, 2);
+
+      await controller.dispose();
+    });
+  });
+
+  group('Responsive MainShell UI (< 700px Mobile vs >= 700px Desktop)', () {
+    testWidgets('renders Desktop layout with sidebar & Select Music Folder',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: const AuraPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('sidebar_select_music_folder_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('empty_state_select_music_folder_button')),
+        findsOneWidget,
+      );
+      expect(find.byType(NavigationBar), findsNothing);
+    });
+
+    testWidgets('renders Mobile layout with bottom NavigationBar (< 700px)',
+        (tester) async {
+      tester.view.physicalSize = const Size(420, 840);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: const AuraPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(
+        find.byKey(const Key('appbar_select_music_folder_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('sidebar_select_music_folder_button')),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+        'scans folder, extracts ID3 metadata + embedded artwork, and renders track list',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      late final Directory tempDir;
+      await tester.runAsync(() async {
+        tempDir = await Directory.systemTemp.createTemp('auraplayer_test_');
+        final mp3File = File('${tempDir.path}/get_lucky.mp3');
+        await mp3File.writeAsBytes(
+          _buildMinimalTaggedMp3(
+            title: 'Get Lucky',
+            artist: 'Daft Punk & Pharrell Williams feat. Nile Rodgers',
+            album: 'Random Access Memories',
+          ),
+        );
+        final lrcFile = File('${tempDir.path}/get_lucky.lrc');
+        await lrcFile
+            .writeAsString('[00:01.00]Like the legend of the phoenix\n');
+      });
+      addTearDown(() async {
+        await tester.runAsync(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+      });
+
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          enableNativeAudioProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const AuraPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() async {
+        final summary = await container
+            .read(libraryProvider.notifier)
+            .addAndScanFolder(tempDir.path);
+        expect(summary, isNotNull);
+        expect(summary!.added, 1);
+      });
+      await tester.pumpAndSettle();
+
+      final tracks = container.read(libraryProvider).tracks;
+      expect(tracks.length, 1);
+      expect(tracks.first.title, 'Get Lucky');
+      expect(tracks.first.artists, [
+        'Daft Punk',
+        'Pharrell Williams',
+        'Nile Rodgers',
+      ]);
+      expect(tracks.first.album, 'Random Access Memories');
+      expect(tracks.first.hasEmbeddedArt, isTrue);
+      expect(tracks.first.artworkPath, isNotNull);
+      expect(tracks.first.lyricsSource, 'lrc');
+
+      expect(find.text('Get Lucky'), findsOneWidget);
+      expect(find.text('Random Access Memories'), findsOneWidget);
+    });
+
+    test('parses Apple Music / Stash JSON timed lyrics with overlapping words & bg', () {
+      const jsonRaw = '''
+      {
+        "lines": [
+          {
+            "startTimeMs": 1000,
+            "endTimeMs": 3000,
+            "words": [
+              {"text": "Shine", "startTimeMs": 1000, "endTimeMs": 1600},
+              {"text": "bright", "startTimeMs": 1700, "endTimeMs": 3800}
+            ],
+            "bg": [
+              {"text": "oh yeah", "startTimeMs": 2000, "endTimeMs": 3200}
+            ]
+          },
+          {
+            "startTimeMs": 3100,
+            "endTimeMs": 5000,
+            "text": "Next line"
+          }
+        ]
+      }
+      ''';
+      final lines = parseJsonLyrics(jsonRaw);
+      expect(lines.length, 2);
+      expect(lines[0].hasWordTiming, isTrue);
+      expect(lines[0].syllables!.length, 2);
+      expect(lines[0].effectiveEndTime, closeTo(3.8, 0.01));
+      expect(lines[0].backgroundVocals.length, 1);
+      expect(lines[0].backgroundVocals.first.text, 'oh yeah');
+      expect(lines[1].text, 'Next line');
+    });
+
+    testWidgets(
+        'renders Stash word-by-word SyllableRenderer with theme accent & background vocals',
+        (tester) async {
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      final parsed = ParsedLyrics(
+        lines: parseLrc('''
+[00:01.00]<00:01.00>Hello<00:01.40> <00:01.50>world<00:02.00> [bg:<00:01.70>echo<00:02.10>]
+[00:06.00]Next upcoming line
+'''),
+        rawText: 'sample',
+        isSynced: true,
+        source: 'lrc',
+      );
+
+      final theme = buildAuraTheme('dark');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: SyncedLyricsView(
+                lyricsOverride: parsed,
+                positionOverride: 1.55,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Word-synced mode renders CustomPaint glyphs & edge-fade ShaderMask
+      expect(find.byType(CustomPaint), findsWidgets);
+      expect(find.byType(ShaderMask), findsOneWidget);
+      // Semantics label carries the full lead line text (matching Stash)
+      expect(find.bySemanticsLabel('Hello world'), findsOneWidget);
+      expect(find.bySemanticsLabel('Next upcoming line'), findsOneWidget);
+    });
+
+    testWidgets(
+        'renders Stash line-synced LineRenderer with themePrimary & instrumental break notes',
+        (tester) async {
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      final parsed = ParsedLyrics(
+        lines: parseLrc('''
+[00:01.00]First sung line
+[00:04.00]Second active line
+[00:08.00]Third upcoming line
+'''),
+        rawText: 'line_synced',
+        isSynced: true,
+        source: 'lrc',
+      );
+
+      final theme = buildAuraTheme('dark');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: SyncedLyricsView(
+                lyricsOverride: parsed,
+                positionOverride: 4.50,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('First sung line'), findsOneWidget);
+      expect(find.text('Second active line'), findsOneWidget);
+      expect(find.text('Third upcoming line'), findsOneWidget);
+
+      // Active line uses themePrimary (`colorScheme.primary`)
+      final activeStyle = tester
+          .widget<AnimatedDefaultTextStyle>(
+            find
+                .ancestor(
+                  of: find.text('Second active line'),
+                  matching: find.byType(AnimatedDefaultTextStyle),
+                )
+                .first,
+          )
+          .style;
+      expect(activeStyle.color, theme.colorScheme.primary);
+
+      // Past line uses Stash's SUNG_ALPHA = 0.497
+      final pastOpacity = tester.widget<AnimatedOpacity>(
+        find
+            .ancestor(
+              of: find.text('First sung line'),
+              matching: find.byType(AnimatedOpacity),
+            )
+            .first,
+      );
+      expect(pastOpacity.opacity, closeTo(stashSungAlpha, 0.001));
+
+      // Upcoming line uses Stash's UPCOMING_ALPHA = 0.51
+      final upcomingOpacity = tester.widget<AnimatedOpacity>(
+        find
+            .ancestor(
+              of: find.text('Third upcoming line'),
+              matching: find.byType(AnimatedOpacity),
+            )
+            .first,
+      );
+      expect(upcomingOpacity.opacity, closeTo(stashUpcomingAlpha, 0.001));
+    });
+
+    testWidgets(
+        'keeps Persian/Arabic RTL active syllables intact (non-emphasis) in SyllableRenderer',
+        (tester) async {
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      final parsed = ParsedLyrics(
+        lines: parseLrc('[00:01.00]<00:01.00>سلام<00:02.50> <00:02.60>دنیا<00:04.00>'),
+        rawText: 'rtl',
+        isSynced: true,
+        source: 'lrc',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: MaterialApp(
+            theme: buildAuraTheme('dark'),
+            home: Scaffold(
+              body: SyncedLyricsView(
+                lyricsOverride: parsed,
+                positionOverride: 1.50,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.bySemanticsLabel('سلام دنیا'), findsOneWidget);
+      expect(stashIsEmphasis(parsed.lines.first.syllables!.first), isFalse);
+      expect(find.byType(CustomPaint), findsWidgets);
+    });
+
+    testWidgets('renders plain unsynced lyrics in smaller 14sp reading typography',
+        (tester) async {
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      const plain = ParsedLyrics(
+        lines: [
+          LyricLine(timestamp: 0, endTime: 0, text: 'Plain lyric reading line'),
+        ],
+        rawText: 'Plain lyric reading line',
+        isSynced: false,
+        source: 'txt',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: MaterialApp(
+            theme: buildAuraTheme('dark'),
+            home: const Scaffold(
+              body: SyncedLyricsView(lyricsOverride: plain),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final textWidget = tester.widget<Text>(find.text('Plain lyric reading line'));
+      expect(textWidget.style?.fontSize, closeTo(14.0, 0.1));
+      expect(textWidget.style?.fontWeight, FontWeight.w400);
+    });
+  });
+}
+
+Uint8List _buildMinimalTaggedMp3({
+  required String title,
+  required String artist,
+  required String album,
+}) {
+  // 1x1 valid PNG image bytes
+  final pngBytes = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+  );
+
+  List<int> textFrame(String id, String value) {
+    final encoded = utf8.encode(value);
+    final payload = <int>[0x03, ...encoded]; // 0x03 = UTF-8 text encoding
+    return _id3v23Frame(id, payload);
+  }
+
+  // APIC frame: encoding(0x00 ISO-8859-1), mime + 0x00, picType(0x03 front), desc(0x00), data
+  final apicPayload = <int>[
+    0x00,
+    ...ascii.encode('image/png'),
+    0x00,
+    0x03,
+    0x00,
+    ...pngBytes,
+  ];
+
+  final frames = <int>[
+    ...textFrame('TIT2', title),
+    ...textFrame('TPE1', artist),
+    ...textFrame('TALB', album),
+    ..._id3v23Frame('APIC', apicPayload),
+  ];
+
+  final tagSize = frames.length;
+  final synchsafe = <int>[
+    (tagSize >> 21) & 0x7F,
+    (tagSize >> 14) & 0x7F,
+    (tagSize >> 7) & 0x7F,
+    tagSize & 0x7F,
+  ];
+
+  // Minimal valid 417-byte MPEG-1 Layer 3 128kbps 44.1kHz frame
+  final mp3Frame = List<int>.filled(417, 0);
+  mp3Frame[0] = 0xFF;
+  mp3Frame[1] = 0xFB;
+  mp3Frame[2] = 0x90;
+  mp3Frame[3] = 0x00;
+
+  return Uint8List.fromList([
+    ...ascii.encode('ID3'),
+    0x03,
+    0x00,
+    0x00,
+    ...synchsafe,
+    ...frames,
+    ...mp3Frame,
+  ]);
+}
+
+List<int> _id3v23Frame(String id, List<int> payload) {
+  final len = payload.length;
+  return <int>[
+    ...ascii.encode(id),
+    (len >> 24) & 0xFF,
+    (len >> 16) & 0xFF,
+    (len >> 8) & 0xFF,
+    len & 0xFF,
+    0x00,
+    0x00,
+    ...payload,
+  ];
 }
