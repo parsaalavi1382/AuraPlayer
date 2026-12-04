@@ -63,13 +63,12 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     super.dispose();
   }
 
-  /// Exact port of Stash's `rememberSmoothPositionMs`:
-  /// extrapolates between position ticks capped at `MAX_EXTRAPOLATION_MS = 400ms`,
-  /// holds exact position on pause.
+  /// Smooth 60/120fps playhead clock: extrapolates continuously between
+  /// `positionStream` ticks while playing so mobile word-by-word and
+  /// line-synced lyrics never stall between platform position updates.
   void _onTick(Duration _) {
     if (!_isPlaying || !_isSynced) return;
-    final elapsedMs = _tickWatch.elapsedMilliseconds
-        .clamp(0, StashLyricsMotion.maxExtrapolationMs);
+    final elapsedMs = _tickWatch.elapsedMilliseconds.clamp(0, 1500);
     final nextMs = StashLyricsMotion.extrapolatedPositionMs(
       _basePositionMs,
       elapsedMs,
@@ -77,9 +76,6 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     );
     if (nextMs != _clockMs.value) {
       _clockMs.value = nextMs;
-    }
-    if (elapsedMs >= StashLyricsMotion.maxExtrapolationMs && _ticker.isActive) {
-      _ticker.stop();
     }
   }
 
@@ -1166,9 +1162,10 @@ class _StashEmphasisSyllableState extends State<_StashEmphasisSyllable>
   }
 }
 
-/// Exact 1:1 port of Stash's `GlyphBox`: draws one glyph run in the paint phase
-/// with `bright -> dim` horizontal gradient over 20% soft edge, scale, lift, and glow.
-class _GlyphBox extends StatelessWidget {
+/// Exact 1:1 port of Stash's `GlyphBox`: caches the laid-out `TextPainter`
+/// once per `(text, style, isRtl)` (mirroring Stash's `remember { measurer.measure }`)
+/// so per-frame `paint()` does zero text shaping/layout on mobile.
+class _GlyphBox extends StatefulWidget {
   final String text;
   final TextStyle style;
   final GlyphMotion motion;
@@ -1196,29 +1193,59 @@ class _GlyphBox extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+  State<_GlyphBox> createState() => _GlyphBoxState();
+}
+
+class _GlyphBoxState extends State<_GlyphBox> {
+  late TextPainter _cachedTp;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildPainter();
+  }
+
+  @override
+  void didUpdateWidget(covariant _GlyphBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        oldWidget.isRtl != widget.isRtl) {
+      _rebuildPainter();
+    }
+  }
+
+  void _rebuildPainter() {
+    _cachedTp = TextPainter(
+      text: TextSpan(
+        text: widget.text,
+        style: widget.style.copyWith(color: Colors.white),
+      ),
+      textDirection: widget.isRtl ? TextDirection.rtl : TextDirection.ltr,
       maxLines: 1,
     )..layout();
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return SizedBox(
-      width: tp.width,
-      height: tp.height,
-      child: CustomPaint(
-        painter: _GlyphBoxPainter(
-          text: text,
-          style: style,
-          motion: motion,
-          repaint: repaint,
-          bright: bright,
-          dim: dim,
-          isRtl: isRtl,
-          yScale: yScale,
-          blurBase: blurBase,
-          blurGain: blurGain,
-          alphaGain: alphaGain,
+      width: _cachedTp.width,
+      height: _cachedTp.height,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _GlyphBoxPainter(
+            cachedTp: _cachedTp,
+            style: widget.style,
+            motion: widget.motion,
+            repaint: widget.repaint,
+            bright: widget.bright,
+            dim: widget.dim,
+            isRtl: widget.isRtl,
+            yScale: widget.yScale,
+            blurBase: widget.blurBase,
+            blurGain: widget.blurGain,
+            alphaGain: widget.alphaGain,
+          ),
         ),
       ),
     );
@@ -1226,7 +1253,7 @@ class _GlyphBox extends StatelessWidget {
 }
 
 class _GlyphBoxPainter extends CustomPainter {
-  final String text;
+  final TextPainter cachedTp;
   final TextStyle style;
   final GlyphMotion motion;
   final Color bright;
@@ -1238,7 +1265,7 @@ class _GlyphBoxPainter extends CustomPainter {
   final double alphaGain;
 
   _GlyphBoxPainter({
-    required this.text,
+    required this.cachedTp,
     required this.style,
     required this.motion,
     required Listenable repaint,
@@ -1273,36 +1300,22 @@ class _GlyphBoxPainter extends CustomPainter {
       TileMode.clamp,
     );
 
-    final glowAlpha = (motion.glow * alphaGain).clamp(0.0, 1.0);
-    final shadows = glowAlpha > 0.01
-        ? [
-            Shadow(
-              color: bright.withValues(alpha: glowAlpha),
-              offset: Offset.zero,
-              blurRadius: blurBase + blurGain * motion.glow,
-            ),
-          ]
-        : null;
-
-    final paint = Paint()..shader = shader;
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: style.copyWith(
-          foreground: paint,
-          shadows: shadows,
-        ),
-      ),
-      textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    tp.paint(canvas, Offset.zero);
+    final bounds = Offset.zero & size;
+    canvas.saveLayer(bounds, Paint());
+    cachedTp.paint(canvas, Offset.zero);
+    canvas.drawRect(
+      bounds,
+      Paint()
+        ..shader = shader
+        ..blendMode = BlendMode.srcIn,
+    );
+    canvas.restore();
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _GlyphBoxPainter oldDelegate) =>
-      oldDelegate.text != text ||
+      oldDelegate.cachedTp != cachedTp ||
       oldDelegate.style != style ||
       oldDelegate.bright != bright ||
       oldDelegate.dim != dim ||

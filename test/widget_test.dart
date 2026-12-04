@@ -305,10 +305,89 @@ void main() {
 
       await controller.dispose();
     });
+
+    test(
+        'toggling Shuffle ON and OFF preserves active track, metadata, isPlaying, and position',
+        () async {
+      final tracks = List<Track>.generate(
+        10,
+        (i) => Track(
+          path: '/music/track_$i.mp3',
+          title: 'Track $i',
+          artists: ['Artist $i'],
+          album: 'Album $i',
+          artworkPath: '/art/cover_$i.png',
+          duration: 200,
+        ),
+      );
+      await db.upsertTracks(tracks);
+      final byPath = {for (final t in tracks) t.path: t};
+
+      final controller = PlaybackController(
+        database: db,
+        trackLookup: (p) => byPath[p],
+        osMediaControls: NoopOsMediaControls(),
+        enableNativeAudio: false,
+      );
+      await controller.initialize();
+
+      final originalPaths = tracks.map((t) => t.path).toList();
+      final target = tracks[2]; // Track #3
+      await controller.playAll(originalPaths, startTrackPath: target.path);
+      await controller.seek(45.0);
+
+      expect(controller.state.currentTrackPath, target.path);
+      expect(controller.state.isPlaying, isTrue);
+      expect(controller.state.positionSeconds, closeTo(45.0, 0.01));
+      expect(controller.state.queueIndex, 2);
+
+      // Toggle Shuffle ON
+      await controller.setShuffleEnabled(true);
+      expect(controller.state.shuffle, isTrue);
+      expect(controller.state.currentTrackPath, target.path);
+      expect(byPath[controller.state.currentTrackPath]!.title, target.title);
+      expect(
+        byPath[controller.state.currentTrackPath]!.artistsDisplay,
+        target.artistsDisplay,
+      );
+      expect(
+        byPath[controller.state.currentTrackPath]!.artworkPath,
+        target.artworkPath,
+      );
+      expect(controller.state.isPlaying, isTrue);
+      expect(controller.state.positionSeconds, closeTo(45.0, 0.01));
+      expect(controller.state.queueIndex, 0);
+      expect(controller.state.queue.first, target.path);
+      expect(controller.state.queue.length, 10);
+
+      // Advancing to Next must play exact queue[1] (single source of truth)
+      final expectedNextPath = controller.state.queue[1];
+      await controller.nextTrack();
+      expect(controller.state.queueIndex, 1);
+      expect(controller.state.currentTrackPath, expectedNextPath);
+      expect(
+        byPath[controller.state.currentTrackPath]!.title,
+        byPath[expectedNextPath]!.title,
+      );
+
+      // Return to Track #3 at 0:45, then toggle Shuffle OFF
+      await controller.previousTrack();
+      await controller.seek(45.0);
+      await controller.setShuffleEnabled(false);
+      expect(controller.state.shuffle, isFalse);
+      expect(controller.state.currentTrackPath, target.path);
+      expect(controller.state.isPlaying, isTrue);
+      expect(controller.state.positionSeconds, closeTo(45.0, 0.01));
+      expect(controller.state.queue, originalPaths);
+      expect(controller.state.queueIndex, 2);
+
+      await controller.dispose();
+    });
   });
 
   group('Responsive MainShell UI (< 700px Mobile vs >= 700px Desktop)', () {
-    testWidgets('renders Desktop layout with sidebar & Select Music Folder',
+    testWidgets(
+        'renders Desktop layout with sidebar (Genres above Playlists), top search, & empty-state Select Folder only',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -333,18 +412,73 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Select Music Folder removed from sidebar & toolbar, shown ONLY on empty welcome state
       expect(
         find.byKey(const Key('sidebar_select_music_folder_button')),
-        findsOneWidget,
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('toolbar_select_music_folder_button')),
+        findsNothing,
       );
       expect(
         find.byKey(const Key('empty_state_select_music_folder_button')),
         findsOneWidget,
       );
+      // Top-center search bar & Genres above Playlists in sidebar
+      expect(find.byKey(const Key('desktop_top_search_field')), findsOneWidget);
+      final genresY = tester.getTopLeft(find.text('Genres')).dy;
+      final playlistsY = tester.getTopLeft(find.text('Playlists')).dy;
+      expect(genresY, lessThan(playlistsY));
+      // Right section: Heart -> Lyrics -> Queue -> Headphones, Mute below
+      final heartPos = tester
+          .getTopLeft(find.byKey(const Key('desktop_bar_heart_button')));
+      final lyricsPos = tester
+          .getTopLeft(find.byKey(const Key('desktop_bar_lyrics_button')));
+      final queuePos = tester
+          .getTopLeft(find.byKey(const Key('desktop_bar_queue_button')));
+      final fsPos = tester
+          .getTopLeft(find.byKey(const Key('desktop_bar_fullscreen_button')));
+      final mutePos =
+          tester.getTopLeft(find.byKey(const Key('desktop_bar_mute_button')));
+      expect(heartPos.dx, lessThan(lyricsPos.dx));
+      expect(lyricsPos.dx, lessThan(queuePos.dx));
+      expect(queuePos.dx, lessThan(fsPos.dx));
+      expect(mutePos.dy, greaterThan(heartPos.dy));
+
+      // Compact 28x28 Play/Pause circle & uniform 36x36 outer transport siblings
+      expect(
+        tester.getSize(find.byKey(const Key('desktop_bar_play_pause_circle'))),
+        const Size(28, 28),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('desktop_bar_play_pause_button'))),
+        const Size(28, 28),
+      );
+      for (final k in const [
+        Key('desktop_bar_shuffle_button'),
+        Key('desktop_bar_prev_button'),
+        Key('desktop_bar_next_button'),
+        Key('desktop_bar_repeat_button'),
+      ]) {
+        expect(tester.getSize(find.byKey(k)), const Size(36, 36));
+      }
+
+      // Uniform 34x34 right-section action siblings
+      for (final k in const [
+        Key('desktop_bar_heart_button'),
+        Key('desktop_bar_lyrics_button'),
+        Key('desktop_bar_queue_button'),
+        Key('desktop_bar_fullscreen_button'),
+        Key('desktop_bar_mute_button'),
+      ]) {
+        expect(tester.getSize(find.byKey(k)), const Size(34, 34));
+      }
       expect(find.byType(NavigationBar), findsNothing);
     });
 
-    testWidgets('renders Mobile layout with bottom NavigationBar (< 700px)',
+    testWidgets(
+        'renders Mobile layout with Genres in bottom NavigationBar, Search+Settings in AppBar, & Sort sheet',
         (tester) async {
       tester.view.physicalSize = const Size(420, 840);
       tester.view.devicePixelRatio = 1.0;
@@ -358,6 +492,17 @@ void main() {
       );
       addTearDown(db.close);
 
+      await db.upsertTracks(const [
+        Track(
+          path: '/music/a.mp3',
+          title: 'Alpha',
+          artists: ['Zeta'],
+          album: 'First',
+          genre: 'Pop',
+          duration: 180,
+        ),
+      ]);
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -369,15 +514,42 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Bottom NavigationBar has Genres, no Settings
       expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('Genres'), findsOneWidget);
+      expect(find.text('Settings'), findsNothing);
+
+      // AppBar has Search immediately to the left of Settings (no Select Music Folder button)
       expect(
         find.byKey(const Key('appbar_select_music_folder_button')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('sidebar_select_music_folder_button')),
         findsNothing,
       );
+      final searchX = tester
+          .getTopLeft(find.byKey(const Key('mobile_appbar_search_button')))
+          .dx;
+      final settingsX = tester
+          .getTopLeft(find.byKey(const Key('mobile_appbar_settings_button')))
+          .dx;
+      expect(searchX, lessThan(settingsX));
+
+      // Tap track to show MobileMiniPlayerBar and verify uniform 38x38 controls
+      await tester.tap(find.text('Alpha'));
+      await tester.pump(const Duration(milliseconds: 200));
+      for (final k in const [
+        Key('mobile_mini_prev_button'),
+        Key('mobile_mini_play_pause_button'),
+        Key('mobile_mini_next_button'),
+      ]) {
+        expect(tester.getSize(find.byKey(k)), const Size(38, 38));
+      }
+
+      // Tapping sort indicator opens compact "Sort by" bottom sheet
+      await tester.tap(find.byKey(const Key('mobile_sort_indicator_button')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Sort by'), findsOneWidget);
+      expect(find.text('Ascending'), findsOneWidget);
+      expect(find.text('Descending'), findsOneWidget);
     });
 
     testWidgets(

@@ -157,6 +157,68 @@ class ArtistsView extends ConsumerWidget {
   }
 }
 
+/// Derived Genres list view powered by `genreGroupsProvider`.
+class GenresView extends ConsumerWidget {
+  const GenresView({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.auraColors;
+    final genres = ref.watch(genreGroupsProvider);
+
+    if (genres.isEmpty) {
+      return Center(
+        child: Text(
+          'No genres yet. Select a music folder in Settings to populate your library.',
+          style: TextStyle(color: palette.textSecondary),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: genres.length,
+      separatorBuilder: (_, _) => Divider(height: 1, color: palette.border),
+      itemBuilder: (context, index) {
+        final genre = genres[index];
+        return ListTile(
+          leading: CircleAvatar(
+            backgroundColor: palette.surfaceSelected,
+            child: Icon(
+              Icons.category_rounded,
+              color: palette.accent,
+              size: 18,
+            ),
+          ),
+          title: Text(
+            genre.name,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: Text(
+            '${genre.trackCount} track${genre.trackCount == 1 ? '' : 's'}',
+            style: TextStyle(color: palette.textSecondary, fontSize: 12),
+          ),
+          trailing: IconButton(
+            icon: Icon(Icons.play_circle_fill_rounded, color: palette.accent),
+            tooltip: 'Play Genre',
+            onPressed: () {
+              final paths = genre.tracks.map((t) => t.path).toList();
+              ref.read(playbackControllerProvider).playAll(paths);
+            },
+          ),
+          onTap: () {
+            final paths = genre.tracks.map((t) => t.path).toList();
+            ref.read(playbackControllerProvider).playAll(paths);
+          },
+        );
+      },
+    );
+  }
+}
+
 /// Smart & Custom Playlists view matching `python/ui/views/playlists_view.py`.
 class PlaylistsView extends ConsumerWidget {
   const PlaylistsView({super.key});

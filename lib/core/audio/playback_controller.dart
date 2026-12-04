@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart' show AudioProcessingState;
 import 'package:just_audio/just_audio.dart';
+import 'package:media_kit/media_kit.dart' as mk;
 
 import '../../models/player_state_model.dart';
 import '../../models/track.dart';
@@ -16,6 +18,17 @@ import 'os_media_controls.dart';
 /// current track; pressing before 3s jumps to the previous track.
 const double kSmartPrevThresholdSeconds = 3.0;
 
+/// Lightweight audio output device descriptor exposed to UI widgets.
+class AudioOutputDeviceInfo {
+  final String name;
+  final String description;
+
+  const AudioOutputDeviceInfo({
+    required this.name,
+    required this.description,
+  });
+}
+
 /// Immutable snapshot of live playback state exposed to state consumers.
 class PlaybackSnapshot {
   final String? currentTrackPath;
@@ -28,6 +41,8 @@ class PlaybackSnapshot {
   final bool shuffle;
   final double volume;
   final bool isMuted;
+  final String audioOutputDevice;
+  final List<AudioOutputDeviceInfo> availableAudioDevices;
   final String? errorMessage;
 
   const PlaybackSnapshot({
@@ -41,6 +56,8 @@ class PlaybackSnapshot {
     this.shuffle = false,
     this.volume = 0.7,
     this.isMuted = false,
+    this.audioOutputDevice = 'auto',
+    this.availableAudioDevices = const [],
     this.errorMessage,
   });
 
@@ -55,6 +72,8 @@ class PlaybackSnapshot {
     bool? shuffle,
     double? volume,
     bool? isMuted,
+    String? audioOutputDevice,
+    List<AudioOutputDeviceInfo>? availableAudioDevices,
     String? Function()? errorMessage,
   }) {
     return PlaybackSnapshot(
@@ -70,6 +89,9 @@ class PlaybackSnapshot {
       shuffle: shuffle ?? this.shuffle,
       volume: volume ?? this.volume,
       isMuted: isMuted ?? this.isMuted,
+      audioOutputDevice: audioOutputDevice ?? this.audioOutputDevice,
+      availableAudioDevices:
+          availableAudioDevices ?? this.availableAudioDevices,
       errorMessage:
           errorMessage != null ? errorMessage() : this.errorMessage,
     );
@@ -87,6 +109,7 @@ class PlaybackController {
   late final bool _enableNativeAudio;
 
   AudioPlayer? _player;
+  mk.Player? _mkPlayer;
   final OsMediaControls _osMediaControls;
   late final AuraAudioHandler? _audioHandler;
 
@@ -100,6 +123,8 @@ class PlaybackController {
   List<String> _originalQueue = <String>[];
   double _preMuteVolume = 0.7;
   String? _lastIncrementedPath;
+  bool _isLoadingQueue = false;
+  DateTime? _ignorePlaylistEventsUntil;
   bool _disposed = false;
 
   PlaybackController({
@@ -136,13 +161,18 @@ class PlaybackController {
   PlaybackSnapshot get state => _snapshot;
   Stream<PlaybackSnapshot> get stream => _stateController.stream;
 
+  static bool get _isDesktopPlatform =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
   /// Direct access to the underlying player's live position for smooth
   /// 60/120fps lyrics interpolation.
   Duration get livePlayerPosition =>
+      _mkPlayer?.state.position ??
       _player?.position ??
       Duration(milliseconds: (_snapshot.positionSeconds * 1000).round());
 
-  bool get isNativePlaying => _player?.playing ?? _snapshot.isPlaying;
+  bool get isNativePlaying =>
+      _mkPlayer?.state.playing ?? _player?.playing ?? _snapshot.isPlaying;
 
   Future<void> initialize() async {
     _audioHandler?.attachController(this);
@@ -161,12 +191,177 @@ class PlaybackController {
         shuffle: saved.shuffle,
         volume: saved.volume,
         isMuted: saved.volume == 0.0,
+        audioOutputDevice: saved.audioOutputDevice,
       ),
     );
 
     if (!_enableNativeAudio) return;
 
     try {
+      if (_isDesktopPlatform) {
+        await _initDesktopMediaKit(saved);
+      } else {
+        await _initMobileJustAudio(saved);
+      }
+      _persistTimer = Timer.periodic(
+        const Duration(milliseconds: 1500),
+        (_) {
+          if (_snapshot.isPlaying) {
+            unawaited(_persistSession());
+          }
+        },
+      );
+    } catch (e) {
+      _updateSnapshot(
+        _snapshot.copyWith(errorMessage: () => 'Audio init error: $e'),
+      );
+    }
+  }
+
+  Future<void> _initDesktopMediaKit(SavedPlayerState saved) async {
+    final mkPlayer = mk.Player();
+    _mkPlayer = mkPlayer;
+    await mkPlayer.setVolume(saved.volume.clamp(0.0, 1.0) * 100.0);
+    await _applyRepeatModeToPlayer(saved.repeatMode);
+
+    _subscriptions.add(
+      mkPlayer.stream.playing.listen((playing) {
+        _updateSnapshot(_snapshot.copyWith(isPlaying: playing));
+        _osMediaControls.updatePlaybackStatus(isPlaying: playing);
+        _syncAudioHandler();
+        if (playing) {
+          final current = _snapshot.currentTrackPath;
+          if (current != null && current != _lastIncrementedPath) {
+            _lastIncrementedPath = current;
+            unawaited(_recordPlayStats(current));
+          }
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      mkPlayer.stream.position.listen((pos) {
+        final secs = pos.inMilliseconds / 1000.0;
+        _updateSnapshot(_snapshot.copyWith(positionSeconds: secs));
+      }),
+    );
+
+    _subscriptions.add(
+      mkPlayer.stream.duration.listen((dur) {
+        if (dur > Duration.zero) {
+          final secs = dur.inMilliseconds / 1000.0;
+          _updateSnapshot(_snapshot.copyWith(durationSeconds: secs));
+          _osMediaControls.updateTimeline(
+            position: mkPlayer.state.position,
+            duration: dur,
+          );
+          final current = _snapshot.currentTrackPath != null
+              ? _trackLookup(_snapshot.currentTrackPath!)
+              : null;
+          if (current != null) {
+            _audioHandler?.syncMediaItem(current, durationOverride: dur);
+          }
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      mkPlayer.stream.playlist.listen((pl) {
+        if (_isLoadingQueue) return;
+        final ignoreUntil = _ignorePlaylistEventsUntil;
+        if (ignoreUntil != null && DateTime.now().isBefore(ignoreUntil)) {
+          return;
+        }
+        final idx = pl.index;
+        if (pl.medias.length == _snapshot.queue.length &&
+            idx >= 0 &&
+            idx < _snapshot.queue.length) {
+          final newPath = _snapshot.queue[idx];
+          final prevPath = _snapshot.currentTrackPath;
+          final track = _trackLookup(newPath);
+          _updateSnapshot(
+            _snapshot.copyWith(
+              queueIndex: idx,
+              currentTrackPath: () => newPath,
+              durationSeconds: track?.duration ?? _snapshot.durationSeconds,
+            ),
+          );
+          if (newPath != prevPath) {
+            _osMediaControls.updateTrack(track);
+            _audioHandler?.syncMediaItem(track);
+            _syncAudioHandler();
+            if (mkPlayer.state.playing && newPath != _lastIncrementedPath) {
+              _lastIncrementedPath = newPath;
+              unawaited(_recordPlayStats(newPath));
+            }
+            unawaited(_persistSession());
+          }
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      mkPlayer.stream.completed.listen((completed) {
+        if (!completed || _isLoadingQueue) return;
+        if (_snapshot.repeatMode == AuraRepeatMode.one) {
+          unawaited(mkPlayer.seek(Duration.zero).then((_) => mkPlayer.play()));
+          return;
+        }
+        final nextIdx = _computeNextIndex(_snapshot.queueIndex);
+        if (nextIdx != null) {
+          unawaited(playQueueIndex(nextIdx));
+        } else {
+          _updateSnapshot(_snapshot.copyWith(isPlaying: false));
+          _osMediaControls.updatePlaybackStatus(
+            isPlaying: false,
+            isStopped: true,
+          );
+          _syncAudioHandler(
+            processingStateOverride: AudioProcessingState.completed,
+          );
+        }
+      }),
+    );
+
+    void syncDevices(List<mk.AudioDevice> devices) {
+      final mapped = devices
+          .where(
+            (d) =>
+                d.name != 'auto' &&
+                d.name != 'openal' &&
+                !d.description.toLowerCase().contains('default (openal)'),
+          )
+          .map(
+            (d) => AudioOutputDeviceInfo(
+              name: d.name,
+              description: d.description.isNotEmpty ? d.description : d.name,
+            ),
+          )
+          .toList();
+      _updateSnapshot(
+        _snapshot.copyWith(availableAudioDevices: mapped),
+      );
+    }
+
+    _subscriptions.add(mkPlayer.stream.audioDevices.listen(syncDevices));
+    if (mkPlayer.state.audioDevices.isNotEmpty) {
+      syncDevices(mkPlayer.state.audioDevices);
+    }
+
+    if (saved.audioOutputDevice != 'auto') {
+      final match = mkPlayer.state.audioDevices
+          .where((d) => d.name == saved.audioOutputDevice)
+          .firstOrNull;
+      if (match != null) {
+        await mkPlayer.setAudioDevice(match);
+      } else {
+        await mkPlayer.setAudioDevice(mk.AudioDevice.auto());
+        _updateSnapshot(_snapshot.copyWith(audioOutputDevice: 'auto'));
+      }
+    }
+  }
+
+  Future<void> _initMobileJustAudio(SavedPlayerState saved) async {
       final player = AudioPlayer();
       _player = player;
       await player.setVolume(saved.volume.clamp(0.0, 1.0));
@@ -215,6 +410,7 @@ class PlaybackController {
 
       _subscriptions.add(
         player.currentIndexStream.listen((idx) {
+          if (_isLoadingQueue) return;
           if (idx != null && idx >= 0 && idx < _snapshot.queue.length) {
             final newPath = _snapshot.queue[idx];
             final prevPath = _snapshot.currentTrackPath;
@@ -301,20 +497,6 @@ class PlaybackController {
           _syncAudioHandler();
         }
       }
-
-      _persistTimer = Timer.periodic(
-        const Duration(milliseconds: 1500),
-        (_) {
-          if (_snapshot.isPlaying) {
-            unawaited(_persistSession());
-          }
-        },
-      );
-    } catch (e) {
-      _updateSnapshot(
-        _snapshot.copyWith(errorMessage: () => 'Audio init error: $e'),
-      );
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -413,13 +595,26 @@ class PlaybackController {
     _audioHandler?.syncMediaItem(track);
     await _osMediaControls.updateTrack(track);
 
-    final player = _player;
-    if (player != null) {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
       try {
-        await player.seek(Duration.zero, index: index);
+        _isLoadingQueue = true;
+        await mkPlayer.open(mk.Media(path), play: true);
+      } catch (e) {
+        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+      } finally {
+        _isLoadingQueue = false;
+      }
+    } else if (_player != null) {
+      final player = _player!;
+      try {
+        _isLoadingQueue = true;
+        await player.setAudioSource(AudioSource.file(path, tag: path));
         unawaited(player.play());
       } catch (e) {
         _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+      } finally {
+        _isLoadingQueue = false;
       }
     } else {
       _updateSnapshot(_snapshot.copyWith(isPlaying: true));
@@ -561,6 +756,19 @@ class PlaybackController {
     if (_enableNativeAudio) {
       unawaited(FolderPickerService.requestNotificationPermission());
     }
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
+      if (_snapshot.queue.isEmpty) return;
+      final current = _snapshot.currentTrackPath != null
+          ? _trackLookup(_snapshot.currentTrackPath!)
+          : null;
+      if (current != null) {
+        _audioHandler?.syncMediaItem(current);
+      }
+      unawaited(mkPlayer.play());
+      _syncAudioHandler();
+      return;
+    }
     final player = _player;
     if (player == null) {
       if (_snapshot.queue.isNotEmpty) {
@@ -583,9 +791,11 @@ class PlaybackController {
   }
 
   Future<void> pause() async {
-    final player = _player;
-    if (player != null) {
-      await player.pause();
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
+      await mkPlayer.pause();
+    } else if (_player != null) {
+      await _player!.pause();
     } else {
       _updateSnapshot(_snapshot.copyWith(isPlaying: false));
     }
@@ -601,9 +811,11 @@ class PlaybackController {
   }
 
   Future<void> stop() async {
-    final player = _player;
-    if (player != null) {
-      await player.stop();
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
+      await mkPlayer.stop();
+    } else {
+      await _player?.stop();
     }
     _lastIncrementedPath = null;
     _updateSnapshot(
@@ -620,9 +832,11 @@ class PlaybackController {
     final clamped =
         seconds.clamp(0.0, max(0.0, _snapshot.durationSeconds)).toDouble();
     _updateSnapshot(_snapshot.copyWith(positionSeconds: clamped));
-    final player = _player;
-    if (player != null) {
-      await player.seek(Duration(milliseconds: (clamped * 1000).round()));
+    final targetDur = Duration(milliseconds: (clamped * 1000).round());
+    if (_mkPlayer != null) {
+      await _mkPlayer!.seek(targetDur);
+    } else if (_player != null) {
+      await _player!.seek(targetDur);
     }
     _syncAudioHandler();
     await _persistSession();
@@ -685,12 +899,10 @@ class PlaybackController {
         shuffle: enable,
         queue: nextQueue,
         queueIndex: nextIdx,
+        currentTrackPath: () => currentPath,
       ),
     );
     _syncAudioHandlerQueue(nextQueue);
-    if (nextQueue.isNotEmpty && nextIdx >= 0) {
-      await _rebuildSeamlessQueuePreservingPlayback(nextQueue, nextIdx);
-    }
     _syncAudioHandler();
     await _persistSession();
   }
@@ -712,8 +924,31 @@ class PlaybackController {
     _updateSnapshot(
       _snapshot.copyWith(volume: v, isMuted: v == 0.0),
     );
-    await _player?.setVolume(v);
-    await _persistSession();
+    // Apply volume immediately without waiting for DB persistence.
+    if (_mkPlayer != null) {
+      unawaited(_mkPlayer!.setVolume(v * 100.0));
+    } else {
+      unawaited(_player?.setVolume(v));
+    }
+    unawaited(_persistSession());
+  }
+
+  /// Routes desktop audio playback to [deviceName] (`'auto'` for System Default)
+  /// and persists the selection.
+  Future<void> setAudioDevice(String deviceName) async {
+    _updateSnapshot(_snapshot.copyWith(audioOutputDevice: deviceName));
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
+      if (deviceName == 'auto' || deviceName == 'default') {
+        await mkPlayer.setAudioDevice(mk.AudioDevice.auto());
+      } else {
+        final match = mkPlayer.state.audioDevices
+            .where((d) => d.name == deviceName)
+            .firstOrNull;
+        await mkPlayer.setAudioDevice(match ?? mk.AudioDevice.auto());
+      }
+    }
+    unawaited(_persistSession());
   }
 
   Future<void> toggleMute() async {
@@ -733,6 +968,7 @@ class PlaybackController {
       await sub.cancel();
     }
     _subscriptions.clear();
+    await _mkPlayer?.dispose();
     await _player?.dispose();
     await _osMediaControls.dispose();
     await _stateController.close();
@@ -762,6 +998,16 @@ class PlaybackController {
   }
 
   Future<void> _applyRepeatModeToPlayer(AuraRepeatMode mode) async {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
+      final plMode = switch (mode) {
+        AuraRepeatMode.off => mk.PlaylistMode.none,
+        AuraRepeatMode.all => mk.PlaylistMode.loop,
+        AuraRepeatMode.one => mk.PlaylistMode.single,
+      };
+      await mkPlayer.setPlaylistMode(plMode);
+      return;
+    }
     final player = _player;
     if (player == null) return;
     final loop = switch (mode) {
@@ -778,12 +1024,53 @@ class PlaybackController {
     required Duration initialPosition,
     required bool autoPlay,
   }) async {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
+      _isLoadingQueue = true;
+      final targetVol = _snapshot.isMuted
+          ? 0.0
+          : _snapshot.volume.clamp(0.0, 1.0).toDouble() * 100.0;
+      try {
+        await mkPlayer.setVolume(0.0);
+        await mkPlayer.stop();
+        final medias = paths.map((p) => mk.Media(p)).toList();
+        await mkPlayer.open(
+          mk.Playlist(medias, index: initialIndex),
+          play: false,
+        );
+        if (initialPosition > Duration.zero) {
+          await mkPlayer.seek(initialPosition);
+        }
+        await mkPlayer.setVolume(targetVol);
+      } catch (e) {
+        await mkPlayer.setVolume(targetVol);
+        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        return;
+      } finally {
+        _ignorePlaylistEventsUntil =
+            DateTime.now().add(const Duration(milliseconds: 350));
+        _isLoadingQueue = false;
+      }
+      if (autoPlay) {
+        unawaited(mkPlayer.play());
+      }
+      return;
+    }
+
     final player = _player;
     if (player == null) {
       _updateSnapshot(_snapshot.copyWith(isPlaying: autoPlay));
       return;
     }
+    _isLoadingQueue = true;
+    final targetVolume =
+        _snapshot.isMuted ? 0.0 : _snapshot.volume.clamp(0.0, 1.0).toDouble();
     try {
+      // Mute & stop before replacing sources so the backend flushes any stale
+      // buffered frames and can NEVER bleed track #0 audio before seeking to
+      // `initialIndex`.
+      await player.setVolume(0.0);
+      await player.stop();
       final sources = paths
           .map((filePath) => AudioSource.file(filePath, tag: filePath))
           .toList();
@@ -793,11 +1080,21 @@ class PlaybackController {
         initialPosition: initialPosition,
         preload: true,
       );
-      if (autoPlay) {
-        unawaited(player.play());
+      if (player.currentIndex != initialIndex ||
+          initialPosition != Duration.zero) {
+        await player.seek(initialPosition, index: initialIndex);
       }
+      await player.setVolume(targetVolume);
     } catch (e) {
+      await player.setVolume(targetVolume);
       _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+      return;
+    } finally {
+      _isLoadingQueue = false;
+    }
+
+    if (autoPlay) {
+      unawaited(player.play());
     }
   }
 
@@ -805,6 +1102,36 @@ class PlaybackController {
     List<String> updatedQueue,
     int currentIdx,
   ) async {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null && updatedQueue.isNotEmpty) {
+      _isLoadingQueue = true;
+      try {
+        final curMkIdx = mkPlayer.state.playlist.index;
+        final oldLen = mkPlayer.state.playlist.medias.length;
+        if (curMkIdx >= 0 && curMkIdx < oldLen) {
+          // Move the currently playing item to index 0 without stopping or
+          // restarting playback, remove all other items, then append the rest.
+          if (curMkIdx != 0) {
+            await mkPlayer.move(curMkIdx, 0);
+          }
+          for (var i = oldLen - 1; i >= 1; i--) {
+            await mkPlayer.remove(i);
+          }
+          for (var i = 0; i < updatedQueue.length; i++) {
+            if (i == currentIdx) continue;
+            await mkPlayer.add(mk.Media(updatedQueue[i]));
+          }
+          if (currentIdx > 0 && currentIdx < updatedQueue.length) {
+            await mkPlayer.move(0, currentIdx);
+          }
+        }
+      } finally {
+        _ignorePlaylistEventsUntil =
+            DateTime.now().add(const Duration(milliseconds: 350));
+        _isLoadingQueue = false;
+      }
+      return;
+    }
     final player = _player;
     if (player == null || updatedQueue.isEmpty) return;
     final wasPlaying = player.playing;
@@ -836,6 +1163,7 @@ class PlaybackController {
         repeatMode: _snapshot.repeatMode,
         shuffle: _snapshot.shuffle,
         volume: _snapshot.volume,
+        audioOutputDevice: _snapshot.audioOutputDevice,
       ),
     );
   }

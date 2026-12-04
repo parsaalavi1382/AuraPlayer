@@ -136,10 +136,36 @@ class LibraryNotifier extends Notifier<LibraryState> {
       isInitialized: true,
     );
 
-    // Trigger startup background sync if folders are already configured.
+    // Load cached tracks, albums, artists, genres, and artwork immediately from
+    // SQLite with zero blocking re-scan on startup. Run a silent, non-blocking
+    // background delta-check for added/modified/removed files.
     if (settings.musicFolders.isNotEmpty) {
-      unawaited(scanFolders(settings.musicFolders));
+      unawaited(_silentBackgroundDeltaCheck(settings.musicFolders));
     }
+  }
+
+  /// Lightweight background delta-check on startup: checks mtime/size/path
+  /// diffs without showing the scanning UI or re-reading unchanged tracks.
+  Future<void> _silentBackgroundDeltaCheck(List<String> folders) async {
+    if (state.isScanning || folders.isEmpty) return;
+    try {
+      final artworkCacheDir = await _db.getArtworkCacheDirectory();
+      final summary = await MetadataScanner.scanFolders(
+        database: _db,
+        folders: folders,
+        activeSeparators: state.settings.activeSeparators,
+        artworkCacheDir: artworkCacheDir,
+      );
+      if (summary.added > 0 ||
+          summary.updated > 0 ||
+          summary.missingPaths.isNotEmpty) {
+        final refreshedTracks = await _db.getAllTracks();
+        state = state.copyWith(
+          tracks: refreshedTracks,
+          lastScanSummary: () => summary,
+        );
+      }
+    } catch (_) {}
   }
 
   /// Opens the native folder picker and scans the chosen folder immediately.
@@ -299,11 +325,45 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   void toggleSort(TrackSortField field) {
+    if (field == TrackSortField.title) {
+      // Exact 1:1 port of python/ui/models/tracks_table_model.py `cycle_sort(COL_TITLE)`:
+      // Title Asc -> Title Desc -> Artist Asc -> Artist Desc -> Title Asc
+      if (state.sortField == TrackSortField.title) {
+        if (state.sortAscending) {
+          state = state.copyWith(sortAscending: false);
+        } else {
+          state = state.copyWith(
+            sortField: TrackSortField.artist,
+            sortAscending: true,
+          );
+        }
+      } else if (state.sortField == TrackSortField.artist) {
+        if (state.sortAscending) {
+          state = state.copyWith(sortAscending: false);
+        } else {
+          state = state.copyWith(
+            sortField: TrackSortField.title,
+            sortAscending: true,
+          );
+        }
+      } else {
+        state = state.copyWith(
+          sortField: TrackSortField.title,
+          sortAscending: true,
+        );
+      }
+      return;
+    }
+
     if (state.sortField == field) {
       state = state.copyWith(sortAscending: !state.sortAscending);
     } else {
       state = state.copyWith(sortField: field, sortAscending: true);
     }
+  }
+
+  void setSort(TrackSortField field, bool ascending) {
+    state = state.copyWith(sortField: field, sortAscending: ascending);
   }
 }
 

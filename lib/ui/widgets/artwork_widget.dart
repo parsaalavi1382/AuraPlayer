@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,7 @@ class ArtworkWidget extends ConsumerWidget {
   final double size;
   final double borderRadius;
   final bool isPlayingOverlay;
+  final bool isHoverPlayOverlay;
 
   const ArtworkWidget({
     super.key,
@@ -25,6 +27,7 @@ class ArtworkWidget extends ConsumerWidget {
     this.size = 44,
     this.borderRadius = 8,
     this.isPlayingOverlay = false,
+    this.isHoverPlayOverlay = false,
   });
 
   @override
@@ -91,6 +94,20 @@ class ArtworkWidget extends ConsumerWidget {
                   child: _PlayingEqualizerBars(
                     color: palette.accent,
                     size: (size * 0.42).clamp(14.0, 26.0),
+                  ),
+                ),
+              )
+            else if (isHoverPlayOverlay)
+              BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 1.5, sigmaY: 1.5),
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.48),
+                  child: Center(
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: (size * 0.50).clamp(18.0, 26.0),
+                    ),
                   ),
                 ),
               ),

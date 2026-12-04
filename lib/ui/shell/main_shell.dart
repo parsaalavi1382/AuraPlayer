@@ -1,33 +1,48 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/providers/app_providers.dart';
 import '../theme/aura_theme.dart';
 import '../views/library_secondary_views.dart';
 import '../views/tracks_view.dart';
 import '../widgets/player_bars.dart';
+import '../widgets/search_overlay.dart';
 import '../widgets/side_panel.dart';
 
 /// Responsive layout breakpoint (`700px`) separating Mobile and Desktop shells.
 const double kResponsiveBreakpoint = 700.0;
 
+/// Desktop sidebar order: Tracks, Albums, Artists, Genres, Playlists, Settings.
+/// Mobile bottom nav uses the first 5 (excluding Settings, which lives in the AppBar).
 enum AuraNavSection {
   tracks('Tracks', Icons.music_note_rounded),
   albums('Albums', Icons.album_rounded),
   artists('Artists', Icons.person_rounded),
+  genres('Genres', Icons.category_rounded),
   playlists('Playlists', Icons.queue_music_rounded),
   settings('Settings', Icons.settings_rounded);
 
   final String label;
   final IconData icon;
   const AuraNavSection(this.label, this.icon);
+
+  static const List<AuraNavSection> mobileDestinations = [
+    AuraNavSection.tracks,
+    AuraNavSection.albums,
+    AuraNavSection.artists,
+    AuraNavSection.genres,
+    AuraNavSection.playlists,
+  ];
 }
 
 /// Responsive top-level application shell using [LayoutBuilder]:
-/// - `< 700px` (Mobile): AppBar + main view + docked MiniPlayer (tap for
-///   full-screen player sheet) + bottom `NavigationBar`.
-/// - `>= 700px` (Desktop): Persistent left sidebar + main view + side-by-side
-///   Queue/Lyrics panel + persistent bottom transport bar.
+/// - `< 700px` (Mobile): AppBar (Search + Settings on right) + main view +
+///   docked MiniPlayer (with Prev/Play/Next) + bottom `NavigationBar`
+///   (`Tracks`, `Albums`, `Artists`, `Genres`, `Playlists`).
+/// - `>= 700px` (Desktop): Persistent left sidebar (`Tracks`, `Albums`,
+///   `Artists`, `Genres`, `Playlists`, `Settings`) + top-center Search Bar with
+///   floating categorized SearchOverlay + main view + side-by-side Lyrics/Queue
+///   panel + persistent bottom transport bar with Lottie controls.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
@@ -40,6 +55,19 @@ class _MainShellState extends ConsumerState<MainShell> {
   bool _desktopSidePanelOpen = true;
   SidePanelTab _desktopSideTab = SidePanelTab.queue;
 
+  final TextEditingController _desktopSearchController =
+      TextEditingController();
+  final FocusNode _desktopSearchFocusNode = FocusNode();
+  bool _desktopSearchOpen = false;
+  String _desktopSearchQuery = '';
+
+  @override
+  void dispose() {
+    _desktopSearchController.dispose();
+    _desktopSearchFocusNode.dispose();
+    super.dispose();
+  }
+
   void _toggleDesktopSidePanel(SidePanelTab requestedTab) {
     setState(() {
       if (_desktopSidePanelOpen && _desktopSideTab == requestedTab) {
@@ -51,11 +79,22 @@ class _MainShellState extends ConsumerState<MainShell> {
     });
   }
 
+  void _closeDesktopSearch() {
+    if (!_desktopSearchOpen && _desktopSearchQuery.isEmpty) return;
+    setState(() {
+      _desktopSearchOpen = false;
+      _desktopSearchQuery = '';
+      _desktopSearchController.clear();
+    });
+    _desktopSearchFocusNode.unfocus();
+  }
+
   Widget _buildActiveSection({required bool isDesktop}) {
     return switch (_selectedSection) {
       AuraNavSection.tracks => TracksView(isDesktop: isDesktop),
       AuraNavSection.albums => const AlbumsView(),
       AuraNavSection.artists => const ArtistsView(),
+      AuraNavSection.genres => const GenresView(),
       AuraNavSection.playlists => const PlaylistsView(),
       AuraNavSection.settings => const SettingsView(),
     };
@@ -76,8 +115,6 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   Widget _buildDesktopLayout(BuildContext context, double totalWidth) {
     final palette = context.auraColors;
-    final isScanning =
-        ref.watch(libraryProvider.select((s) => s.isScanning));
     final sidePanelWidth = totalWidth >= 1120 ? 310.0 : 260.0;
 
     return Scaffold(
@@ -87,7 +124,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           Expanded(
             child: Row(
               children: [
-                // Persistent Left Sidebar
+                // Persistent Left Sidebar (NO "Select Music Folder" button)
                 Container(
                   width: 216,
                   decoration: BoxDecoration(
@@ -130,38 +167,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                           ],
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                        child: FilledButton.tonalIcon(
-                          key: const Key('sidebar_select_music_folder_button'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: palette.surfaceSelected,
-                            foregroundColor: palette.accent,
-                            alignment: Alignment.centerLeft,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
-                            ),
-                          ),
-                          onPressed: isScanning
-                              ? null
-                              : () => ref
-                                  .read(libraryProvider.notifier)
-                                  .selectAndScanMusicFolder(),
-                          icon: const Icon(
-                            Icons.create_new_folder_outlined,
-                            size: 18,
-                          ),
-                          label: const Text(
-                            'Select Music Folder',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 4),
                       Expanded(
                         child: ListView(
                           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -176,9 +182,10 @@ class _MainShellState extends ConsumerState<MainShell> {
                                 borderRadius: BorderRadius.circular(8),
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(8),
-                                  onTap: () => setState(
-                                    () => _selectedSection = section,
-                                  ),
+                                  onTap: () {
+                                    _closeDesktopSearch();
+                                    setState(() => _selectedSection = section);
+                                  },
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -223,9 +230,109 @@ class _MainShellState extends ConsumerState<MainShell> {
                   ),
                 ),
 
-                // Main Center Content
+                // Main Center Content with Top-Center Search Bar & Floating Overlay
                 Expanded(
-                  child: _buildActiveSection(isDesktop: true),
+                  child: Column(
+                    children: [
+                      // Fixed Top-Center Search Bar
+                      Container(
+                        height: 54,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        alignment: Alignment.center,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 440),
+                          child: SizedBox(
+                            height: 36,
+                            child: KeyboardListener(
+                              focusNode: FocusNode(skipTraversal: true),
+                              onKeyEvent: (event) {
+                                if (event is KeyDownEvent &&
+                                    event.logicalKey ==
+                                        LogicalKeyboardKey.escape) {
+                                  _closeDesktopSearch();
+                                }
+                              },
+                              child: TextField(
+                                key: const Key('desktop_top_search_field'),
+                                controller: _desktopSearchController,
+                                focusNode: _desktopSearchFocusNode,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 13,
+                                ),
+                                onTap: () {
+                                  if (_desktopSearchQuery.trim().isNotEmpty) {
+                                    setState(() => _desktopSearchOpen = true);
+                                  }
+                                },
+                                onChanged: (val) {
+                                  setState(() {
+                                    _desktopSearchQuery = val;
+                                    _desktopSearchOpen = val.trim().isNotEmpty;
+                                  });
+                                },
+                                decoration: InputDecoration(
+                                  hintText:
+                                      'Search tracks, artists, albums, genres...',
+                                  hintStyle: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 13,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.search_rounded,
+                                    size: 18,
+                                    color: palette.textSecondary,
+                                  ),
+                                  suffixIcon: _desktopSearchQuery.isNotEmpty
+                                      ? IconButton(
+                                          padding: EdgeInsets.zero,
+                                          icon: Icon(
+                                            Icons.close_rounded,
+                                            size: 16,
+                                            color: palette.textSecondary,
+                                          ),
+                                          onPressed: _closeDesktopSearch,
+                                        )
+                                      : null,
+                                  filled: true,
+                                  fillColor: palette.surface,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                    borderSide:
+                                        BorderSide(color: palette.border),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                    borderSide:
+                                        BorderSide(color: palette.accent),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // Active Section + Floating SearchOverlay below top search bar
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            _buildActiveSection(isDesktop: true),
+                            if (_desktopSearchOpen)
+                              Positioned.fill(
+                                child: DesktopSearchOverlay(
+                                  query: _desktopSearchQuery,
+                                  onClose: _closeDesktopSearch,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
 
                 // Side-by-side Lyrics & Queue Panel
@@ -260,8 +367,9 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   Widget _buildMobileLayout(BuildContext context) {
     final palette = context.auraColors;
-    final isScanning =
-        ref.watch(libraryProvider.select((s) => s.isScanning));
+    final mobileIndex = AuraNavSection.mobileDestinations
+        .indexOf(_selectedSection)
+        .clamp(0, AuraNavSection.mobileDestinations.length - 1);
 
     return Scaffold(
       backgroundColor: palette.bg,
@@ -292,34 +400,56 @@ class _MainShellState extends ConsumerState<MainShell> {
             ),
           ],
         ),
+        // Ordered right-to-left: Settings on far right, Search immediately to its left
         actions: [
           IconButton(
-            key: const Key('appbar_select_music_folder_button'),
-            tooltip: 'Select Music Folder',
-            icon: Icon(
-              Icons.create_new_folder_outlined,
-              color: palette.accent,
-            ),
-            onPressed: isScanning
-                ? null
-                : () => ref
-                    .read(libraryProvider.notifier)
-                    .selectAndScanMusicFolder(),
+            key: const Key('mobile_appbar_search_button'),
+            tooltip: 'Search',
+            icon: Icon(Icons.search_rounded, color: palette.textPrimary),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const MobileSearchPage(),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            key: const Key('mobile_appbar_settings_button'),
+            tooltip: 'Settings',
+            icon: Icon(Icons.settings_rounded, color: palette.textPrimary),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    backgroundColor: palette.bg,
+                    appBar: AppBar(title: const Text('Settings')),
+                    body: const SettingsView(),
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
       body: Column(
         children: [
-          Expanded(child: _buildActiveSection(isDesktop: false)),
+          Expanded(
+            child: _selectedSection == AuraNavSection.settings
+                ? const TracksView(isDesktop: false)
+                : _buildActiveSection(isDesktop: false),
+          ),
           const MobileMiniPlayerBar(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedSection.index,
+        selectedIndex: mobileIndex,
         onDestinationSelected: (idx) {
-          setState(() => _selectedSection = AuraNavSection.values[idx]);
+          setState(
+            () => _selectedSection = AuraNavSection.mobileDestinations[idx],
+          );
         },
-        destinations: AuraNavSection.values
+        destinations: AuraNavSection.mobileDestinations
             .map(
               (s) => NavigationDestination(
                 icon: Icon(s.icon),

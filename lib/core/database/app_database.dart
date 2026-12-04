@@ -374,6 +374,8 @@ class AppDatabase {
         repeatMode: AuraRepeatMode.fromStorage(map['repeat_mode'] as String?),
         shuffle: (map['shuffle'] as bool?) ?? false,
         volume: (map['volume'] as num?)?.toDouble() ?? 0.7,
+        audioOutputDevice:
+            (map['audio_output_device'] as String?) ?? 'auto',
       );
     } catch (_) {
       return const SavedPlayerState();
@@ -392,6 +394,7 @@ class AppDatabase {
         'repeat_mode': state.repeatMode.storageKey,
         'shuffle': state.shuffle,
         'volume': state.volume,
+        'audio_output_device': state.audioOutputDevice,
       }),
     );
   }

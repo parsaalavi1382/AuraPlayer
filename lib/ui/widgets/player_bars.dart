@@ -5,10 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
-import '../../models/player_state_model.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import 'artwork_widget.dart';
+import 'lottie_icon_button.dart';
 import 'side_panel.dart';
 
 /// Persistent 90px bottom transport bar for Desktop (`>= 700px`),
@@ -31,8 +31,7 @@ class DesktopBottomTransportBar extends ConsumerWidget {
     final playback = ref.watch(playbackStateProvider);
     final currentTrack = ref.watch(currentTrackProvider);
     final favorites = ref.watch(libraryProvider.select((s) => s.favoritePaths));
-    final isFav =
-        currentTrack != null && favorites.contains(currentTrack.path);
+    final isFav = currentTrack != null && favorites.contains(currentTrack.path);
     final ctrl = ref.read(playbackControllerProvider);
 
     final maxDuration = playback.durationSeconds > 0
@@ -42,281 +41,466 @@ class DesktopBottomTransportBar extends ConsumerWidget {
       0.0,
       maxDuration > 0 ? maxDuration : 0.0,
     );
+    final remaining = (maxDuration - currentPos).clamp(0.0, maxDuration);
+    final remainingLabel = maxDuration > 0
+        ? '-${formatTrackDuration(remaining)}'
+        : '--:--';
 
     return LayoutBuilder(
       builder: (context, barConstraints) {
-        final showVolumeSlider = barConstraints.maxWidth >= 900;
-        return Container(
-          height: 92,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            border: Border(top: BorderSide(color: palette.border)),
-          ),
-          child: Row(
-            children: [
-              // Left: Artwork + Track info + Favorite
-              Expanded(
-                flex: 3,
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: currentTrack != null
-                          ? () => openFullScreenPlayerModal(context)
-                          : null,
-                      child: ArtworkWidget(
+        final showVolumeSlider = barConstraints.maxWidth >= 820;
+        return GestureDetector(
+          key: const Key('desktop_bottom_bar_background'),
+          behavior: HitTestBehavior.opaque,
+          onTap: currentTrack != null
+              ? () => openFullScreenPlayerModal(context)
+              : null,
+          child: Container(
+            height: 94,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              border: Border(top: BorderSide(color: palette.border)),
+            ),
+            child: Row(
+              children: [
+                // Left: Rounded square album art + Track Title & Artist Name
+                Expanded(
+                  flex: 3,
+                  child: Row(
+                    children: [
+                      ArtworkWidget(
                         track: currentTrack,
-                        size: 56,
+                        size: 60,
                         borderRadius: 8,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            currentTrack?.title ?? 'No track playing',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 14,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              currentTrack?.title ?? 'No track playing',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            currentTrack?.artistsDisplay ??
-                                'Select a folder and pick a track',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
+                            const SizedBox(height: 2),
+                            Text(
+                              currentTrack?.artistsDisplay ??
+                                  'Select a track to play',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (currentTrack != null)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          isFav
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          size: 20,
-                          color: isFav ? palette.danger : palette.textSecondary,
+                          ],
                         ),
-                        tooltip: 'Toggle Favorite',
-                        onPressed: () => ref
-                            .read(libraryProvider.notifier)
-                            .toggleFavorite(currentTrack.path),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
 
-              const SizedBox(width: 12),
+                const SizedBox(width: 12),
 
-              // Center: Transport buttons + Seek bar
-              Expanded(
-                flex: 4,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      height: 38,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 34,
-                              minHeight: 34,
-                            ),
-                            icon: Icon(
-                              Icons.shuffle_rounded,
+                // Center: Transport controls (prominent circular Play/Pause + Lottie) + Seek bar
+                Expanded(
+                  flex: 4,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        height: 46,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AuraLottieIconButton(
+                              key: const Key('desktop_bar_shuffle_button'),
+                              assetPath: 'assets/lottie/shuffle.json',
+                              fallbackIcon: Icons.shuffle_rounded,
+                              tooltip: 'Shuffle',
                               size: 18,
+                              buttonSize: 36,
+                              speed: 2.5,
+                              startFraction: 1.0,
+                              endFraction: 0.0,
+                              isActive: playback.shuffle,
                               color: playback.shuffle
                                   ? palette.accent
                                   : palette.textSecondary,
+                              onPressed: ctrl.toggleShuffle,
                             ),
-                            tooltip: 'Shuffle',
-                            onPressed: ctrl.toggleShuffle,
-                          ),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
-                            ),
-                            icon: Icon(
-                              Icons.skip_previous_rounded,
-                              size: 24,
-                              color: palette.textPrimary,
-                            ),
-                            tooltip: 'Previous',
-                            onPressed: ctrl.previousTrack,
-                          ),
-                          const SizedBox(width: 4),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: palette.accent,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(36, 36),
-                              maximumSize: const Size(36, 36),
+                            IconButton(
+                              key: const Key('desktop_bar_prev_button'),
                               padding: EdgeInsets.zero,
-                              shape: const CircleBorder(),
+                              constraints: const BoxConstraints(
+                                minWidth: 36,
+                                minHeight: 36,
+                                maxWidth: 36,
+                                maxHeight: 36,
+                              ),
+                              style: IconButton.styleFrom(
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: Icon(
+                                Icons.skip_previous_rounded,
+                                size: 22,
+                                color: palette.textPrimary,
+                              ),
+                              tooltip: 'Previous',
+                              onPressed: ctrl.previousTrack,
                             ),
-                            onPressed: ctrl.togglePlayPause,
-                            child: Icon(
-                              playback.isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 22,
+                            const SizedBox(width: 6),
+                            Container(
+                              key: const Key('desktop_bar_play_pause_circle'),
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: palette.accent,
+                                shape: BoxShape.circle,
+                              ),
+                              child: AuraLottieIconButton(
+                                key: const Key('desktop_bar_play_pause_button'),
+                                assetPath: 'assets/lottie/play_pause.json',
+                                fallbackIcon: playback.isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                tooltip: playback.isPlaying ? 'Pause' : 'Play',
+                                size: 30,
+                                buttonSize: 32,
+                                speed: 2.5,
+                                isActive: playback.isPlaying,
+                                color: Colors.white,
+                                onPressed: ctrl.togglePlayPause,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
+                            const SizedBox(width: 6),
+                            IconButton(
+                              key: const Key('desktop_bar_next_button'),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 36,
+                                minHeight: 36,
+                                maxWidth: 36,
+                                maxHeight: 36,
+                              ),
+                              style: IconButton.styleFrom(
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: Icon(
+                                Icons.skip_next_rounded,
+                                size: 22,
+                                color: palette.textPrimary,
+                              ),
+                              tooltip: 'Next',
+                              onPressed: ctrl.nextTrack,
                             ),
-                            icon: Icon(
-                              Icons.skip_next_rounded,
-                              size: 24,
-                              color: palette.textPrimary,
+                            AuraRepeatLottieButton(
+                              key: const Key('desktop_bar_repeat_button'),
+                              mode: playback.repeatMode,
+                              activeColor: palette.accent,
+                              inactiveColor: palette.textSecondary,
+                              size: 19,
+                              buttonSize: 36,
+                              onPressed: ctrl.cycleRepeatMode,
                             ),
-                            tooltip: 'Next',
-                            onPressed: ctrl.nextTrack,
-                          ),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 34,
-                              minHeight: 34,
-                            ),
-                            icon: Icon(
-                              playback.repeatMode == AuraRepeatMode.one
-                                  ? Icons.repeat_one_rounded
-                                  : Icons.repeat_rounded,
-                              size: 18,
-                              color: playback.repeatMode != AuraRepeatMode.off
-                                  ? palette.accent
-                                  : palette.textSecondary,
-                            ),
-                            tooltip: 'Repeat: ${playback.repeatMode.storageKey}',
-                            onPressed: ctrl.cycleRepeatMode,
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      height: 24,
-                      child: Row(
-                        children: [
-                          Text(
-                            formatTrackDuration(currentPos),
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                          Expanded(
-                            child: Slider(
-                              value: currentPos,
-                              min: 0.0,
-                              max: maxDuration > 0 ? maxDuration : 1.0,
-                              onChanged: maxDuration > 0
-                                  ? (val) => ctrl.seek(val)
-                                  : null,
-                            ),
-                          ),
-                          Text(
-                            formatTrackDuration(maxDuration),
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 12),
-
-              // Right: Lyrics/Queue toggles + Volume slider
-              Expanded(
-                flex: 3,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        Icons.lyrics_outlined,
-                        size: 20,
-                        color: isSidePanelOpen &&
-                                activeSideTab == SidePanelTab.lyrics
-                            ? palette.accent
-                            : palette.textSecondary,
-                      ),
-                      tooltip: 'Lyrics Panel',
-                      onPressed: () => onToggleSideTab(SidePanelTab.lyrics),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        Icons.queue_music_rounded,
-                        size: 20,
-                        color: isSidePanelOpen &&
-                                activeSideTab == SidePanelTab.queue
-                            ? palette.accent
-                            : palette.textSecondary,
-                      ),
-                      tooltip: 'Queue Panel',
-                      onPressed: () => onToggleSideTab(SidePanelTab.queue),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        playback.isMuted || playback.volume == 0
-                            ? Icons.volume_off_rounded
-                            : Icons.volume_up_rounded,
-                        size: 20,
-                        color: palette.textSecondary,
-                      ),
-                      tooltip: 'Mute / Unmute',
-                      onPressed: ctrl.toggleMute,
-                    ),
-                    if (showVolumeSlider)
-                      Flexible(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 96),
-                          child: Slider(
-                            value: playback.volume.clamp(0.0, 1.0),
-                            min: 0.0,
-                            max: 1.0,
-                            onChanged: ctrl.setVolume,
-                          ),
+                          ],
                         ),
                       ),
-                  ],
+                      SizedBox(
+                        height: 22,
+                        child: Row(
+                          children: [
+                            Text(
+                              formatTrackDuration(currentPos),
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                            Expanded(
+                              child: SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  trackHeight: 3,
+                                  thumbShape: const RoundSliderThumbShape(
+                                    enabledThumbRadius: 5,
+                                  ),
+                                  overlayShape: const RoundSliderOverlayShape(
+                                    overlayRadius: 11,
+                                  ),
+                                ),
+                                child: Slider(
+                                  value: currentPos,
+                                  min: 0.0,
+                                  max: maxDuration > 0 ? maxDuration : 1.0,
+                                  onChanged: maxDuration > 0
+                                      ? (val) => ctrl.seek(val)
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              remainingLabel,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+
+                const SizedBox(width: 12),
+
+                // Right (Two-Row Stacked Layout):
+                // Top row: Heart (Favorite), Lyrics, Queue, Headphones/Full-Screen
+                // Bottom row: Volume slider + Mute Lottie on far right
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      SizedBox(
+                        height: 36,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AuraLottieIconButton(
+                              key: const Key('desktop_bar_heart_button'),
+                              assetPath: 'assets/lottie/heart.json',
+                              fallbackIcon: isFav
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              tooltip: 'Toggle Favorite',
+                              size: 30,
+                              buttonSize: 34,
+                              speed: 1.5,
+                              isActive: isFav,
+                              color: isFav
+                                  ? palette.danger
+                                  : palette.textSecondary,
+                              onPressed: currentTrack != null
+                                  ? () => ref
+                                        .read(libraryProvider.notifier)
+                                        .toggleFavorite(currentTrack.path)
+                                  : null,
+                            ),
+                            IconButton(
+                              key: const Key('desktop_bar_lyrics_button'),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 34,
+                                minHeight: 34,
+                                maxWidth: 34,
+                                maxHeight: 34,
+                              ),
+                              style: IconButton.styleFrom(
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: Icon(
+                                Icons.lyrics_outlined,
+                                size: 20,
+                                color:
+                                    isSidePanelOpen &&
+                                        activeSideTab == SidePanelTab.lyrics
+                                    ? palette.accent
+                                    : palette.textSecondary,
+                              ),
+                              tooltip: 'Lyrics Panel',
+                              onPressed: () =>
+                                  onToggleSideTab(SidePanelTab.lyrics),
+                            ),
+                            IconButton(
+                              key: const Key('desktop_bar_queue_button'),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 34,
+                                minHeight: 34,
+                                maxWidth: 34,
+                                maxHeight: 34,
+                              ),
+                              style: IconButton.styleFrom(
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: Icon(
+                                Icons.queue_music_rounded,
+                                size: 20,
+                                color:
+                                    isSidePanelOpen &&
+                                        activeSideTab == SidePanelTab.queue
+                                    ? palette.accent
+                                    : palette.textSecondary,
+                              ),
+                              tooltip: 'Queue Panel',
+                              onPressed: () =>
+                                  onToggleSideTab(SidePanelTab.queue),
+                            ),
+                            Builder(
+                              builder: (btnCtx) => IconButton(
+                                key: const Key('desktop_bar_fullscreen_button'),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 34,
+                                  maxWidth: 34,
+                                  maxHeight: 34,
+                                ),
+                                style: IconButton.styleFrom(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                icon: Icon(
+                                  Icons.headphones_rounded,
+                                  size: 20,
+                                  color: palette.textSecondary,
+                                ),
+                                tooltip: 'Audio Output Device',
+                                onPressed: () =>
+                                    _showOutputDeviceMenu(btnCtx, palette, ref),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 34,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (showVolumeSlider)
+                              SizedBox(
+                                width: 108,
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 5,
+                                    ),
+                                    overlayShape: const RoundSliderOverlayShape(
+                                      overlayRadius: 10,
+                                    ),
+                                  ),
+                                  child: Slider(
+                                    value: playback.volume.clamp(0.0, 1.0),
+                                    min: 0.0,
+                                    max: 1.0,
+                                    onChanged: ctrl.setVolume,
+                                  ),
+                                ),
+                              ),
+                            AuraMuteLottieButton(
+                              key: const Key('desktop_bar_mute_button'),
+                              isMuted:
+                                  playback.isMuted || playback.volume == 0.0,
+                              color: palette.textPrimary,
+                              size: 20,
+                              buttonSize: 34,
+                              onPressed: ctrl.toggleMute,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
     );
+  }
+
+  Future<void> _showOutputDeviceMenu(
+    BuildContext btnContext,
+    AuraPalette palette,
+    WidgetRef ref,
+  ) async {
+    final box = btnContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(btnContext).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+
+    final ctrl = ref.read(playbackControllerProvider);
+    final playback = ref.read(playbackStateProvider);
+    final selected = playback.audioOutputDevice;
+    final devices = playback.availableAudioDevices;
+
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final chosen = await showMenu<String>(
+      context: btnContext,
+      color: palette.surface,
+      position: RelativeRect.fromRect(
+        topLeft & box.size,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem<String>(
+          value: 'auto',
+          child: Row(
+            children: [
+              Icon(
+                selected == 'auto'
+                    ? Icons.check_rounded
+                    : Icons.speaker_group_outlined,
+                size: 16,
+                color: selected == 'auto'
+                    ? palette.accent
+                    : palette.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'System Default',
+                style: TextStyle(color: palette.textPrimary, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+        if (devices.isNotEmpty) const PopupMenuDivider(),
+        for (final dev in devices)
+          PopupMenuItem<String>(
+            value: dev.name,
+            child: Row(
+              children: [
+                Icon(
+                  selected == dev.name
+                      ? Icons.check_rounded
+                      : Icons.headphones_rounded,
+                  size: 16,
+                  color: selected == dev.name
+                      ? palette.accent
+                      : palette.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    dev.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (chosen != null) {
+      await ctrl.setAudioDevice(chosen);
+    }
   }
 }
 
@@ -335,8 +519,9 @@ class MobileMiniPlayerBar extends ConsumerWidget {
     final dur = playback.durationSeconds > 0
         ? playback.durationSeconds
         : currentTrack.duration;
-    final progress =
-        dur > 0 ? (playback.positionSeconds / dur).clamp(0.0, 1.0) : 0.0;
+    final progress = dur > 0
+        ? (playback.positionSeconds / dur).clamp(0.0, 1.0)
+        : 0.0;
 
     return GestureDetector(
       onTap: () => openFullScreenPlayerModal(context),
@@ -354,11 +539,7 @@ class MobileMiniPlayerBar extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(10, 8, 6, 6),
               child: Row(
                 children: [
-                  ArtworkWidget(
-                    track: currentTrack,
-                    size: 44,
-                    borderRadius: 8,
-                  ),
+                  ArtworkWidget(track: currentTrack, size: 44, borderRadius: 8),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -387,19 +568,57 @@ class MobileMiniPlayerBar extends ConsumerWidget {
                     ),
                   ),
                   IconButton(
+                    key: const Key('mobile_mini_prev_button'),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 38,
+                      minHeight: 38,
+                      maxWidth: 38,
+                      maxHeight: 38,
+                    ),
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                     icon: Icon(
-                      playback.isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
+                      Icons.skip_previous_rounded,
+                      size: 24,
                       color: palette.textPrimary,
                     ),
+                    tooltip: 'Previous',
+                    onPressed: ctrl.previousTrack,
+                  ),
+                  AuraLottieIconButton(
+                    key: const Key('mobile_mini_play_pause_button'),
+                    assetPath: 'assets/lottie/play_pause.json',
+                    fallbackIcon: playback.isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    tooltip: playback.isPlaying ? 'Pause' : 'Play',
+                    size: 40,
+                    buttonSize: 38,
+                    speed: 2,
+                    isActive: playback.isPlaying,
+                    color: palette.textPrimary,
                     onPressed: ctrl.togglePlayPause,
                   ),
                   IconButton(
+                    key: const Key('mobile_mini_next_button'),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 38,
+                      minHeight: 38,
+                      maxWidth: 38,
+                      maxHeight: 38,
+                    ),
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                     icon: Icon(
                       Icons.skip_next_rounded,
+                      size: 24,
                       color: palette.textPrimary,
                     ),
+                    tooltip: 'Next',
                     onPressed: ctrl.nextTrack,
                   ),
                 ],
@@ -485,9 +704,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                 ),
               ),
             Positioned.fill(
-              child: ColoredBox(
-                color: palette.bg.withValues(alpha: 0.72),
-              ),
+              child: ColoredBox(color: palette.bg.withValues(alpha: 0.72)),
             ),
 
             // Foreground player layout
@@ -533,15 +750,18 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                         ),
                         const Spacer(),
                         if (track != null)
-                          IconButton(
-                            icon: Icon(
-                              isFav
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              color: isFav
-                                  ? palette.danger
-                                  : palette.textSecondary,
-                            ),
+                          AuraLottieIconButton(
+                            assetPath: 'assets/lottie/heart.json',
+                            fallbackIcon: isFav
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            tooltip: 'Toggle Favorite',
+                            size: 24,
+                            speed: 1.5,
+                            isActive: isFav,
+                            color: isFav
+                                ? palette.danger
+                                : palette.textSecondary,
                             onPressed: () => ref
                                 .read(libraryProvider.notifier)
                                 .toggleFavorite(track.path),
@@ -553,33 +773,33 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                   Expanded(
                     child: switch (_mode) {
                       _PlayerCenterMode.artwork => Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: LayoutBuilder(
-                              builder: (context, box) {
-                                final artDim = box.biggest.shortestSide.clamp(
-                                  160.0,
-                                  340.0,
-                                );
-                                return ArtworkWidget(
-                                  track: track,
-                                  size: artDim,
-                                  borderRadius: 16,
-                                );
-                              },
-                            ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: LayoutBuilder(
+                            builder: (context, box) {
+                              final artDim = box.biggest.shortestSide.clamp(
+                                160.0,
+                                340.0,
+                              );
+                              return ArtworkWidget(
+                                track: track,
+                                size: artDim,
+                                borderRadius: 16,
+                              );
+                            },
                           ),
                         ),
+                      ),
                       _PlayerCenterMode.lyrics => const QueueAndLyricsPanel(
-                          initialTab: SidePanelTab.lyrics,
-                          transparentBackground: true,
-                          showHeader: false,
-                        ),
+                        initialTab: SidePanelTab.lyrics,
+                        transparentBackground: true,
+                        showHeader: false,
+                      ),
                       _PlayerCenterMode.queue => const QueueAndLyricsPanel(
-                          initialTab: SidePanelTab.queue,
-                          transparentBackground: true,
-                          showHeader: false,
-                        ),
+                        initialTab: SidePanelTab.queue,
+                        transparentBackground: true,
+                        showHeader: false,
+                      ),
                     },
                   ),
 
@@ -644,13 +864,18 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            IconButton(
-                              icon: Icon(
-                                Icons.shuffle_rounded,
-                                color: playback.shuffle
-                                    ? palette.accent
-                                    : palette.textSecondary,
-                              ),
+                            AuraLottieIconButton(
+                              assetPath: 'assets/lottie/shuffle.json',
+                              fallbackIcon: Icons.shuffle_rounded,
+                              tooltip: 'Shuffle',
+                              size: 22,
+                              speed: 2.5,
+                              startFraction: 1.0,
+                              endFraction: 0.0,
+                              isActive: playback.shuffle,
+                              color: playback.shuffle
+                                  ? palette.accent
+                                  : palette.textSecondary,
                               onPressed: ctrl.toggleShuffle,
                             ),
                             IconButton(
@@ -661,19 +886,25 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                               ),
                               onPressed: ctrl.previousTrack,
                             ),
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: palette.accent,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size(60, 60),
-                                shape: const CircleBorder(),
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: palette.accent,
+                                shape: BoxShape.circle,
                               ),
-                              onPressed: ctrl.togglePlayPause,
-                              child: Icon(
-                                playback.isPlaying
+                              child: AuraLottieIconButton(
+                                assetPath: 'assets/lottie/play_pause.json',
+                                fallbackIcon: playback.isPlaying
                                     ? Icons.pause_rounded
                                     : Icons.play_arrow_rounded,
-                                size: 32,
+                                tooltip: playback.isPlaying ? 'Pause' : 'Play',
+                                size: 40,
+                                buttonSize: 60,
+                                speed: 2.5,
+                                isActive: playback.isPlaying,
+                                color: Colors.white,
+                                onPressed: ctrl.togglePlayPause,
                               ),
                             ),
                             IconButton(
@@ -684,16 +915,11 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                               ),
                               onPressed: ctrl.nextTrack,
                             ),
-                            IconButton(
-                              icon: Icon(
-                                playback.repeatMode == AuraRepeatMode.one
-                                    ? Icons.repeat_one_rounded
-                                    : Icons.repeat_rounded,
-                                color:
-                                    playback.repeatMode != AuraRepeatMode.off
-                                        ? palette.accent
-                                        : palette.textSecondary,
-                              ),
+                            AuraRepeatLottieButton(
+                              mode: playback.repeatMode,
+                              activeColor: palette.accent,
+                              inactiveColor: palette.textSecondary,
+                              size: 22,
                               onPressed: ctrl.cycleRepeatMode,
                             ),
                           ],

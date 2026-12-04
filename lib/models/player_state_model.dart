@@ -36,6 +36,7 @@ class SavedPlayerState {
   final AuraRepeatMode repeatMode;
   final bool shuffle;
   final double volume;
+  final String audioOutputDevice;
 
   const SavedPlayerState({
     this.currentTrackPath,
@@ -46,6 +47,7 @@ class SavedPlayerState {
     this.repeatMode = AuraRepeatMode.off,
     this.shuffle = false,
     this.volume = 0.7,
+    this.audioOutputDevice = 'auto',
   });
 
   SavedPlayerState copyWith({
@@ -57,6 +59,7 @@ class SavedPlayerState {
     AuraRepeatMode? repeatMode,
     bool? shuffle,
     double? volume,
+    String? audioOutputDevice,
   }) {
     return SavedPlayerState(
       currentTrackPath: currentTrackPath != null
@@ -69,6 +72,7 @@ class SavedPlayerState {
       repeatMode: repeatMode ?? this.repeatMode,
       shuffle: shuffle ?? this.shuffle,
       volume: volume ?? this.volume,
+      audioOutputDevice: audioOutputDevice ?? this.audioOutputDevice,
     );
   }
 }
