@@ -29,16 +29,3 @@ AuraPlayer is undergoing a complete, ground-up native rewrite in **Flutter & Dar
 
 Looking for the previous Python/PyQt6 desktop edition? You can still download the compiled **v1.1.1** binaries from the **[Releases](https://github.com/parsaalavi1382/AuraPlayer/releases)** page.
 
----
-
-## 🛠️ Building from Source (Development Preview)
-
-```bash
-git clone [https://github.com/parsaalavi1382/AuraPlayer.git](https://github.com/parsaalavi1382/AuraPlayer.git)
-cd AuraPlayer
-flutter pub get
-flutter run
-🤝 Feedback & Contributions
-🐛 Found a bug or have a feature request? Open an issue in the Issues tab.
-
-⭐ Support the project: Star the repository to follow the upcoming v2.0 launch!
