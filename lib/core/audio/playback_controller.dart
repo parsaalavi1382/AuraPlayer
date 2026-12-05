@@ -130,6 +130,7 @@ class PlaybackController {
   bool _initialized = false;
   int _playRequestId = 0;
   int? _mkPreQueuedIndex;
+  String? _mkPreQueuedUri;
   DateTime? _lastPrevTapAt;
   bool _disposed = false;
 
@@ -302,10 +303,26 @@ class PlaybackController {
     _subscriptions.add(
       mkPlayer.stream.playlist.listen((pl) {
         if (_isLoadingQueue || _isSyncingWindow) return;
-        // 2-slot gapless window: slot 0 finished and mpv transitioned to slot 1.
-        if (pl.index == 1 && _mkPreQueuedIndex != null) {
+        if (pl.index < 0 || pl.index >= pl.medias.length) return;
+        final activeUri = pl.medias[pl.index].uri;
+        final currentPath = _snapshot.currentTrackPath;
+        final currentUri =
+            currentPath != null ? Uri.file(currentPath).toString() : null;
+
+        // Ignore index-0 shift notifications when active media is still currentTrack.
+        if (activeUri == currentUri &&
+            _snapshot.repeatMode != AuraRepeatMode.one) {
+          return;
+        }
+
+        // Promote only when active URI matches the pre-queued next track in slot 1.
+        if (pl.index == 1 &&
+            _mkPreQueuedIndex != null &&
+            _mkPreQueuedUri != null &&
+            activeUri == _mkPreQueuedUri) {
           final promotedIdx = _mkPreQueuedIndex!;
           _mkPreQueuedIndex = null;
+          _mkPreQueuedUri = null;
           if (promotedIdx >= 0 && promotedIdx < _snapshot.queue.length) {
             final newPath = _snapshot.queue[promotedIdx];
             final track = _trackLookup(newPath);
@@ -334,6 +351,17 @@ class PlaybackController {
     _subscriptions.add(
       mkPlayer.stream.completed.listen((completed) {
         if (!completed || _isLoadingQueue || _isSyncingWindow) return;
+        // Failsafe: if mpv finished without auto-advancing into slot 1,
+        // advance deterministically if a next track exists.
+        if (mkPlayer.state.playlist.medias.length <= 1 ||
+            mkPlayer.state.playlist.index >=
+                mkPlayer.state.playlist.medias.length - 1) {
+          final nextIdx = _computeNextIndex(_snapshot.queueIndex);
+          if (nextIdx != null) {
+            unawaited(playQueueIndex(nextIdx));
+            return;
+          }
+        }
         if (_mkPreQueuedIndex == null) {
           _updateSnapshot(_snapshot.copyWith(isPlaying: false));
           _osMediaControls.updatePlaybackStatus(
@@ -734,52 +762,90 @@ class PlaybackController {
 
   /// Inserts [trackPath] immediately after the currently playing track
   /// (enforcing the single-instance queue invariant).
-  Future<void> playNext(String trackPath) async {
+  Future<void> playNext(String trackPath) => playNextTracks([trackPath]);
+
+  /// Inserts [trackPaths] immediately after the currently playing track
+  /// (removing any existing duplicate occurrences first, without interrupting
+  /// current playback).
+  Future<void> playNextTracks(List<String> trackPaths) async {
+    final seen = <String>{};
+    final deduped = <String>[];
+    for (final path in trackPaths) {
+      if (seen.add(path)) deduped.add(path);
+    }
+    if (deduped.isEmpty) return;
+
     final currentPath = _snapshot.currentTrackPath;
     if (currentPath == null || _snapshot.queue.isEmpty) {
-      await playAll([trackPath]);
+      await playAll(deduped);
       return;
     }
 
-    final newOrig = List<String>.of(_originalQueue)..remove(trackPath);
-    final origAnchor = currentPath != '' ? newOrig.indexOf(currentPath) : -1;
-    newOrig.insert(origAnchor >= 0 ? origAnchor + 1 : newOrig.length, trackPath);
+    final toInsert = deduped.where((p) => p != currentPath).toList();
+    if (toInsert.isEmpty) return;
+
+    final removeSet = toInsert.toSet();
+    final newOrig = List<String>.of(_originalQueue)
+      ..removeWhere(removeSet.contains);
+    final origAnchor = newOrig.indexOf(currentPath);
+    newOrig.insertAll(
+      origAnchor >= 0 ? origAnchor + 1 : newOrig.length,
+      toInsert,
+    );
     _originalQueue = newOrig;
 
-    final newQueue = List<String>.of(_snapshot.queue)..remove(trackPath);
+    final newQueue = List<String>.of(_snapshot.queue)
+      ..removeWhere(removeSet.contains);
     final currentIdx = newQueue.indexOf(currentPath);
     final insertAt = currentIdx >= 0 ? currentIdx + 1 : newQueue.length;
-    newQueue.insert(insertAt, trackPath);
+    newQueue.insertAll(insertAt, toInsert);
 
     final updatedCurrentIdx = max(0, newQueue.indexOf(currentPath));
     _updateSnapshot(
       _snapshot.copyWith(queue: newQueue, queueIndex: updatedCurrentIdx),
     );
     await _rebuildSeamlessQueuePreservingPlayback(newQueue, updatedCurrentIdx);
+    _syncAudioHandlerQueue(newQueue);
     await _persistSession();
   }
 
   /// Appends [trackPath] to the end of the queue (moving it if already present).
-  Future<void> addToQueue(String trackPath) async {
+  Future<void> addToQueue(String trackPath) => addTracksToQueue([trackPath]);
+
+  /// Appends [trackPaths] to the end of the queue (removing any existing
+  /// duplicate occurrences first, without interrupting current playback).
+  Future<void> addTracksToQueue(List<String> trackPaths) async {
+    final seen = <String>{};
+    final deduped = <String>[];
+    for (final path in trackPaths) {
+      if (seen.add(path)) deduped.add(path);
+    }
+    if (deduped.isEmpty) return;
+
     final currentPath = _snapshot.currentTrackPath;
     if (currentPath == null || _snapshot.queue.isEmpty) {
-      await playAll([trackPath]);
+      await playAll(deduped);
       return;
     }
 
+    final toAppend = deduped.where((p) => p != currentPath).toList();
+    if (toAppend.isEmpty) return;
+
+    final removeSet = toAppend.toSet();
     _originalQueue = List<String>.of(_originalQueue)
-      ..remove(trackPath)
-      ..add(trackPath);
+      ..removeWhere(removeSet.contains)
+      ..addAll(toAppend);
 
     final newQueue = List<String>.of(_snapshot.queue)
-      ..remove(trackPath)
-      ..add(trackPath);
+      ..removeWhere(removeSet.contains)
+      ..addAll(toAppend);
     final updatedCurrentIdx = max(0, newQueue.indexOf(currentPath));
 
     _updateSnapshot(
       _snapshot.copyWith(queue: newQueue, queueIndex: updatedCurrentIdx),
     );
     await _rebuildSeamlessQueuePreservingPlayback(newQueue, updatedCurrentIdx);
+    _syncAudioHandlerQueue(newQueue);
     await _persistSession();
   }
 
@@ -1198,10 +1264,11 @@ class PlaybackController {
       }
       final nextIdx = _computeNextIndex(promotedIdx);
       _mkPreQueuedIndex = nextIdx;
-      if (nextIdx != null && nextIdx < _snapshot.queue.length) {
-        await mkPlayer.add(
-          mk.Media(Uri.file(_snapshot.queue[nextIdx]).toString()),
-        );
+      _mkPreQueuedUri = (nextIdx != null && nextIdx < _snapshot.queue.length)
+          ? Uri.file(_snapshot.queue[nextIdx]).toString()
+          : null;
+      if (_mkPreQueuedUri != null) {
+        await mkPlayer.add(mk.Media(_mkPreQueuedUri!));
       }
     } catch (_) {
     } finally {
@@ -1221,10 +1288,11 @@ class PlaybackController {
       }
       final nextIdx = _computeNextIndex(_snapshot.queueIndex);
       _mkPreQueuedIndex = nextIdx;
-      if (nextIdx != null && nextIdx < _snapshot.queue.length) {
-        await mkPlayer.add(
-          mk.Media(Uri.file(_snapshot.queue[nextIdx]).toString()),
-        );
+      _mkPreQueuedUri = (nextIdx != null && nextIdx < _snapshot.queue.length)
+          ? Uri.file(_snapshot.queue[nextIdx]).toString()
+          : null;
+      if (_mkPreQueuedUri != null) {
+        await mkPlayer.add(mk.Media(_mkPreQueuedUri!));
       }
     } catch (_) {
     } finally {
@@ -1254,15 +1322,14 @@ class PlaybackController {
         await mkPlayer.stop();
         if (reqId != _playRequestId || _disposed) return;
 
-        final nextIdx = _computeNextIndex(initialIndex);
-        _mkPreQueuedIndex = nextIdx;
-        final window = <mk.Media>[
-          mk.Media(Uri.file(paths[initialIndex]).toString()),
-          if (nextIdx != null && nextIdx < paths.length)
-            mk.Media(Uri.file(paths[nextIdx]).toString()),
-        ];
+        final currentUri = Uri.file(paths[initialIndex]).toString();
+        _mkPreQueuedIndex = null;
+        _mkPreQueuedUri = null;
 
-        await mkPlayer.open(mk.Playlist(window, index: 0), play: false);
+        await mkPlayer.open(
+          mk.Playlist([mk.Media(currentUri)], index: 0),
+          play: false,
+        );
         if (reqId != _playRequestId || _disposed) return;
 
         if (initialPosition > Duration.zero) {
@@ -1277,6 +1344,18 @@ class PlaybackController {
           await mkPlayer.seek(initialPosition);
         }
         await mkPlayer.setVolume(targetVol);
+
+        // Append slot 1 ONLY after open() completes cleanly.
+        final nextIdx = _computeNextIndex(initialIndex);
+        if (reqId == _playRequestId &&
+            !_disposed &&
+            nextIdx != null &&
+            nextIdx < paths.length) {
+          final nextUri = Uri.file(paths[nextIdx]).toString();
+          _mkPreQueuedIndex = nextIdx;
+          _mkPreQueuedUri = nextUri;
+          await mkPlayer.add(mk.Media(nextUri));
+        }
       } catch (e) {
         await mkPlayer.setVolume(targetVol);
         if (reqId == _playRequestId) {

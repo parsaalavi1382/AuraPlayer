@@ -2,11 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/providers/app_providers.dart';
 import '../theme/aura_theme.dart';
 import '../views/library_secondary_views.dart';
 import '../views/tracks_view.dart';
 import '../widgets/player_bars.dart';
 import '../widgets/search_overlay.dart';
+import '../widgets/selection_action_bar.dart';
 import '../widgets/side_panel.dart';
 
 /// Responsive layout breakpoint (`700px`) separating Mobile and Desktop shells.
@@ -62,7 +64,25 @@ class _MainShellState extends ConsumerState<MainShell> {
   String _desktopSearchQuery = '';
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      if (ref.read(trackSelectionProvider).isActive) {
+        ref.read(trackSelectionProvider.notifier).clear();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _desktopSearchController.dispose();
     _desktopSearchFocusNode.dispose();
     super.dispose();
@@ -116,6 +136,9 @@ class _MainShellState extends ConsumerState<MainShell> {
   Widget _buildDesktopLayout(BuildContext context, double totalWidth) {
     final palette = context.auraColors;
     final sidePanelWidth = totalWidth >= 1120 ? 310.0 : 260.0;
+    final isMultiSelect = ref.watch(
+      trackSelectionProvider.select((s) => s.isActive),
+    );
 
     return Scaffold(
       backgroundColor: palette.bg,
@@ -124,9 +147,13 @@ class _MainShellState extends ConsumerState<MainShell> {
           Expanded(
             child: Row(
               children: [
-                // Persistent Left Sidebar (NO "Select Music Folder" button)
-                Container(
-                  width: 216,
+                // Persistent Left Sidebar (locked during Multi-Select Mode)
+                IgnorePointer(
+                  ignoring: isMultiSelect,
+                  child: Opacity(
+                    opacity: isMultiSelect ? 0.45 : 1.0,
+                    child: Container(
+                      width: 216,
                   decoration: BoxDecoration(
                     color: palette.surface,
                     border: Border(right: BorderSide(color: palette.border)),
@@ -229,11 +256,16 @@ class _MainShellState extends ConsumerState<MainShell> {
                     ],
                   ),
                 ),
+                  ),
+                ),
 
-                // Main Center Content with Top-Center Search Bar & Floating Overlay
+                // Main Center Content with Top-Center Search Bar (replaced by Selection Bar)
                 Expanded(
                   child: Column(
                     children: [
+                      if (isMultiSelect)
+                        const TrackSelectionBar(height: 54)
+                      else
                       // Fixed Top-Center Search Bar
                       Container(
                         height: 54,
@@ -321,7 +353,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                         child: Stack(
                           children: [
                             _buildActiveSection(isDesktop: true),
-                            if (_desktopSearchOpen)
+                            if (_desktopSearchOpen && !isMultiSelect)
                               Positioned.fill(
                                 child: DesktopSearchOverlay(
                                   query: _desktopSearchQuery,
@@ -335,30 +367,43 @@ class _MainShellState extends ConsumerState<MainShell> {
                   ),
                 ),
 
-                // Side-by-side Lyrics & Queue Panel
+                // Side-by-side Lyrics & Queue Panel (locked during Multi-Select Mode)
                 if (_desktopSidePanelOpen)
-                  Container(
-                    width: sidePanelWidth,
-                    decoration: BoxDecoration(
-                      border: Border(left: BorderSide(color: palette.border)),
-                    ),
-                    child: QueueAndLyricsPanel(
-                      initialTab: _desktopSideTab,
-                      onTabChanged: (tab) =>
-                          setState(() => _desktopSideTab = tab),
-                      onClose: () =>
-                          setState(() => _desktopSidePanelOpen = false),
+                  IgnorePointer(
+                    ignoring: isMultiSelect,
+                    child: Opacity(
+                      opacity: isMultiSelect ? 0.45 : 1.0,
+                      child: Container(
+                        width: sidePanelWidth,
+                        decoration: BoxDecoration(
+                          border:
+                              Border(left: BorderSide(color: palette.border)),
+                        ),
+                        child: QueueAndLyricsPanel(
+                          initialTab: _desktopSideTab,
+                          onTabChanged: (tab) =>
+                              setState(() => _desktopSideTab = tab),
+                          onClose: () =>
+                              setState(() => _desktopSidePanelOpen = false),
+                        ),
+                      ),
                     ),
                   ),
               ],
             ),
           ),
 
-          // Persistent Bottom Transport Bar
-          DesktopBottomTransportBar(
-            isSidePanelOpen: _desktopSidePanelOpen,
-            activeSideTab: _desktopSideTab,
-            onToggleSideTab: _toggleDesktopSidePanel,
+          // Persistent Bottom Transport Bar (locked during Multi-Select Mode)
+          IgnorePointer(
+            ignoring: isMultiSelect,
+            child: Opacity(
+              opacity: isMultiSelect ? 0.45 : 1.0,
+              child: DesktopBottomTransportBar(
+                isSidePanelOpen: _desktopSidePanelOpen,
+                activeSideTab: _desktopSideTab,
+                onToggleSideTab: _toggleDesktopSidePanel,
+              ),
+            ),
           ),
         ],
       ),
@@ -367,13 +412,25 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   Widget _buildMobileLayout(BuildContext context) {
     final palette = context.auraColors;
+    final isMultiSelect = ref.watch(
+      trackSelectionProvider.select((s) => s.isActive),
+    );
     final mobileIndex = AuraNavSection.mobileDestinations
         .indexOf(_selectedSection)
         .clamp(0, AuraNavSection.mobileDestinations.length - 1);
 
-    return Scaffold(
-      backgroundColor: palette.bg,
-      appBar: AppBar(
+    return PopScope(
+      canPop: !isMultiSelect,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && isMultiSelect) {
+          ref.read(trackSelectionProvider.notifier).clear();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: palette.bg,
+        appBar: isMultiSelect
+            ? const TrackSelectionBar()
+            : AppBar(
         title: Row(
           children: [
             Container(
@@ -439,25 +496,38 @@ class _MainShellState extends ConsumerState<MainShell> {
                 ? const TracksView(isDesktop: false)
                 : _buildActiveSection(isDesktop: false),
           ),
-          const MobileMiniPlayerBar(),
+          IgnorePointer(
+            ignoring: isMultiSelect,
+            child: Opacity(
+              opacity: isMultiSelect ? 0.45 : 1.0,
+              child: const MobileMiniPlayerBar(),
+            ),
+          ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: mobileIndex,
-        onDestinationSelected: (idx) {
-          setState(
-            () => _selectedSection = AuraNavSection.mobileDestinations[idx],
-          );
-        },
-        destinations: AuraNavSection.mobileDestinations
-            .map(
-              (s) => NavigationDestination(
-                icon: Icon(s.icon),
-                label: s.label,
-              ),
-            )
-            .toList(),
+      bottomNavigationBar: IgnorePointer(
+        ignoring: isMultiSelect,
+        child: Opacity(
+          opacity: isMultiSelect ? 0.45 : 1.0,
+          child: NavigationBar(
+            selectedIndex: mobileIndex,
+            onDestinationSelected: (idx) {
+              setState(
+                () => _selectedSection = AuraNavSection.mobileDestinations[idx],
+              );
+            },
+            destinations: AuraNavSection.mobileDestinations
+                .map(
+                  (s) => NavigationDestination(
+                    icon: Icon(s.icon),
+                    label: s.label,
+                  ),
+                )
+                .toList(),
+          ),
+        ),
       ),
+    ),
     );
   }
 }

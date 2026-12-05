@@ -50,6 +50,7 @@ dependencies:
   lottie: ^3.3.1
   media_kit: ^1.2.6
   media_kit_libs_audio: ^1.0.7
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:

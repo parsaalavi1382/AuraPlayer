@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -257,6 +258,10 @@ class _TracksViewState extends ConsumerState<TracksView> {
     final lib = ref.watch(libraryProvider);
     final tracks = ref.watch(filteredTracksProvider);
     final playback = ref.watch(playbackStateProvider);
+    final selection = ref.watch(trackSelectionProvider);
+    final isMultiSelect = selection.isActive;
+    final selNotifier = ref.read(trackSelectionProvider.notifier);
+    final visiblePaths = tracks.map((t) => t.path).toList();
     final favorites = lib.favoritePaths;
 
     final trackCountLabel =
@@ -264,10 +269,14 @@ class _TracksViewState extends ConsumerState<TracksView> {
 
     return Column(
       children: [
-        // Sub-Toolbar: Desktop vs Mobile
+        // Sub-Toolbar: Desktop vs Mobile (locked during Multi-Select Mode)
         if (tracks.isNotEmpty)
-          if (widget.isDesktop)
-            Padding(
+          IgnorePointer(
+            ignoring: isMultiSelect,
+            child: Opacity(
+              opacity: isMultiSelect ? 0.45 : 1.0,
+              child: widget.isDesktop
+                  ? Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
               child: Row(
                 children: [
@@ -311,8 +320,7 @@ class _TracksViewState extends ConsumerState<TracksView> {
                 ],
               ),
             )
-          else
-            Padding(
+                  : Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -393,6 +401,8 @@ class _TracksViewState extends ConsumerState<TracksView> {
                 ],
               ),
             ),
+            ),
+          ),
 
         // Live scanning progress banner (only shown during explicit folder add/rescan)
         if (lib.isScanning)
@@ -459,9 +469,11 @@ class _TracksViewState extends ConsumerState<TracksView> {
               : widget.isDesktop
                   ? _buildDesktopResizableTable(
                       tracks: tracks,
+                      visiblePaths: visiblePaths,
                       lib: lib,
                       playback: playback,
                       favorites: favorites,
+                      selection: selection,
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.only(bottom: 16),
@@ -471,13 +483,27 @@ class _TracksViewState extends ConsumerState<TracksView> {
                         final isCurrent =
                             playback.currentTrackPath == track.path;
                         final isFavorited = favorites.contains(track.path);
+                        final isMultiSelected = selection.isSelected(track.path);
 
                         return _MobileTrackRowTile(
                           track: track,
                           isCurrent: isCurrent,
                           isPlaying: isCurrent && playback.isPlaying,
                           isFavorited: isFavorited,
-                          onTap: () => _playTrack(track, tracks),
+                          isMultiSelectMode: isMultiSelect,
+                          isMultiSelected: isMultiSelected,
+                          onLongPress: () {
+                            if (!isMultiSelect) {
+                              selNotifier.toggle(track.path);
+                            }
+                          },
+                          onTap: () {
+                            if (isMultiSelect) {
+                              selNotifier.toggle(track.path);
+                            } else {
+                              _playTrack(track, tracks);
+                            }
+                          },
                         );
                       },
                     ),
@@ -488,11 +514,15 @@ class _TracksViewState extends ConsumerState<TracksView> {
 
   Widget _buildDesktopResizableTable({
     required List<Track> tracks,
+    required List<String> visiblePaths,
     required LibraryState lib,
     required dynamic playback,
     required Set<String> favorites,
+    required TrackSelectionState selection,
   }) {
     final palette = context.auraColors;
+    final isMultiSelect = selection.isActive;
+    final selNotifier = ref.read(trackSelectionProvider.notifier);
     return LayoutBuilder(
       builder: (context, constraints) {
         const horizontalPad = 20.0;
@@ -518,8 +548,12 @@ class _TracksViewState extends ConsumerState<TracksView> {
 
         return Column(
           children: [
-            // Sortable & Resizable Column Headers (no rectangular hover box)
-            Container(
+            // Sortable & Resizable Column Headers (locked during Multi-Select Mode)
+            IgnorePointer(
+              ignoring: isMultiSelect,
+              child: Opacity(
+                opacity: isMultiSelect ? 0.45 : 1.0,
+                child: Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: horizontalPad,
                 vertical: 8,
@@ -615,6 +649,8 @@ class _TracksViewState extends ConsumerState<TracksView> {
                 ],
               ),
             ),
+              ),
+            ),
 
             // Track Rows
             Expanded(
@@ -625,6 +661,7 @@ class _TracksViewState extends ConsumerState<TracksView> {
                   final track = tracks[index];
                   final isCurrent = playback.currentTrackPath == track.path;
                   final isFavorited = favorites.contains(track.path);
+                  final isMultiSelected = selection.isSelected(track.path);
 
                   return _DesktopTrackRowTile(
                     track: track,
@@ -636,11 +673,29 @@ class _TracksViewState extends ConsumerState<TracksView> {
                     actionsWidth: actionsWidth,
                     isCurrent: isCurrent,
                     isSelected: _selectedTrackPath == track.path,
+                    isMultiSelectMode: isMultiSelect,
+                    isMultiSelected: isMultiSelected,
                     isPlaying: isCurrent && (playback.isPlaying as bool),
                     isFavorited: isFavorited,
-                    onSelect: () =>
-                        setState(() => _selectedTrackPath = track.path),
-                    onPlay: () => _playTrack(track, tracks),
+                    onSelect: () {
+                      final isCtrl = HardwareKeyboard.instance.isControlPressed ||
+                          HardwareKeyboard.instance.isMetaPressed;
+                      final isShift = HardwareKeyboard.instance.isShiftPressed;
+                      if (isShift) {
+                        selNotifier.selectRange(track.path, visiblePaths);
+                      } else if (isCtrl || isMultiSelect) {
+                        selNotifier.toggle(track.path);
+                      } else {
+                        setState(() => _selectedTrackPath = track.path);
+                      }
+                    },
+                    onPlay: () {
+                      if (isMultiSelect) {
+                        selNotifier.toggle(track.path);
+                      } else {
+                        _playTrack(track, tracks);
+                      }
+                    },
                   );
                 },
               ),
@@ -770,6 +825,8 @@ class _DesktopTrackRowTile extends ConsumerStatefulWidget {
   final double actionsWidth;
   final bool isCurrent;
   final bool isSelected;
+  final bool isMultiSelectMode;
+  final bool isMultiSelected;
   final bool isPlaying;
   final bool isFavorited;
   final VoidCallback onSelect;
@@ -785,6 +842,8 @@ class _DesktopTrackRowTile extends ConsumerStatefulWidget {
     required this.actionsWidth,
     required this.isCurrent,
     required this.isSelected,
+    required this.isMultiSelectMode,
+    required this.isMultiSelected,
     required this.isPlaying,
     required this.isFavorited,
     required this.onSelect,
@@ -887,23 +946,30 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
         ? palette.danger
         : (widget.isCurrent ? palette.accent : palette.textPrimary);
 
-    final bgColor = widget.isCurrent
-        ? palette.surfaceSelected
-        : (widget.isSelected
-            ? palette.surfaceHover
-            : (_rowHovered
-                ? palette.surfaceHover.withValues(alpha: 0.7)
-                : Colors.transparent));
+    final bgColor = widget.isMultiSelected
+        ? palette.accent.withValues(alpha: 0.22)
+        : (widget.isCurrent
+            ? palette.surfaceSelected
+            : (widget.isSelected
+                ? palette.surfaceHover
+                : (_rowHovered
+                    ? palette.surfaceHover.withValues(alpha: 0.7)
+                    : Colors.transparent)));
 
     return MouseRegion(
+      cursor: widget.isMultiSelectMode
+          ? SystemMouseCursors.click
+          : MouseCursor.defer,
       onEnter: (_) => setState(() => _rowHovered = true),
       onExit: (_) => setState(() => _rowHovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onSelect,
-        onDoubleTap: widget.onPlay,
-        onSecondaryTapDown: (details) =>
-            _showDesktopContextMenu(context, details.globalPosition),
+        onDoubleTap: widget.isMultiSelectMode ? null : widget.onPlay,
+        onSecondaryTapDown: widget.isMultiSelectMode
+            ? null
+            : (details) =>
+                _showDesktopContextMenu(context, details.globalPosition),
         child: Container(
           color: bgColor,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
@@ -924,7 +990,8 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
                           size: 44,
                           borderRadius: 6,
                           isPlayingOverlay: widget.isPlaying,
-                          isHoverPlayOverlay: _rowHovered,
+                          isHoverPlayOverlay:
+                              !widget.isMultiSelectMode && _rowHovered,
                         ),
                       ),
                     ),
@@ -992,28 +1059,34 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
               ),
               SizedBox(
                 width: widget.actionsWidth,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
+                child: IgnorePointer(
+                  ignoring: widget.isMultiSelectMode,
+                  child: Opacity(
+                    opacity: widget.isMultiSelectMode ? 0.35 : 1.0,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 18,
+                        icon: Icon(
+                          widget.isFavorited
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: widget.isFavorited
+                              ? palette.danger
+                              : palette.textSecondary,
+                        ),
+                        tooltip: 'Favorite',
+                        onPressed: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleFavorite(widget.track.path),
+                      ),
                     ),
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 18,
-                    icon: Icon(
-                      widget.isFavorited
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border_rounded,
-                      color: widget.isFavorited
-                          ? palette.danger
-                          : palette.textSecondary,
-                    ),
-                    tooltip: 'Favorite',
-                    onPressed: () => ref
-                        .read(libraryProvider.notifier)
-                        .toggleFavorite(widget.track.path),
                   ),
                 ),
               ),
@@ -1030,6 +1103,9 @@ class _MobileTrackRowTile extends ConsumerWidget {
   final bool isCurrent;
   final bool isPlaying;
   final bool isFavorited;
+  final bool isMultiSelectMode;
+  final bool isMultiSelected;
+  final VoidCallback onLongPress;
   final VoidCallback onTap;
 
   const _MobileTrackRowTile({
@@ -1037,6 +1113,9 @@ class _MobileTrackRowTile extends ConsumerWidget {
     required this.isCurrent,
     required this.isPlaying,
     required this.isFavorited,
+    required this.isMultiSelectMode,
+    required this.isMultiSelected,
+    required this.onLongPress,
     required this.onTap,
   });
 
@@ -1047,10 +1126,15 @@ class _MobileTrackRowTile extends ConsumerWidget {
         ? palette.danger
         : (isCurrent ? palette.accent : palette.textPrimary);
 
+    final rowBg = isMultiSelected
+        ? palette.accent.withValues(alpha: 0.22)
+        : (isCurrent ? palette.surfaceSelected : Colors.transparent);
+
     return Material(
-      color: isCurrent ? palette.surfaceSelected : Colors.transparent,
+      color: rowBg,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(
@@ -1090,20 +1174,33 @@ class _MobileTrackRowTile extends ConsumerWidget {
                   ],
                 ),
               ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                iconSize: 19,
-                icon: Icon(
-                  isFavorited
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                  color: isFavorited ? palette.danger : palette.textSecondary,
+              IgnorePointer(
+                ignoring: isMultiSelectMode,
+                child: Opacity(
+                  opacity: isMultiSelectMode ? 0.35 : 1.0,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 19,
+                        icon: Icon(
+                          isFavorited
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: isFavorited
+                              ? palette.danger
+                              : palette.textSecondary,
+                        ),
+                        onPressed: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleFavorite(track.path),
+                      ),
+                      _TrackContextMenuButton(track: track),
+                    ],
+                  ),
                 ),
-                onPressed: () => ref
-                    .read(libraryProvider.notifier)
-                    .toggleFavorite(track.path),
               ),
-              _TrackContextMenuButton(track: track),
             ],
           ),
         ),
