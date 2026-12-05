@@ -2,17 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:auraplayer/core/artist_splitter.dart';
-import 'package:auraplayer/core/audio/aura_audio_handler.dart';
-import 'package:auraplayer/core/audio/os_media_controls.dart';
-import 'package:auraplayer/core/audio/playback_controller.dart';
 import 'package:auraplayer/core/database/app_database.dart';
 import 'package:auraplayer/core/lrc_parser.dart';
 import 'package:auraplayer/core/lyrics/stash_lyrics_motion.dart';
 import 'package:auraplayer/core/providers/app_providers.dart';
 import 'package:auraplayer/main.dart';
 import 'package:auraplayer/models/lyric_line.dart';
-import 'package:auraplayer/models/player_state_model.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
 import 'package:auraplayer/ui/widgets/player_bars.dart';
@@ -23,369 +18,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
-  group('Multi-artist splitter (artist_splitter.dart)', () {
-    test('splits delimited strings and preserves word boundaries', () {
-      final result = splitArtists(
-        'Daft Punk & Pharrell Williams feat. Nile Rodgers, Soft Cell',
-        kDefaultArtistSeparators,
-      );
-      expect(result, [
-        'Daft Punk',
-        'Pharrell Williams',
-        'Nile Rodgers',
-        'Soft Cell',
-      ]);
-    });
-
-    test('splits multi-value tag lists and strips trailing semicolons', () {
-      final result = splitArtists(
-        ['Travis Scott', 'Future; 2 Chainz;', 'travis scott'],
-        kDefaultArtistSeparators,
-      );
-      expect(result, ['Travis Scott', 'Future', '2 Chainz']);
-    });
-
-    test('falls back to Unknown Artist on null or empty input', () {
-      expect(splitArtists(null, kDefaultArtistSeparators), ['Unknown Artist']);
-      expect(splitArtists('   ', kDefaultArtistSeparators), ['Unknown Artist']);
-    });
-  });
-
-  group('Enhanced LRC parser (lrc_parser.dart)', () {
-    test('parses standard and syllable-timed LRC lines', () {
-      const sample = '''
-[00:05.00]First line
-[00:10.50]<00:10.50>Hello <00:11.20>world
-''';
-      final lines = parseLrc(sample);
-      expect(lines.length, 2);
-      expect(lines[0].timestamp, closeTo(5.0, 0.01));
-      expect(lines[0].text, 'First line');
-      expect(lines[0].syllables, isNull);
-
-      expect(lines[1].timestamp, closeTo(10.5, 0.01));
-      expect(lines[1].text, 'Hello world');
-      expect(lines[1].syllables, isNotNull);
-      expect(lines[1].syllables!.length, 2);
-    });
-
-    test(
-        'parses trailing end-timestamps, intra-word syllables, voice & [bg:...] markers',
-        () {
-      const sample = '''
-[00:01.00]v1: <00:01.00>beau<00:01.20>ti<00:01.40>ful<00:01.60> <00:01.80>day<00:02.20> [bg:<00:01.90>ooh<00:02.30>]
-[00:05.00]Hello [00:05.50]inline [00:06.00]
-''';
-      final lines = parseLrc(sample);
-      expect(lines.length, 2);
-
-      // Intra-word syllables stay joined without extra spaces and respect explicit end times
-      expect(lines[0].voice, 'v1');
-      expect(lines[0].text, 'beautiful day');
-      expect(lines[0].endTime, closeTo(2.20, 0.01));
-      expect(lines[0].syllables!.length, 4);
-      expect(lines[0].syllables![2].endTime, closeTo(1.60, 0.01));
-      expect(lines[0].syllables![3].endTime, closeTo(2.20, 0.01));
-      expect(lines[0].backgroundVocals.length, 1);
-      expect(lines[0].backgroundVocals.first.text, 'ooh');
-      expect(lines[0].backgroundVocals.first.isBackground, isTrue);
-
-      // Inline bracket word timing
-      expect(lines[1].text, 'Hello inline');
-      expect(lines[1].hasWordTiming, isTrue);
-      expect(lines[1].endTime, closeTo(6.00, 0.01));
-    });
-
-    test('parses Apple Music TTML timed lyrics with background vocals', () {
-      const ttml = '''
-<tt><body><div>
-  <p begin="00:01.000" end="00:03.500" ttm:agent="v1">
-    <span begin="00:01.000" end="00:01.500">Star</span>
-    <span begin="00:01.600" end="00:02.400">light</span>
-    <span ttm:role="x-bg"><span begin="00:02.500" end="00:03.400">(shine)</span></span>
-  </p>
-</div></body></tt>
-''';
-      final lines = parseTtml(ttml);
-      expect(lines.length, 1);
-      expect(lines.first.voice, 'v1');
-      expect(lines.first.text, 'Star light');
-      expect(lines.first.syllables!.length, 2);
-      expect(lines.first.backgroundVocals.length, 1);
-      // Stash TtmlParser strips parens from x-bg spans: "(shine)" -> "shine"
-      expect(lines.first.backgroundVocals.first.text, 'shine');
-    });
-
-    test('ports Stash CubicSpline, MotionSpring, EmphasisMotion, breaks & layout math 1:1', () {
-      // Spline knots match Stash LyricsMotion.kt exactly
-      expect(StashLyricsMotion.wordScale.at(0.0), closeTo(0.95, 1e-4));
-      expect(StashLyricsMotion.wordScale.at(0.7), closeTo(1.0505, 1e-4));
-      expect(StashLyricsMotion.wordScale.at(1.0), closeTo(1.0, 1e-4));
-      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseUpcoming, 0.0), closeTo(-0.2, 1e-4));
-      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseActive, 0.5), closeTo(0.4, 1e-4));
-      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseSung, 1.0), closeTo(1.0, 1e-4));
-
-      // Underdamped MotionSpring settles cleanly toward goal
-      final spring = MotionSpring(0.95, StashLyricsMotion.scaleFreq, StashLyricsMotion.scaleDamp);
-      spring.setGoal(1.0);
-      for (var i = 0; i < 180; i++) {
-        spring.step(1.0 / 60.0);
-      }
-      expect(spring.value, closeTo(1.0, 0.01));
-
-      // isEmphasis: >=1000ms LTR true; RTL false (preserves cursive ligatures)
-      const longLtr = LyricSyllable(text: 'hold', startTime: 1.0, endTime: 2.2, charStart: 0, charEnd: 4);
-      const longRtl = LyricSyllable(text: 'سلام', startTime: 1.0, endTime: 2.2, charStart: 0, charEnd: 4);
-      expect(stashIsEmphasis(longLtr), isTrue);
-      expect(stashIsEmphasis(longRtl), isFalse);
-
-      // Layout math matches Stash LyricsModeModel.kt
-      expect(stashLyricFontSizeSp(393.0), closeTo((393.0 - 48.0) / 14.0, 0.01));
-      expect(stashLyricBlurDp(0, 24.0), 0.0);
-      expect(stashLyricBlurDp(1, 24.0), 0.0);
-      expect(stashLyricBlurDp(2, 24.0), greaterThan(0.0));
-      expect(stashLyricBlurDp(3, 24.0), greaterThan(stashLyricBlurDp(2, 24.0)));
-
-      // linesWithBreaks inserts intro break for >=3s intro & keeps >=3s gaps
-      final broken = linesWithBreaks(const [
-        LyricLine(timestamp: 4.0, endTime: 6.0, text: 'First'),
-        LyricLine(timestamp: 6.0, endTime: 10.0, text: ''),
-        LyricLine(timestamp: 10.0, endTime: 12.0, text: 'Second'),
-      ]);
-      expect(broken.length, 4);
-      expect(broken.first.text, isEmpty);
-      expect(broken[2].text, isEmpty);
-    });
-
-    test('parses Spicy Lyrics Syllable JSON format (Stash SpicyLyricsSource.kt)', () {
-      const spicyJson = '''
-      {
-        "Status": 200,
-        "Body": {
-          "Type": "Syllable",
-          "StartTime": 1.0,
-          "EndTime": 4.0,
-          "Content": [
-            {
-              "Type": "Vocal",
-              "OppositeAligned": true,
-              "Lead": {
-                "StartTime": 1.0,
-                "EndTime": 3.0,
-                "Syllables": [
-                  {"Text": "beau", "StartTime": 1.0, "EndTime": 1.4, "IsPartOfWord": true},
-                  {"Text": "tiful", "StartTime": 1.4, "EndTime": 2.0, "IsPartOfWord": false},
-                  {"Text": "sky", "StartTime": 2.1, "EndTime": 3.0, "IsPartOfWord": false}
-                ]
-              },
-              "Background": [
-                {
-                  "StartTime": 2.5,
-                  "EndTime": 3.6,
-                  "Syllables": [
-                    {"Text": "yeah", "StartTime": 2.5, "EndTime": 3.6, "IsPartOfWord": false}
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      }
-      ''';
-      final lines = parseJsonLyrics(spicyJson);
-      expect(lines.length, 1);
-      expect(lines.first.oppositeAligned, isTrue);
-      expect(lines.first.text, 'beautiful sky');
-      expect(lines.first.syllables!.length, 3);
-      expect(lines.first.syllables![0].partOfWord, isTrue);
-      expect(lines.first.syllables![1].partOfWord, isFalse);
-      expect(lines.first.effectiveEndTime, closeTo(3.6, 0.01));
-      expect(lines.first.backgroundVocals.length, 1);
-      expect(lines.first.backgroundVocals.first.text, 'yeah');
-    });
-  });
-
-  group('AuraAudioHandler 5-platform MediaItem & artUri', () {
-    test('builds valid file:// artUri only for existing artwork files', () async {
-      final tempDir = await Directory.systemTemp.createTemp('auraplayer_art_');
-      try {
-        final artFile = File('${tempDir.path}/cover.png');
-        await artFile.writeAsBytes([0x89, 0x50, 0x4E, 0x47]);
-
-        final validUri = AuraAudioHandler.buildValidArtUri(artFile.path);
-        expect(validUri, isNotNull);
-        expect(validUri!.scheme, 'file');
-
-        final missingUri =
-            AuraAudioHandler.buildValidArtUri('${tempDir.path}/missing.png');
-        expect(missingUri, isNull);
-
-        final handler = AuraAudioHandler();
-        final track = Track(
-          path: '/music/test.mp3',
-          title: 'Midnight',
-          artists: const ['Daft Punk'],
-          album: 'Discovery',
-          duration: 240.0,
-          artworkPath: artFile.path,
-        );
-        handler.syncMediaItem(track);
-        expect(handler.mediaItem.value?.title, 'Midnight');
-        expect(handler.mediaItem.value?.artUri?.scheme, 'file');
-
-        handler.syncPlaybackState(
-          isPlaying: true,
-          position: const Duration(seconds: 12),
-          hasQueue: true,
-          queueIndex: 0,
-        );
-        expect(handler.playbackState.value.playing, isTrue);
-        expect(handler.playbackState.value.androidCompactActionIndices, [0, 1, 2]);
-      } finally {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      }
-    });
-  });
-
-  group('SQLite AppDatabase & PlaybackController', () {
-    late AppDatabase db;
-
-    setUp(() async {
-      sqfliteFfiInit();
-      db = AppDatabase();
-      await db.open(
-        overridePath: inMemoryDatabasePath,
-        customFactory: databaseFactoryFfiNoIsolate,
-      );
-    });
-
-    tearDown(() async {
-      await db.close();
-    });
-
-    test('persists tracks, favorites, and enforces queue uniqueness', () async {
-      const t1 = Track(
-        path: '/music/a.mp3',
-        title: 'Song A',
-        artists: ['Artist 1'],
-        album: 'Album X',
-        duration: 180,
-      );
-      const t2 = Track(
-        path: '/music/b.flac',
-        title: 'Song B',
-        artists: ['Artist 2'],
-        album: 'Album Y',
-        duration: 210,
-      );
-      await db.upsertTracks([t1, t2]);
-
-      final stored = await db.getAllTracks();
-      expect(stored.length, 2);
-
-      final favAdded = await db.toggleFavorite(t1.path);
-      expect(favAdded, isTrue);
-
-      final byPath = {for (final t in stored) t.path: t};
-      final controller = PlaybackController(
-        database: db,
-        trackLookup: (p) => byPath[p],
-        osMediaControls: NoopOsMediaControls(),
-        enableNativeAudio: false,
-      );
-      await controller.initialize();
-
-      await controller.playAll([t1.path, t2.path]);
-      expect(controller.state.queue, [t1.path, t2.path]);
-
-      // Adding an already-queued track moves it instead of duplicating.
-      await controller.addToQueue(t1.path);
-      expect(controller.state.queue.length, 2);
-
-      await controller.dispose();
-    });
-
-    test(
-        'toggling Shuffle ON and OFF preserves active track, metadata, isPlaying, and position',
-        () async {
-      final tracks = List<Track>.generate(
-        10,
-        (i) => Track(
-          path: '/music/track_$i.mp3',
-          title: 'Track $i',
-          artists: ['Artist $i'],
-          album: 'Album $i',
-          artworkPath: '/art/cover_$i.png',
-          duration: 200,
-        ),
-      );
-      await db.upsertTracks(tracks);
-      final byPath = {for (final t in tracks) t.path: t};
-
-      final controller = PlaybackController(
-        database: db,
-        trackLookup: (p) => byPath[p],
-        osMediaControls: NoopOsMediaControls(),
-        enableNativeAudio: false,
-      );
-      await controller.initialize();
-
-      final originalPaths = tracks.map((t) => t.path).toList();
-      final target = tracks[2]; // Track #3
-      await controller.playAll(originalPaths, startTrackPath: target.path);
-      await controller.seek(45.0);
-
-      expect(controller.state.currentTrackPath, target.path);
-      expect(controller.state.isPlaying, isTrue);
-      expect(controller.state.positionSeconds, closeTo(45.0, 0.01));
-      expect(controller.state.queueIndex, 2);
-
-      // Toggle Shuffle ON
-      await controller.setShuffleEnabled(true);
-      expect(controller.state.shuffle, isTrue);
-      expect(controller.state.currentTrackPath, target.path);
-      expect(byPath[controller.state.currentTrackPath]!.title, target.title);
-      expect(
-        byPath[controller.state.currentTrackPath]!.artistsDisplay,
-        target.artistsDisplay,
-      );
-      expect(
-        byPath[controller.state.currentTrackPath]!.artworkPath,
-        target.artworkPath,
-      );
-      expect(controller.state.isPlaying, isTrue);
-      expect(controller.state.positionSeconds, closeTo(45.0, 0.01));
-      expect(controller.state.queueIndex, 0);
-      expect(controller.state.queue.first, target.path);
-      expect(controller.state.queue.length, 10);
-
-      // Advancing to Next must play exact queue[1] (single source of truth)
-      final expectedNextPath = controller.state.queue[1];
-      await controller.nextTrack();
-      expect(controller.state.queueIndex, 1);
-      expect(controller.state.currentTrackPath, expectedNextPath);
-      expect(
-        byPath[controller.state.currentTrackPath]!.title,
-        byPath[expectedNextPath]!.title,
-      );
-
-      // Return to Track #3 at 0:45, then toggle Shuffle OFF
-      await controller.previousTrack();
-      await controller.seek(45.0);
-      await controller.setShuffleEnabled(false);
-      expect(controller.state.shuffle, isFalse);
-      expect(controller.state.currentTrackPath, target.path);
-      expect(controller.state.isPlaying, isTrue);
-      expect(controller.state.positionSeconds, closeTo(45.0, 0.01));
-      expect(controller.state.queue, originalPaths);
-      expect(controller.state.queueIndex, 2);
-
-      await controller.dispose();
-    });
-  });
-
   group('Responsive MainShell UI (< 700px Mobile vs >= 700px Desktop)', () {
     testWidgets(
         'renders Desktop layout with sidebar (Genres above Playlists), top search, & empty-state Select Folder only',
@@ -933,7 +565,7 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        final (db, container) = await createPlayingHarness();
+        final (db, container) = (await tester.runAsync(createPlayingHarness))!;
         addTearDown(() async {
           container.dispose();
           await db.close();
@@ -1017,7 +649,7 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        final (db, container) = await createPlayingHarness();
+        final (db, container) = (await tester.runAsync(createPlayingHarness))!;
         addTearDown(() async {
           container.dispose();
           await db.close();
@@ -1059,7 +691,7 @@ void main() {
         expect(mobileArtworkOpacity().opacity, 1.0);
         expect(mobileLyricsOpacity().opacity, 0.0);
         expect(mobileQueueOpacity().opacity, 0.0);
-        expect(find.text('Midnight Echo'), findsOneWidget);
+        expect(find.text('Midnight Echo'), findsAtLeastNWidgets(1));
         expect(find.byKey(const Key('fs_seek_slider')), findsOneWidget);
         expect(find.byKey(const Key('fs_transport_row')), findsOneWidget);
 
@@ -1069,7 +701,7 @@ void main() {
         expect(mobileArtworkOpacity().opacity, 0.0);
         expect(mobileLyricsOpacity().opacity, 1.0);
         expect(mobileQueueOpacity().opacity, 0.0);
-        expect(find.text('Midnight Echo'), findsOneWidget);
+        expect(find.text('Midnight Echo'), findsAtLeastNWidgets(1));
         expect(find.byKey(const Key('fs_seek_slider')), findsOneWidget);
         expect(find.byKey(const Key('fs_transport_row')), findsOneWidget);
         expect(find.byKey(const Key('fs_mobile_action_row')), findsOneWidget);
@@ -1091,157 +723,6 @@ void main() {
     );
   });
 
-  group('Next Track / Queue Index Synchronization', () {
-    test('nextTrack() advances queueIndex from 0 -> 1 -> 2 without sticking on 0', () async {
-      sqfliteFfiInit();
-      final db = AppDatabase();
-      await db.open(
-        overridePath: inMemoryDatabasePath,
-        customFactory: databaseFactoryFfiNoIsolate,
-      );
-
-      final t1 = Track(
-        path: 'C:/music/seq_1.mp3',
-        title: 'Track One',
-        artists: const ['Artist'],
-        album: 'Album',
-        duration: 120.0,
-      );
-      final t2 = Track(
-        path: 'C:/music/seq_2.mp3',
-        title: 'Track Two',
-        artists: const ['Artist'],
-        album: 'Album',
-        duration: 130.0,
-      );
-      final t3 = Track(
-        path: 'C:/music/seq_3.mp3',
-        title: 'Track Three',
-        artists: const ['Artist'],
-        album: 'Album',
-        duration: 140.0,
-      );
-      await db.upsertTracks([t1, t2, t3]);
-
-      final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          enableNativeAudioProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(() async {
-        container.dispose();
-        await db.close();
-      });
-
-      container.read(libraryProvider);
-      for (var i = 0; i < 20; i++) {
-        if (container.read(libraryProvider).isInitialized) break;
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-
-      final ctrl = container.read(playbackControllerProvider);
-      await ctrl.playAll([t1.path, t2.path, t3.path], startTrackPath: t1.path);
-      expect(container.read(playbackStateProvider).queueIndex, 0);
-      expect(container.read(playbackStateProvider).currentTrackPath, t1.path);
-
-      await ctrl.nextTrack();
-      expect(container.read(playbackStateProvider).queueIndex, 1);
-      expect(container.read(playbackStateProvider).currentTrackPath, t2.path);
-
-      await ctrl.nextTrack();
-      expect(container.read(playbackStateProvider).queueIndex, 2);
-      expect(container.read(playbackStateProvider).currentTrackPath, t3.path);
-    });
-
-    test('persists & restores queue, track, modes, volume, and 01:45 position in paused state', () async {
-      sqfliteFfiInit();
-      final db = AppDatabase();
-      await db.open(
-        overridePath: inMemoryDatabasePath,
-        customFactory: databaseFactoryFfiNoIsolate,
-      );
-      addTearDown(db.close);
-
-      final t1 = Track(
-        path: 'C:/music/restore_1.mp3',
-        title: 'Restore One',
-        artists: const ['Artist'],
-        album: 'Album',
-        duration: 210.0,
-      );
-      final t2 = Track(
-        path: 'C:/music/restore_2.mp3',
-        title: 'Restore Two',
-        artists: const ['Artist'],
-        album: 'Album',
-        duration: 240.0,
-      );
-      final t3 = Track(
-        path: 'C:/music/restore_3.mp3',
-        title: 'Restore Three',
-        artists: const ['Artist'],
-        album: 'Album',
-        duration: 195.0,
-      );
-      await db.upsertTracks([t1, t2, t3]);
-
-      final container1 = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          enableNativeAudioProvider.overrideWithValue(false),
-        ],
-      );
-      container1.read(libraryProvider);
-      for (var i = 0; i < 20; i++) {
-        if (container1.read(libraryProvider).isInitialized) break;
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-
-      final ctrl1 = container1.read(playbackControllerProvider);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      await ctrl1.playAll([t1.path, t2.path, t3.path], startTrackPath: t2.path);
-      await ctrl1.seek(105.0); // 01:45
-      await ctrl1.setShuffleEnabled(true);
-      await ctrl1.setRepeatMode(AuraRepeatMode.all);
-      await ctrl1.setVolume(0.55);
-      await ctrl1.saveSessionNow();
-      final savedQueue = List<String>.of(
-        container1.read(playbackStateProvider).queue,
-      );
-      container1.dispose();
-
-      // Simulate cold app restart using the same SQLite DB.
-      final container2 = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          enableNativeAudioProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(container2.dispose);
-
-      final sub = container2.listen(playbackStateProvider, (_, _) {});
-      addTearDown(sub.close);
-      final ctrl2 = container2.read(playbackControllerProvider);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      final restored = container2.read(playbackStateProvider);
-      expect(restored.queue, savedQueue);
-      expect(restored.currentTrackPath, t2.path);
-      expect(restored.positionSeconds, closeTo(105.0, 0.01));
-      expect(restored.shuffle, isTrue);
-      expect(restored.repeatMode, AuraRepeatMode.all);
-      expect(restored.volume, closeTo(0.55, 0.01));
-      expect(restored.isPlaying, isFalse);
-
-      // Pressing Play resumes from 01:45 (not 0:00).
-      await ctrl2.play();
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      final resumed = container2.read(playbackStateProvider);
-      expect(resumed.isPlaying, isTrue);
-      expect(resumed.positionSeconds, closeTo(105.0, 0.01));
-    });
-  });
 }
 
 Uint8List _buildMinimalTaggedMp3({

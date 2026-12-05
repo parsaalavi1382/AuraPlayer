@@ -17,6 +17,8 @@ import '../lrc_parser.dart';
 import '../metadata/metadata_scanner.dart';
 import '../permissions/folder_picker_service.dart';
 
+export '../audio/playback_controller.dart';
+
 /// Sort columns for the Tracks view.
 enum TrackSortField {
   title,
