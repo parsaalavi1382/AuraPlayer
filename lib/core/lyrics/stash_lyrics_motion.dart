@@ -1,3 +1,5 @@
+// Synced and word-by-word lyrics motion, physics, and visual choreography ported from and inspired by Stash (https://github.com/rawnaldclark/Stash) under GPL-3.0.
+
 import 'dart:math' as math;
 
 import '../../models/lyric_line.dart';

@@ -1,3 +1,5 @@
+// Synced and word-by-word lyrics motion, physics, and visual choreography ported from and inspired by Stash (https://github.com/rawnaldclark/Stash) under GPL-3.0.
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -852,39 +854,41 @@ class _StashGroupRow extends StatelessWidget {
     final words = _groupIntoWords();
     final gap = (style.fontSize ?? 24.0) * 0.28;
 
-    return SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        alignment: opposite ? WrapAlignment.end : WrapAlignment.start,
-        spacing: gap,
-        runSpacing: (style.fontSize ?? 24.0) * 0.12,
-        children: [
-          for (final word in words)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final syl in word)
-                  if (stashIsEmphasis(syl))
-                    _StashEmphasisSyllable(
-                      syl: syl,
-                      clockMs: clockMs,
-                      style: style,
-                      bright: bright,
-                      dim: dim,
-                      isRtl: isRtl,
-                    )
-                  else
-                    _StashSimpleSyllable(
-                      syl: syl,
-                      clockMs: clockMs,
-                      style: style,
-                      bright: bright,
-                      dim: dim,
-                      isRtl: isRtl,
-                    ),
-              ],
-            ),
-        ],
+    return RepaintBoundary(
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: opposite ? WrapAlignment.end : WrapAlignment.start,
+          spacing: gap,
+          runSpacing: (style.fontSize ?? 24.0) * 0.12,
+          children: [
+            for (final word in words)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final syl in word)
+                    if (stashIsEmphasis(syl))
+                      _StashEmphasisSyllable(
+                        syl: syl,
+                        clockMs: clockMs,
+                        style: style,
+                        bright: bright,
+                        dim: dim,
+                        isRtl: isRtl,
+                      )
+                    else
+                      _StashSimpleSyllable(
+                        syl: syl,
+                        clockMs: clockMs,
+                        style: style,
+                        bright: bright,
+                        dim: dim,
+                        isRtl: isRtl,
+                      ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1255,21 +1259,19 @@ class _GlyphBoxState extends State<_GlyphBox> {
     return SizedBox(
       width: _cachedTp.width,
       height: _cachedTp.height,
-      child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _GlyphBoxPainter(
-            cachedTp: _cachedTp,
-            style: widget.style,
-            motion: widget.motion,
-            repaint: widget.repaint,
-            bright: widget.bright,
-            dim: widget.dim,
-            isRtl: widget.isRtl,
-            yScale: widget.yScale,
-            blurBase: widget.blurBase,
-            blurGain: widget.blurGain,
-            alphaGain: widget.alphaGain,
-          ),
+      child: CustomPaint(
+        painter: _GlyphBoxPainter(
+          cachedTp: _cachedTp,
+          style: widget.style,
+          motion: widget.motion,
+          repaint: widget.repaint,
+          bright: widget.bright,
+          dim: widget.dim,
+          isRtl: widget.isRtl,
+          yScale: widget.yScale,
+          blurBase: widget.blurBase,
+          blurGain: widget.blurGain,
+          alphaGain: widget.alphaGain,
         ),
       ),
     );
@@ -1325,6 +1327,29 @@ class _GlyphBoxPainter extends CustomPainter {
     );
 
     final bounds = Offset.zero & size;
+
+    // Soft luminous bloom behind active/glowing glyphs (Stash `blurBase` + `blurGain`)
+    final glowAlpha = (motion.glow * alphaGain).clamp(0.0, 0.95);
+    if (glowAlpha > 0.01) {
+      final blurSigma = (blurBase + motion.glow * blurGain) * 0.6;
+      final pad = blurSigma * 3.0;
+      final glowBounds = Rect.fromLTWH(-pad, -pad, w + pad * 2, h + pad * 2);
+      canvas.saveLayer(
+        glowBounds,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: blurSigma,
+            sigmaY: blurSigma,
+          )
+          ..colorFilter = ui.ColorFilter.mode(
+            bright.withValues(alpha: glowAlpha),
+            BlendMode.srcIn,
+          ),
+      );
+      cachedTp.paint(canvas, Offset.zero);
+      canvas.restore();
+    }
+
     canvas.saveLayer(bounds, Paint());
     cachedTp.paint(canvas, Offset.zero);
     canvas.drawRect(
@@ -1343,7 +1368,10 @@ class _GlyphBoxPainter extends CustomPainter {
       oldDelegate.style != style ||
       oldDelegate.bright != bright ||
       oldDelegate.dim != dim ||
-      oldDelegate.isRtl != isRtl;
+      oldDelegate.isRtl != isRtl ||
+      oldDelegate.blurBase != blurBase ||
+      oldDelegate.blurGain != blurGain ||
+      oldDelegate.alphaGain != alphaGain;
 }
 
 // ─── Interlude Dots (`LyricsSyllableRenderer.kt`) ─────────────────────────────

@@ -29,3 +29,7 @@ AuraPlayer is undergoing a complete, ground-up native rewrite in **Flutter & Dar
 
 Looking for the previous Python/PyQt6 desktop edition? You can still download the compiled **v1.1.1** binaries from the **[Releases](https://github.com/parsaalavi1382/AuraPlayer/releases)** page.
 
+
+## Acknowledgments
+
+- Synced and word-by-word lyrics motion, physics, and visual layout are ported from and inspired by [Stash](https://github.com/rawnaldclark/Stash) (GPL-3.0), which itself takes visual inspiration from Spicy Lyrics.
