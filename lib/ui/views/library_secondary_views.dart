@@ -7,6 +7,44 @@ import '../../models/playlist.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
+import '../widgets/fast_scroll_bar.dart';
+
+class _SecondaryFastScrollWrapper extends StatefulWidget {
+  final int itemCount;
+  final String? Function(int index)? labelBuilder;
+  final Widget Function(ScrollController controller) builder;
+
+  const _SecondaryFastScrollWrapper({
+    required this.itemCount,
+    required this.builder,
+    this.labelBuilder,
+  });
+
+  @override
+  State<_SecondaryFastScrollWrapper> createState() =>
+      _SecondaryFastScrollWrapperState();
+}
+
+class _SecondaryFastScrollWrapperState
+    extends State<_SecondaryFastScrollWrapper> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AuraFastScrollBar(
+      controller: _controller,
+      itemCount: widget.itemCount,
+      labelBuilder: widget.labelBuilder,
+      child: widget.builder(_controller),
+    );
+  }
+}
 
 /// Derived Albums grid view (`album::primaryArtist`).
 class AlbumsView extends ConsumerWidget {
@@ -26,8 +64,12 @@ class AlbumsView extends ConsumerWidget {
       );
     }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(20),
+    return _SecondaryFastScrollWrapper(
+      itemCount: albums.length,
+      labelBuilder: (i) => fastScrollInitial(albums[i].albumName),
+      builder: (ctrl) => GridView.builder(
+        controller: ctrl,
+        padding: const EdgeInsets.all(20),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 190,
         mainAxisSpacing: 16,
@@ -90,6 +132,7 @@ class AlbumsView extends ConsumerWidget {
           ),
         );
       },
+    ),
     );
   }
 }
@@ -112,9 +155,13 @@ class ArtistsView extends ConsumerWidget {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
+    return _SecondaryFastScrollWrapper(
       itemCount: artists.length,
+      labelBuilder: (i) => fastScrollInitial(artists[i].name),
+      builder: (ctrl) => ListView.separated(
+        controller: ctrl,
+        padding: const EdgeInsets.all(16),
+        itemCount: artists.length,
       separatorBuilder: (_, _) => Divider(height: 1, color: palette.border),
       itemBuilder: (context, index) {
         final artist = artists[index];
@@ -154,6 +201,7 @@ class ArtistsView extends ConsumerWidget {
           },
         );
       },
+    ),
     );
   }
 }
@@ -176,9 +224,13 @@ class GenresView extends ConsumerWidget {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
+    return _SecondaryFastScrollWrapper(
       itemCount: genres.length,
+      labelBuilder: (i) => fastScrollInitial(genres[i].name),
+      builder: (ctrl) => ListView.separated(
+        controller: ctrl,
+        padding: const EdgeInsets.all(16),
+        itemCount: genres.length,
       separatorBuilder: (_, _) => Divider(height: 1, color: palette.border),
       itemBuilder: (context, index) {
         final genre = genres[index];
@@ -216,6 +268,7 @@ class GenresView extends ConsumerWidget {
           },
         );
       },
+    ),
     );
   }
 }
@@ -242,8 +295,14 @@ class PlaylistsView extends ConsumerWidget {
     final customPlaylists =
         lib.playlists.where((p) => !SmartPlaylistIds.isSmart(p.id)).toList();
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return _SecondaryFastScrollWrapper(
+      itemCount: customPlaylists.isEmpty ? 1 : customPlaylists.length,
+      labelBuilder: customPlaylists.isEmpty
+          ? null
+          : (i) => fastScrollInitial(customPlaylists[i].name),
+      builder: (ctrl) => ListView(
+        controller: ctrl,
+        padding: const EdgeInsets.all(20),
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -334,6 +393,7 @@ class PlaylistsView extends ConsumerWidget {
             ),
           ),
       ],
+    ),
     );
   }
 

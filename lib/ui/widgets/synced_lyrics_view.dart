@@ -1891,6 +1891,13 @@ class _StashPlainRenderer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+    final style = TextStyle(
+      fontWeight: FontWeight.w400,
+      fontSize: compact ? 13.5 : 14.0,
+      height: 1.65,
+      color: onSurface.withValues(alpha: 0.85),
+    );
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
@@ -1899,14 +1906,21 @@ class _StashPlainRenderer extends StatelessWidget {
         look.sidePadding,
         stashLyricsFadeBottom,
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontWeight: FontWeight.w400,
-          fontSize: compact ? 13.5 : 14.0,
-          height: 1.65,
-          color: onSurface.withValues(alpha: 0.85),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final line in lines)
+            if (line.trim().isEmpty)
+              SizedBox(height: (compact ? 13.5 : 14.0) * 1.65)
+            else
+              Text(
+                line,
+                textDirection:
+                    stashIsRtlLine(line) ? TextDirection.rtl : TextDirection.ltr,
+                textAlign: TextAlign.start,
+                style: style,
+              ),
+        ],
       ),
     );
   }

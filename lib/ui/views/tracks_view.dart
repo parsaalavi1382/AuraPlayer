@@ -6,6 +6,7 @@ import '../../core/providers/app_providers.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
+import '../widgets/fast_scroll_bar.dart';
 
 /// Primary Tracks Library View:
 /// - Desktop: Play All & Shuffle on far left, track count on far right,
@@ -35,6 +36,23 @@ class _TracksViewState extends ConsumerState<TracksView> {
   double _genreFlex = 0.18;
   double _durationWidth = 76.0;
   String? _selectedTrackPath;
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  String? _fastScrollLabel(Track track, TrackSortField field) {
+    return switch (field) {
+      TrackSortField.title => fastScrollInitial(track.title),
+      TrackSortField.artist => fastScrollInitial(track.artistsDisplay),
+      TrackSortField.album => fastScrollInitial(track.album),
+      TrackSortField.genre => fastScrollInitial(track.genre),
+      TrackSortField.duration => null,
+    };
+  }
 
   Future<void> _handleSelectFolder(BuildContext context) async {
     final summary =
@@ -475,8 +493,17 @@ class _TracksViewState extends ConsumerState<TracksView> {
                       favorites: favorites,
                       selection: selection,
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(bottom: 16),
+                  : AuraFastScrollBar(
+                      controller: _scrollController,
+                      itemCount: tracks.length,
+                      labelBuilder: lib.sortField == TrackSortField.duration
+                          ? null
+                          : (i) => _fastScrollLabel(tracks[i], lib.sortField),
+                      child: ListView.builder(
+                        controller: _scrollController,
+                        itemExtent: 62.0,
+
+                        padding: const EdgeInsets.only(bottom: 16),
                       itemCount: tracks.length,
                       itemBuilder: (context, index) {
                         final track = tracks[index];
@@ -506,6 +533,7 @@ class _TracksViewState extends ConsumerState<TracksView> {
                           },
                         );
                       },
+                    ),
                     ),
         ),
       ],
@@ -654,8 +682,17 @@ class _TracksViewState extends ConsumerState<TracksView> {
 
             // Track Rows
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.only(bottom: 16),
+              child: AuraFastScrollBar(
+                controller: _scrollController,
+                itemCount: tracks.length,
+                labelBuilder: lib.sortField == TrackSortField.duration
+                    ? null
+                    : (i) => _fastScrollLabel(tracks[i], lib.sortField),
+                child: ListView.builder(
+                  controller: _scrollController,
+                  itemExtent: 56.0,
+
+                  padding: const EdgeInsets.only(bottom: 16),
                 itemCount: tracks.length,
                 itemBuilder: (context, index) {
                   final track = tracks[index];
@@ -698,6 +735,7 @@ class _TracksViewState extends ConsumerState<TracksView> {
                     },
                   );
                 },
+              ),
               ),
             ),
           ],

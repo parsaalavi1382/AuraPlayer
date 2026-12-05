@@ -6,6 +6,7 @@ import '../../core/providers/app_providers.dart';
 import '../theme/aura_theme.dart';
 import '../views/library_secondary_views.dart';
 import '../views/tracks_view.dart';
+import '../widgets/ico_logo.dart';
 import '../widgets/player_bars.dart';
 import '../widgets/search_overlay.dart';
 import '../widgets/selection_action_bar.dart';
@@ -164,19 +165,11 @@ class _MainShellState extends ConsumerState<MainShell> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: palette.accent,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(
-                                Icons.graphic_eq_rounded,
-                                color: Colors.white,
-                                size: 20,
-                              ),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(7),
+                              child: const AuraIcoLogo(size: 28),
                             ),
                             const SizedBox(width: 10),
                             Flexible(
@@ -431,22 +424,14 @@ class _MainShellState extends ConsumerState<MainShell> {
         appBar: isMultiSelect
             ? const TrackSelectionBar()
             : AppBar(
-        title: Row(
-          children: [
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: palette.accent,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Icon(
-                Icons.graphic_eq_rounded,
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-            const SizedBox(width: 8),
+                title: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: const AuraIcoLogo(size: 26),
+                    ),
+                    const SizedBox(width: 8),
             const Flexible(
               child: Text(
                 'AuraPlayer',
