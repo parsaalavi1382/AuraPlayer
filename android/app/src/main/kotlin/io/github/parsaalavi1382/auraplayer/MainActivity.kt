@@ -1,4 +1,4 @@
-package com.example.auraplayer
+package io.github.parsaalavi1382.auraplayer
 
 import android.content.ClipData
 import android.content.Context

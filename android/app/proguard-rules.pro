@@ -5,5 +5,5 @@
 -keep class android.support.v4.media.** { *; }
 -keep class com.alexmercerind.media_kit.** { *; }
 -keep class io.github.alexmercerind.** { *; }
--keep class com.example.auraplayer.** { *; }
+-keep class io.github.parsaalavi1382.auraplayer.** { *; }
 -keepattributes *Annotation*
