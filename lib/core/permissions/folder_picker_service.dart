@@ -43,6 +43,38 @@ class FolderPickerService {
     return true;
   }
 
+  /// Checks (without prompting) whether audio/storage permissions are currently
+  /// granted on Android & iOS.
+  static Future<bool> hasAudioPermissions() async {
+    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+      return true;
+    }
+
+    if (Platform.isAndroid) {
+      try {
+        final audio = await Permission.audio.status;
+        if (audio.isGranted || audio.isLimited) return true;
+        final storage = await Permission.storage.status;
+        if (storage.isGranted || storage.isLimited) return true;
+        final manage = await Permission.manageExternalStorage.status;
+        return manage.isGranted;
+      } catch (_) {
+        return true;
+      }
+    }
+
+    if (Platform.isIOS) {
+      try {
+        final status = await Permission.mediaLibrary.status;
+        return status.isGranted || status.isLimited;
+      } catch (_) {
+        return true;
+      }
+    }
+
+    return true;
+  }
+
   /// Requests `POST_NOTIFICATIONS` on Android 13+ (API 33+, including HyperOS /
   /// MIUI) so foreground media notifications and lock-screen controls are never
   /// suppressed by the OS.

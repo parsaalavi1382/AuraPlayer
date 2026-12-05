@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -13,6 +14,11 @@ import 'ui/theme/aura_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid || Platform.isIOS) {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+    ]);
+  }
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
     MediaKit.ensureInitialized();
   }
@@ -62,7 +68,9 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
+    if (state == AppLifecycleState.resumed) {
+      ref.read(libraryProvider.notifier).onAppResumed();
+    } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       ref.read(playbackControllerProvider).saveSessionNow();

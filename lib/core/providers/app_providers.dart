@@ -120,6 +120,8 @@ final enableNativeAudioProvider = Provider<bool>((ref) => true);
 class LibraryNotifier extends Notifier<LibraryState> {
   final List<StreamSubscription<FileSystemEvent>> _watchSubscriptions = [];
   Timer? _watchDebounceTimer;
+  Timer? _resumeDebounceTimer;
+  DateTime? _lastResumeSyncAt;
   bool _pendingResync = false;
 
   @override
@@ -132,6 +134,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
   void _disposeWatchers() {
     _watchDebounceTimer?.cancel();
     _watchDebounceTimer = null;
+    _resumeDebounceTimer?.cancel();
+    _resumeDebounceTimer = null;
     for (final sub in _watchSubscriptions) {
       unawaited(sub.cancel());
     }
@@ -149,7 +153,6 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   void _setupDirectoryWatchers(List<String> folders) {
     _disposeWatchers();
-    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return;
     if (!FileSystemEntity.isWatchSupported) return;
 
     for (final rawFolder in folders) {
@@ -229,6 +232,31 @@ class LibraryNotifier extends Notifier<LibraryState> {
       _setupDirectoryWatchers(settings.musicFolders);
       unawaited(_silentBackgroundDeltaCheck(settings.musicFolders));
     }
+  }
+
+  /// Called when the app returns to foreground (`AppLifecycleState.resumed`).
+  /// Re-attaches directory watchers and runs a debounced delta-sync on Mobile
+  /// with a 3-second cooldown and runtime storage permission verification.
+  Future<void> onAppResumed() async {
+    if (!(Platform.isAndroid || Platform.isIOS)) return;
+    if (!state.isInitialized || state.settings.musicFolders.isEmpty) return;
+
+    final now = DateTime.now();
+    if (_lastResumeSyncAt != null &&
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 3)) {
+      return;
+    }
+
+    _setupDirectoryWatchers(state.settings.musicFolders);
+
+    _resumeDebounceTimer?.cancel();
+    _resumeDebounceTimer = Timer(const Duration(milliseconds: 500), () async {
+      if (state.isScanning || state.settings.musicFolders.isEmpty) return;
+      final hasPerm = await FolderPickerService.hasAudioPermissions();
+      if (!hasPerm) return;
+      _lastResumeSyncAt = DateTime.now();
+      await _silentBackgroundDeltaCheck(state.settings.musicFolders);
+    });
   }
 
   /// Lightweight background delta-check on startup: checks mtime/size/path

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,6 +28,10 @@ class QueueAndLyricsPanel extends ConsumerStatefulWidget {
   /// already provides its own Art/Lyrics/Queue switcher).
   final bool showHeader;
 
+  /// Whether this panel is currently visible to the user (used to trigger
+  /// queue auto-scroll when switching tabs inside persistent Stacks).
+  final bool isVisible;
+
   const QueueAndLyricsPanel({
     super.key,
     this.initialTab = SidePanelTab.queue,
@@ -33,6 +39,7 @@ class QueueAndLyricsPanel extends ConsumerStatefulWidget {
     this.onClose,
     this.transparentBackground = false,
     this.showHeader = true,
+    this.isVisible = true,
   });
 
   @override
@@ -131,7 +138,7 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
             ),
           Expanded(
             child: _activeTab == SidePanelTab.queue
-                ? const _QueueListContent()
+                ? _QueueListContent(isVisible: widget.isVisible)
                 : SyncedLyricsView(compact: !widget.transparentBackground),
           ),
         ],
@@ -178,11 +185,52 @@ class _TabPill extends StatelessWidget {
   }
 }
 
-class _QueueListContent extends ConsumerWidget {
-  const _QueueListContent();
+class _QueueListContent extends ConsumerStatefulWidget {
+  final bool isVisible;
+
+  const _QueueListContent({this.isVisible = true});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_QueueListContent> createState() => _QueueListContentState();
+}
+
+class _QueueListContentState extends ConsumerState<_QueueListContent> {
+  static const double _kQueueItemExtent = 56.0;
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _QueueListContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isVisible && widget.isVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToCurrent() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final idx = ref.read(playbackStateProvider).queueIndex;
+    if (idx < 0) return;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final target = (idx * _kQueueItemExtent - 8.0).clamp(0.0, maxExtent);
+    _scrollController.jumpTo(target);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final palette = context.auraColors;
     final (queue, queueIndex, isPlaying) = ref.watch(
       playbackStateProvider.select(
@@ -225,6 +273,8 @@ class _QueueListContent extends ConsumerWidget {
 
     return RepaintBoundary(
       child: ReorderableListView.builder(
+        scrollController: _scrollController,
+        itemExtent: _kQueueItemExtent,
         buildDefaultDragHandles: false,
         padding: const EdgeInsets.symmetric(vertical: 6),
         itemCount: queue.length,
@@ -237,81 +287,159 @@ class _QueueListContent extends ConsumerWidget {
               Track(path: path, title: path.split(RegExp(r'[\\/]')).last);
           final isCurrent = index == queueIndex;
 
-        return Material(
-          key: ValueKey('queue_$path'),
-          color: isCurrent ? palette.surfaceSelected : Colors.transparent,
-          child: InkWell(
-            onTap: () =>
+          return _QueueRowTile(
+            key: ValueKey('queue_$path'),
+            index: index,
+            track: track,
+            isCurrent: isCurrent,
+            isPlaying: isPlaying,
+            onPlay: () =>
                 ref.read(playbackControllerProvider).playQueueIndex(index),
+            onRemove: () =>
+                ref.read(playbackControllerProvider).removeFromQueue(path),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _QueueRowTile extends StatefulWidget {
+  final int index;
+  final Track track;
+  final bool isCurrent;
+  final bool isPlaying;
+  final VoidCallback onPlay;
+  final VoidCallback onRemove;
+
+  const _QueueRowTile({
+    super.key,
+    required this.index,
+    required this.track,
+    required this.isCurrent,
+    required this.isPlaying,
+    required this.onPlay,
+    required this.onRemove,
+  });
+
+  @override
+  State<_QueueRowTile> createState() => _QueueRowTileState();
+}
+
+class _QueueRowTileState extends State<_QueueRowTile> {
+  bool _hovered = false;
+
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.auraColors;
+    final showEq = widget.isCurrent && widget.isPlaying;
+    final showHoverPlay = _isDesktop && _hovered && !showEq;
+
+    final cover = ArtworkWidget(
+      track: widget.track,
+      size: 36,
+      borderRadius: 6,
+      isPlayingOverlay: showEq,
+      isHoverPlayOverlay: showHoverPlay,
+    );
+
+    final rowBody = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Row(
+        children: [
+          ReorderableDragStartListener(
+            index: widget.index,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                children: [
-                  ReorderableDragStartListener(
-                    index: index,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Icon(
-                        Icons.drag_indicator_rounded,
-                        size: 18,
-                        color: palette.textSecondary.withValues(alpha: 0.7),
-                      ),
-                    ),
-                  ),
-                  ArtworkWidget(
-                    track: track,
-                    size: 36,
-                    borderRadius: 6,
-                    isPlayingOverlay: isCurrent && isPlaying,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isCurrent
-                                ? palette.accent
-                                : palette.textPrimary,
-                            fontWeight:
-                                isCurrent ? FontWeight.w700 : FontWeight.w500,
-                            fontSize: 13,
-                          ),
-                        ),
-                        Text(
-                          track.artistsDisplay,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: palette.textSecondary,
-                    ),
-                    tooltip: 'Remove from queue',
-                    onPressed: () => ref
-                        .read(playbackControllerProvider)
-                        .removeFromQueue(path),
-                  ),
-                ],
+              padding: const EdgeInsets.only(right: 8),
+              child: Icon(
+                Icons.drag_indicator_rounded,
+                size: 18,
+                color: palette.textSecondary.withValues(alpha: 0.7),
               ),
             ),
           ),
-        );
-      },
-    ),
+          if (_isDesktop)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: widget.onPlay,
+                child: cover,
+              ),
+            )
+          else
+            cover,
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color:
+                        widget.isCurrent ? palette.accent : palette.textPrimary,
+                    fontWeight:
+                        widget.isCurrent ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: 13,
+                  ),
+                ),
+                Text(
+                  widget.track.artistsDisplay,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            style: IconButton.styleFrom(
+              enabledMouseCursor: SystemMouseCursors.click,
+            ),
+            icon: Icon(
+              Icons.close_rounded,
+              size: 16,
+              color: palette.textSecondary,
+            ),
+            tooltip: 'Remove from queue',
+            onPressed: widget.onRemove,
+          ),
+        ],
+      ),
+    );
+
+    if (_isDesktop) {
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          color: _hovered
+              ? palette.surfaceHover.withValues(alpha: 0.45)
+              : Colors.transparent,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onDoubleTap: widget.onPlay,
+            child: rowBody,
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: widget.onPlay,
+        child: rowBody,
+      ),
     );
   }
 }
