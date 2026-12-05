@@ -763,11 +763,11 @@ void main() {
 
       // Active line uses themePrimary (`colorScheme.primary`)
       final activeStyle = tester
-          .widget<AnimatedDefaultTextStyle>(
+          .widget<DefaultTextStyle>(
             find
                 .ancestor(
                   of: find.text('Second active line'),
-                  matching: find.byType(AnimatedDefaultTextStyle),
+                  matching: find.byType(DefaultTextStyle),
                 )
                 .first,
           )
@@ -1047,19 +1047,28 @@ void main() {
         expect(find.byKey(const Key('fs_device_button')), findsOneWidget);
 
         // Artwork visible initially alongside bottom controls.
-        expect(find.byKey(const Key('fs_mobile_artwork')), findsOneWidget);
+        AnimatedOpacity mobileArtworkOpacity() => tester.widget<AnimatedOpacity>(
+          find.byKey(const Key('fs_mobile_artwork_opacity')),
+        );
+        AnimatedOpacity mobileLyricsOpacity() => tester.widget<AnimatedOpacity>(
+          find.byKey(const Key('fs_mobile_lyrics_opacity')),
+        );
+        AnimatedOpacity mobileQueueOpacity() => tester.widget<AnimatedOpacity>(
+          find.byKey(const Key('fs_mobile_queue_opacity')),
+        );
+        expect(mobileArtworkOpacity().opacity, 1.0);
+        expect(mobileLyricsOpacity().opacity, 0.0);
+        expect(mobileQueueOpacity().opacity, 0.0);
         expect(find.text('Midnight Echo'), findsOneWidget);
         expect(find.byKey(const Key('fs_seek_slider')), findsOneWidget);
         expect(find.byKey(const Key('fs_transport_row')), findsOneWidget);
 
-        // Tap Lyrics -> ONLY artwork is replaced by Lyrics panel; bottom controls stay visible.
+        // Tap Lyrics -> ONLY artwork fades out (opacity 0.0) and Lyrics fades in (opacity 1.0); bottom controls stay visible.
         await tester.tap(find.byKey(const Key('fs_lyrics_button')));
         await tester.pump(const Duration(milliseconds: 350));
-        expect(find.byKey(const Key('fs_mobile_artwork')), findsNothing);
-        expect(
-          find.byKey(const ValueKey('fs_mobile_panel_lyrics')),
-          findsOneWidget,
-        );
+        expect(mobileArtworkOpacity().opacity, 0.0);
+        expect(mobileLyricsOpacity().opacity, 1.0);
+        expect(mobileQueueOpacity().opacity, 0.0);
         expect(find.text('Midnight Echo'), findsOneWidget);
         expect(find.byKey(const Key('fs_seek_slider')), findsOneWidget);
         expect(find.byKey(const Key('fs_transport_row')), findsOneWidget);
@@ -1068,15 +1077,16 @@ void main() {
         // Tap Queue -> switches to Queue panel.
         await tester.tap(find.byKey(const Key('fs_queue_button')));
         await tester.pump(const Duration(milliseconds: 350));
-        expect(
-          find.byKey(const ValueKey('fs_mobile_panel_queue')),
-          findsOneWidget,
-        );
+        expect(mobileArtworkOpacity().opacity, 0.0);
+        expect(mobileLyricsOpacity().opacity, 0.0);
+        expect(mobileQueueOpacity().opacity, 1.0);
 
         // Tap Queue again -> album artwork fades back in.
         await tester.tap(find.byKey(const Key('fs_queue_button')));
         await tester.pump(const Duration(milliseconds: 350));
-        expect(find.byKey(const Key('fs_mobile_artwork')), findsOneWidget);
+        expect(mobileArtworkOpacity().opacity, 1.0);
+        expect(mobileLyricsOpacity().opacity, 0.0);
+        expect(mobileQueueOpacity().opacity, 0.0);
       },
     );
   });

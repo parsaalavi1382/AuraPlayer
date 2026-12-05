@@ -59,7 +59,9 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final playback = ref.watch(playbackStateProvider);
+    final queueLength = ref.watch(
+      playbackStateProvider.select((s) => s.queue.length),
+    );
 
     return ColoredBox(
       color: widget.transparentBackground
@@ -78,7 +80,7 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
                 children: [
                   Flexible(
                     child: _TabPill(
-                      label: 'Queue (${playback.queue.length})',
+                      label: 'Queue ($queueLength)',
                       selected: _activeTab == SidePanelTab.queue,
                       onTap: () => _selectTab(SidePanelTab.queue),
                     ),
@@ -92,8 +94,7 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
                     ),
                   ),
                   const Spacer(),
-                  if (_activeTab == SidePanelTab.queue &&
-                      playback.queue.isNotEmpty)
+                  if (_activeTab == SidePanelTab.queue && queueLength > 0)
                     TextButton(
                       style: TextButton.styleFrom(
                         minimumSize: const Size(40, 32),
@@ -183,10 +184,14 @@ class _QueueListContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.auraColors;
-    final playback = ref.watch(playbackStateProvider);
+    final (queue, queueIndex, isPlaying) = ref.watch(
+      playbackStateProvider.select(
+        (s) => (s.queue, s.queueIndex, s.isPlaying),
+      ),
+    );
     final library = ref.watch(libraryProvider);
 
-    if (playback.queue.isEmpty) {
+    if (queue.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -218,18 +223,19 @@ class _QueueListContent extends ConsumerWidget {
       );
     }
 
-    return ReorderableListView.builder(
-      buildDefaultDragHandles: false,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      itemCount: playback.queue.length,
-      onReorderItem: (oldIndex, newIndex) {
-        ref.read(playbackControllerProvider).reorderQueue(oldIndex, newIndex);
-      },
-      itemBuilder: (context, index) {
-        final path = playback.queue[index];
-        final track = library.trackByPath(path) ??
-            Track(path: path, title: path.split(RegExp(r'[\\/]')).last);
-        final isCurrent = index == playback.queueIndex;
+    return RepaintBoundary(
+      child: ReorderableListView.builder(
+        buildDefaultDragHandles: false,
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        itemCount: queue.length,
+        onReorderItem: (oldIndex, newIndex) {
+          ref.read(playbackControllerProvider).reorderQueue(oldIndex, newIndex);
+        },
+        itemBuilder: (context, index) {
+          final path = queue[index];
+          final track = library.trackByPath(path) ??
+              Track(path: path, title: path.split(RegExp(r'[\\/]')).last);
+          final isCurrent = index == queueIndex;
 
         return Material(
           key: ValueKey('queue_$path'),
@@ -256,7 +262,7 @@ class _QueueListContent extends ConsumerWidget {
                     track: track,
                     size: 36,
                     borderRadius: 6,
-                    isPlayingOverlay: isCurrent && playback.isPlaying,
+                    isPlayingOverlay: isCurrent && isPlaying,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -305,6 +311,7 @@ class _QueueListContent extends ConsumerWidget {
           ),
         );
       },
+    ),
     );
   }
 }

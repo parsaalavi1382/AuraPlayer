@@ -140,6 +140,7 @@ class _AuraLottieIconButtonState extends State<AuraLottieIconButton>
       ),
       style: IconButton.styleFrom(
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        enabledMouseCursor: SystemMouseCursors.click,
       ),
       tooltip: widget.tooltip,
       onPressed: widget.onPressed,

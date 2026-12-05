@@ -68,10 +68,9 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
   /// line-synced lyrics never stall between platform position updates.
   void _onTick(Duration _) {
     if (!_isPlaying || !_isSynced) return;
-    final elapsedMs = _tickWatch.elapsedMilliseconds.clamp(0, 1500);
     final nextMs = StashLyricsMotion.extrapolatedPositionMs(
       _basePositionMs,
-      elapsedMs,
+      _tickWatch.elapsedMilliseconds,
       1.0,
     );
     if (nextMs != _clockMs.value) {
@@ -130,8 +129,32 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isLight = theme.brightness == Brightness.light;
-    final playback = ref.watch(playbackStateProvider);
+    final (isPlaying, _) = ref.watch(
+      playbackStateProvider.select((s) => (s.isPlaying, s.currentTrackPath)),
+    );
     final controller = ref.read(playbackControllerProvider);
+
+    // Sync clock smoothly on position updates without rebuilding the lyrics tree.
+    ref.listen<double>(
+      playbackStateProvider.select((s) => s.positionSeconds),
+      (_, nextSec) {
+        if (widget.positionOverride != null) return;
+        final reportedMs = controller.isNativePlaying
+            ? controller.livePlayerPosition.inMilliseconds
+            : (nextSec * 1000.0).round();
+        final delta = reportedMs - _clockMs.value;
+        if (delta.abs() > 180) {
+          _syncClock(
+            reportedPositionMs: reportedMs,
+            isPlaying: _isPlaying,
+            isSynced: _isSynced,
+          );
+        } else if (delta.abs() > 25 && _isPlaying && _isSynced) {
+          // Gently nudge base position to stay phase-locked with audio without jitter.
+          _basePositionMs += (delta * 0.35).round();
+        }
+      },
+    );
 
     final lyricsAsync = widget.lyricsOverride != null
         ? AsyncData(widget.lyricsOverride!)
@@ -168,11 +191,12 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
             ? (widget.positionOverride! * 1000.0).round()
             : (controller.isNativePlaying
                 ? controller.livePlayerPosition.inMilliseconds
-                : (playback.positionSeconds * 1000.0).round());
+                : (ref.read(playbackStateProvider).positionSeconds * 1000.0)
+                    .round());
 
         _syncClock(
           reportedPositionMs: livePosMs,
-          isPlaying: playback.isPlaying && widget.positionOverride == null,
+          isPlaying: isPlaying && widget.positionOverride == null,
           isSynced: lyrics.isSynced,
         );
 
@@ -1728,12 +1752,18 @@ class _StashLineRendererState extends State<_StashLineRenderer>
                               clockMs: widget.clockMs,
                               spacing: noteSpacing,
                             )
-                          : AnimatedDefaultTextStyle(
+                          : AnimatedScale(
+                              scale: index == _currentIndex ? 1.02 : 1.0,
                               duration: const Duration(
                                 milliseconds: stashLineStateMs,
                               ),
-                              style: style.copyWith(color: targetColor),
-                              child: Text(line.text),
+                              alignment: lineDir == TextDirection.rtl
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
+                              child: DefaultTextStyle(
+                                style: style.copyWith(color: targetColor),
+                                child: Text(line.text),
+                              ),
                             ),
                     ),
                   ),
