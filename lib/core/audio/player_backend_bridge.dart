@@ -36,6 +36,11 @@ extension PlaybackBackendBridge on PlaybackController {
     _subscriptions.add(
       mkPlayer.stream.position.listen((pos) {
         if (_isLoadingQueue) return;
+        if (!_isSyncingWindow &&
+            mkPlayer.state.playlist.index == 1 &&
+            _mkPreQueuedIndex != null) {
+          _handleDesktopPlaylistUpdate(mkPlayer.state.playlist);
+        }
         final secs = pos.inMilliseconds / 1000.0;
         _updateSnapshot(_snapshot.copyWith(positionSeconds: secs));
       }),
@@ -61,51 +66,7 @@ extension PlaybackBackendBridge on PlaybackController {
     );
 
     _subscriptions.add(
-      mkPlayer.stream.playlist.listen((pl) {
-        if (_isLoadingQueue || _isSyncingWindow) return;
-        if (pl.index < 0 || pl.index >= pl.medias.length) return;
-        final activeUri = pl.medias[pl.index].uri;
-        final currentPath = _snapshot.currentTrackPath;
-        final currentUri =
-            currentPath != null ? Uri.file(currentPath).toString() : null;
-
-        // Ignore index-0 shift notifications when active media is still currentTrack.
-        if (activeUri == currentUri &&
-            _snapshot.repeatMode != AuraRepeatMode.one) {
-          return;
-        }
-
-        // Promote only when active URI matches the pre-queued next track in slot 1.
-        if (pl.index == 1 &&
-            _mkPreQueuedIndex != null &&
-            _mkPreQueuedUri != null &&
-            activeUri == _mkPreQueuedUri) {
-          final promotedIdx = _mkPreQueuedIndex!;
-          _mkPreQueuedIndex = null;
-          _mkPreQueuedUri = null;
-          if (promotedIdx >= 0 && promotedIdx < _snapshot.queue.length) {
-            final newPath = _snapshot.queue[promotedIdx];
-            final track = _trackLookup(newPath);
-            _updateSnapshot(
-              _snapshot.copyWith(
-                queueIndex: promotedIdx,
-                currentTrackPath: () => newPath,
-                positionSeconds: 0.0,
-                durationSeconds: track?.duration ?? _snapshot.durationSeconds,
-              ),
-            );
-            _osMediaControls.updateTrack(track);
-            _audioHandler?.syncMediaItem(track);
-            _syncAudioHandler();
-            if (mkPlayer.state.playing && newPath != _lastIncrementedPath) {
-              _lastIncrementedPath = newPath;
-              unawaited(_recordPlayStats(newPath));
-            }
-            unawaited(_persistSession());
-            unawaited(_slideDesktopWindowAfterPromote(promotedIdx));
-          }
-        }
-      }),
+      mkPlayer.stream.playlist.listen(_handleDesktopPlaylistUpdate),
     );
 
     _subscriptions.add(
@@ -224,30 +185,20 @@ extension PlaybackBackendBridge on PlaybackController {
       _subscriptions.add(
         player.currentIndexStream.listen((idx) {
           if (_isLoadingQueue) return;
-          final seqLen = player.sequenceState.effectiveSequence.length;
-          if (seqLen != _snapshot.queue.length) return;
-          if (idx != null && idx >= 0 && idx < _snapshot.queue.length) {
-            final newPath = _snapshot.queue[idx];
-            final prevPath = _snapshot.currentTrackPath;
-            final track = _trackLookup(newPath);
-            _updateSnapshot(
-              _snapshot.copyWith(
-                queueIndex: idx,
-                currentTrackPath: () => newPath,
-                durationSeconds: track?.duration ?? _snapshot.durationSeconds,
-              ),
-            );
-            if (newPath != prevPath) {
-              _osMediaControls.updateTrack(track);
-              _audioHandler?.syncMediaItem(track);
-              _syncAudioHandler();
-              if (player.playing && newPath != _lastIncrementedPath) {
-                _lastIncrementedPath = newPath;
-                unawaited(_recordPlayStats(newPath));
-              }
-              unawaited(_persistSession());
-            }
-          }
+          final taggedPath = player.sequenceState.currentSource?.tag as String?;
+          _syncMobileActiveTrack(player, idx, taggedPath: taggedPath);
+        }),
+      );
+
+      _subscriptions.add(
+        player.sequenceStateStream.listen((seqState) {
+          if (_isLoadingQueue) return;
+          final taggedPath = seqState.currentSource?.tag as String?;
+          _syncMobileActiveTrack(
+            player,
+            seqState.currentIndex,
+            taggedPath: taggedPath,
+          );
         }),
       );
 
@@ -366,15 +317,21 @@ extension PlaybackBackendBridge on PlaybackController {
       }
       final nextIdx = _computeNextIndex(promotedIdx);
       _mkPreQueuedIndex = nextIdx;
-      _mkPreQueuedUri = (nextIdx != null && nextIdx < _snapshot.queue.length)
-          ? Uri.file(_snapshot.queue[nextIdx]).toString()
-          : null;
-      if (_mkPreQueuedUri != null) {
-        await mkPlayer.add(mk.Media(_mkPreQueuedUri!));
+      if (nextIdx != null && nextIdx < _snapshot.queue.length) {
+        final nextMedia = mk.Media(Uri.file(_snapshot.queue[nextIdx]).toString());
+        _mkPreQueuedUri = nextMedia.uri;
+        await mkPlayer.add(nextMedia);
+      } else {
+        _mkPreQueuedUri = null;
       }
     } catch (_) {
     } finally {
       _isSyncingWindow = false;
+    }
+    if (!_disposed &&
+        mkPlayer.state.playlist.index == 1 &&
+        _mkPreQueuedIndex != null) {
+      _handleDesktopPlaylistUpdate(mkPlayer.state.playlist);
     }
   }
 
@@ -390,11 +347,12 @@ extension PlaybackBackendBridge on PlaybackController {
       }
       final nextIdx = _computeNextIndex(_snapshot.queueIndex);
       _mkPreQueuedIndex = nextIdx;
-      _mkPreQueuedUri = (nextIdx != null && nextIdx < _snapshot.queue.length)
-          ? Uri.file(_snapshot.queue[nextIdx]).toString()
-          : null;
-      if (_mkPreQueuedUri != null) {
-        await mkPlayer.add(mk.Media(_mkPreQueuedUri!));
+      if (nextIdx != null && nextIdx < _snapshot.queue.length) {
+        final nextMedia = mk.Media(Uri.file(_snapshot.queue[nextIdx]).toString());
+        _mkPreQueuedUri = nextMedia.uri;
+        await mkPlayer.add(nextMedia);
+      } else {
+        _mkPreQueuedUri = null;
       }
     } catch (_) {
     } finally {
@@ -453,10 +411,10 @@ extension PlaybackBackendBridge on PlaybackController {
             !_disposed &&
             nextIdx != null &&
             nextIdx < paths.length) {
-          final nextUri = Uri.file(paths[nextIdx]).toString();
+          final nextMedia = mk.Media(Uri.file(paths[nextIdx]).toString());
           _mkPreQueuedIndex = nextIdx;
-          _mkPreQueuedUri = nextUri;
-          await mkPlayer.add(mk.Media(nextUri));
+          _mkPreQueuedUri = nextMedia.uri;
+          await mkPlayer.add(nextMedia);
         }
       } catch (e) {
         await mkPlayer.setVolume(targetVol);
@@ -559,5 +517,120 @@ extension PlaybackBackendBridge on PlaybackController {
     } finally {
       _isLoadingQueue = false;
     }
+  }
+
+  /// Promotes the pre-queued desktop slot 1 track when mpv auto-advances,
+  /// updating UI snapshot, OS media controls, lyrics/handler, play stats, and session.
+  void _handleDesktopPlaylistUpdate(mk.Playlist pl) {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer == null || _isLoadingQueue || _isSyncingWindow || _disposed) {
+      return;
+    }
+    if (pl.index < 0 || pl.index >= pl.medias.length) return;
+    final activeUri = pl.medias[pl.index].uri;
+    final currentPath = _snapshot.currentTrackPath;
+    final currentUri = currentPath != null
+        ? mk.Media(Uri.file(currentPath).toString()).uri
+        : null;
+
+    // Ignore index-0 shift notifications when active media is still currentTrack.
+    if (pl.index == 0 &&
+        activeUri == currentUri &&
+        _snapshot.repeatMode != AuraRepeatMode.one) {
+      return;
+    }
+
+    // Promote whenever mpv advances into pre-queued slot 1.
+    if (pl.index == 1 && _mkPreQueuedIndex != null) {
+      final matchesUri = _mkPreQueuedUri == null ||
+          activeUri == _mkPreQueuedUri ||
+          pl.medias.length >= 2;
+      if (!matchesUri) return;
+      final promotedIdx = _mkPreQueuedIndex!;
+      _mkPreQueuedIndex = null;
+      _mkPreQueuedUri = null;
+      if (promotedIdx >= 0 && promotedIdx < _snapshot.queue.length) {
+        final newPath = _snapshot.queue[promotedIdx];
+        final track = _trackLookup(newPath);
+        _updateSnapshot(
+          _snapshot.copyWith(
+            queueIndex: promotedIdx,
+            currentTrackPath: () => newPath,
+            positionSeconds: 0.0,
+            durationSeconds: track?.duration ?? _snapshot.durationSeconds,
+          ),
+        );
+        _osMediaControls.updateTrack(track);
+        _audioHandler?.syncMediaItem(track);
+        _syncAudioHandler();
+        if (mkPlayer.state.playing && newPath != _lastIncrementedPath) {
+          _lastIncrementedPath = newPath;
+          unawaited(_recordPlayStats(newPath));
+        }
+        unawaited(_persistSession());
+        unawaited(_slideDesktopWindowAfterPromote(promotedIdx));
+      }
+    }
+  }
+
+  /// Synchronizes active track metadata on mobile (`just_audio`) whenever the
+  /// player's index or sequence state advances (natural completion or manual skip).
+  void _syncMobileActiveTrack(
+    AudioPlayer player,
+    int? idx, {
+    String? taggedPath,
+  }) {
+    if (_isLoadingQueue || _disposed || _snapshot.queue.isEmpty) return;
+
+    int? resolvedIdx;
+    String? newPath;
+
+    if (taggedPath != null && taggedPath.isNotEmpty) {
+      if (idx != null &&
+          idx >= 0 &&
+          idx < _snapshot.queue.length &&
+          _snapshot.queue[idx] == taggedPath) {
+        resolvedIdx = idx;
+        newPath = taggedPath;
+      } else {
+        final foundIdx = _snapshot.queue.indexOf(taggedPath);
+        if (foundIdx >= 0) {
+          resolvedIdx = foundIdx;
+          newPath = taggedPath;
+        }
+      }
+    }
+
+    if (newPath == null &&
+        idx != null &&
+        idx >= 0 &&
+        idx < _snapshot.queue.length) {
+      resolvedIdx = idx;
+      newPath = _snapshot.queue[idx];
+    }
+
+    if (resolvedIdx == null || newPath == null) return;
+
+    final prevPath = _snapshot.currentTrackPath;
+    final prevIdx = _snapshot.queueIndex;
+    if (newPath == prevPath && resolvedIdx == prevIdx) return;
+
+    final track = _trackLookup(newPath);
+    _updateSnapshot(
+      _snapshot.copyWith(
+        queueIndex: resolvedIdx,
+        currentTrackPath: () => newPath,
+        positionSeconds: 0.0,
+        durationSeconds: track?.duration ?? _snapshot.durationSeconds,
+      ),
+    );
+    _osMediaControls.updateTrack(track);
+    _audioHandler?.syncMediaItem(track);
+    _syncAudioHandler();
+    if (player.playing && newPath != _lastIncrementedPath) {
+      _lastIncrementedPath = newPath;
+      unawaited(_recordPlayStats(newPath));
+    }
+    unawaited(_persistSession());
   }
 }
