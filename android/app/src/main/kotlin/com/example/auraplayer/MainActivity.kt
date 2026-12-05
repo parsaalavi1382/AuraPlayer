@@ -1,16 +1,22 @@
 package com.example.auraplayer
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaRouter2
+import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : AudioServiceActivity() {
   private val channelName = "com.auraplayer/audio_output"
@@ -33,6 +39,31 @@ class MainActivity : AudioServiceActivity() {
           result.success(openSystemOutputSwitcher())
         }
         else -> result.notImplemented()
+      }
+    }
+
+    val shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.auraplayer/share")
+    shareChannel.setMethodCallHandler { call, result ->
+      if (call.method == "shareAudioFiles") {
+        val paths = call.argument<List<String>>("paths") ?: emptyList()
+        val mimeType = call.argument<String>("mimeType") ?: "audio/*"
+        result.success(shareAudioFiles(paths, mimeType))
+      } else {
+        result.notImplemented()
+      }
+    }
+
+    val metadataChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.auraplayer/metadata")
+    metadataChannel.setMethodCallHandler { call, result ->
+      if (call.method == "extractMetadata") {
+        val path = call.argument<String>("path")
+        if (path != null) {
+          result.success(extractNativeMetadata(path))
+        } else {
+          result.success(null)
+        }
+      } else {
+        result.notImplemented()
       }
     }
 
@@ -168,6 +199,103 @@ class MainActivity : AudioServiceActivity() {
       }
     } catch (_: Exception) {
       false
+    }
+  }
+
+  private fun shareAudioFiles(paths: List<String>, mimeType: String): Boolean {
+    if (paths.isEmpty()) return false
+    return try {
+      val uris = ArrayList<Uri>()
+      val cacheRoot = cacheDir.canonicalPath
+      val authority = "${packageName}.auraplayer.fileprovider"
+
+      for (rawPath in paths) {
+        val file = File(rawPath)
+        if (!file.exists()) continue
+        val isCached = file.canonicalPath.startsWith(cacheRoot)
+        val uri = if (!isCached) {
+          resolveMediaStoreAudioUri(file.absolutePath)
+            ?: FileProvider.getUriForFile(this, authority, file)
+        } else {
+          FileProvider.getUriForFile(this, authority, file)
+        }
+        uris.add(uri)
+      }
+
+      if (uris.isEmpty()) return false
+
+      val intent = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).apply {
+          type = mimeType
+          putExtra(Intent.EXTRA_STREAM, uris[0])
+          clipData = ClipData.newRawUri("Audio", uris[0])
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+      } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+          type = "audio/*"
+          putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+          val clip = ClipData.newRawUri("Audio", uris[0])
+          for (i in 1 until uris.size) {
+            clip.addItem(ClipData.Item(uris[i]))
+          }
+          clipData = clip
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+      }
+
+      startActivity(Intent.createChooser(intent, "Share Audio"))
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  private fun resolveMediaStoreAudioUri(filePath: String): Uri? {
+    return try {
+      val projection = arrayOf(MediaStore.Audio.Media._ID)
+      val selection = "${MediaStore.Audio.Media.DATA}=?"
+      contentResolver.query(
+        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+        projection,
+        selection,
+        arrayOf(filePath),
+        null
+      )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val id = cursor.getLong(0)
+          Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+        } else {
+          null
+        }
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun extractNativeMetadata(filePath: String): Map<String, Any?>? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+      retriever.setDataSource(filePath)
+      val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+      mapOf(
+        "title" to retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
+        "artist" to retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+        "album" to retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+        "albumArtist" to retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+        "genre" to retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE),
+        "year" to retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR),
+        "trackNumber" to retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+        "durationMs" to durMs,
+        "artwork" to retriever.embeddedPicture
+      )
+    } catch (_: Exception) {
+      null
+    } finally {
+      try {
+        retriever.release()
+      } catch (_: Exception) {}
     }
   }
 }

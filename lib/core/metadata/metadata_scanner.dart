@@ -1,9 +1,9 @@
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../../models/track.dart';
@@ -109,6 +109,9 @@ class MetadataScanner {
     int? trackNumber;
     String? embeddedLyrics;
     Picture? chosenPicture;
+    Uint8List? fallbackPictureBytes;
+    String? fallbackPictureMime;
+    bool primaryFailed = false;
 
     try {
       final tag = readAllMetadata(file, getImage: true);
@@ -202,35 +205,62 @@ class MetadataScanner {
           chosenPicture = _pickBestPicture(m.pictures);
       }
     } catch (_) {
-      // Fallback: if a WAV or untagged MP3 has no tag header, check whether
-      // the file exists and is simply untagged vs genuinely unreadable.
-      final ext = p.extension(normalizedPath).toLowerCase();
-      if (ext == '.wav') {
-        return Track(
-          path: normalizedPath,
-          title: filenameStem,
-          artists: const ['Unknown Artist'],
-          album: 'Unknown Album',
-          albumArtists: const ['Unknown Artist'],
-          sourceFolder: sourceFolder,
-          fileMtimeMs: mtimeMs,
-          fileSize: fileSize,
-          playCount: previousTrack?.playCount ?? 0,
-          lastPlayed: previousTrack?.lastPlayed,
-        );
+      primaryFailed = true;
+    }
+
+    // Secondary Dart fallback (ID3v2.2 / v2.3 / v2.4, MP4 `ftyp` even when
+    // misnamed as `.mp3`, and ID3v1) whenever primary parser fails or misses tags.
+    if (primaryFailed || rawTitle == null || rawArtists == null) {
+      final dartFallback = await _parseFallbackMetadata(file);
+      if (dartFallback != null) {
+        rawTitle ??= dartFallback.title;
+        rawArtists ??= dartFallback.artists;
+        rawAlbum ??= dartFallback.album;
+        rawAlbumArtists ??= dartFallback.albumArtists;
+        if (year.isEmpty && dartFallback.year.isNotEmpty) {
+          year = dartFallback.year;
+        }
+        if (genres.isEmpty && dartFallback.genres.isNotEmpty) {
+          genres = dartFallback.genres;
+        }
+        if (durationSeconds <= 0 && dartFallback.durationSeconds > 0) {
+          durationSeconds = dartFallback.durationSeconds;
+        }
+        trackNumber ??= dartFallback.trackNumber;
+        embeddedLyrics ??= dartFallback.lyrics;
+        if (chosenPicture == null && dartFallback.pictureBytes != null) {
+          fallbackPictureBytes = dartFallback.pictureBytes;
+          fallbackPictureMime = dartFallback.pictureMime;
+        }
       }
-      return Track(
-        path: normalizedPath,
-        title: '$filenameStem (unreadable metadata)',
-        artists: const ['Unknown Artist'],
-        album: 'Unknown Album',
-        albumArtists: const ['Unknown Artist'],
-        sourceFolder: sourceFolder,
-        fileMtimeMs: mtimeMs,
-        fileSize: fileSize,
-        playCount: previousTrack?.playCount ?? 0,
-        lastPlayed: previousTrack?.lastPlayed,
-      );
+    }
+
+    // Tertiary OS native / ffprobe fallback if title, artist, or duration
+    // is still missing.
+    if (rawTitle == null || rawArtists == null || durationSeconds <= 0) {
+      final osFallback = await _extractNativeOrFfprobeMetadata(normalizedPath);
+      if (osFallback != null) {
+        rawTitle ??= osFallback.title;
+        rawArtists ??= osFallback.artists;
+        rawAlbum ??= osFallback.album;
+        rawAlbumArtists ??= osFallback.albumArtists;
+        if (year.isEmpty && osFallback.year.isNotEmpty) {
+          year = osFallback.year;
+        }
+        if (genres.isEmpty && osFallback.genres.isNotEmpty) {
+          genres = osFallback.genres;
+        }
+        if (durationSeconds <= 0 && osFallback.durationSeconds > 0) {
+          durationSeconds = osFallback.durationSeconds;
+        }
+        trackNumber ??= osFallback.trackNumber;
+        if (chosenPicture == null &&
+            fallbackPictureBytes == null &&
+            osFallback.pictureBytes != null) {
+          fallbackPictureBytes = osFallback.pictureBytes;
+          fallbackPictureMime = osFallback.pictureMime;
+        }
+      }
     }
 
     final title = rawTitle ?? filenameStem;
@@ -247,12 +277,13 @@ class MetadataScanner {
         .toSet()
         .join(', ');
 
-    final hasArt = chosenPicture != null && chosenPicture.bytes.isNotEmpty;
+    final picBytes = chosenPicture?.bytes ?? fallbackPictureBytes;
+    final hasArt = picBytes != null && picBytes.isNotEmpty;
     String? artworkPath;
     if (hasArt && artworkCacheDir != null) {
       artworkPath = await _persistArtworkBytes(
-        chosenPicture.bytes,
-        chosenPicture.mimetype,
+        picBytes,
+        chosenPicture?.mimetype ?? fallbackPictureMime ?? 'image/jpeg',
         artworkCacheDir,
       );
     }
@@ -351,7 +382,9 @@ class MetadataScanner {
               !existing.hasEmbeddedArt ||
               (existing.artworkPath != null &&
                   await File(existing.artworkPath!).exists());
-          if (sameMtime && sameSize && artStillValid) {
+          final hadUnreadableTag =
+              existing.title.endsWith(' (unreadable metadata)');
+          if (sameMtime && sameSize && artStillValid && !hadUnreadableTag) {
             skipped++;
             if (existing.fileMissing) {
               reopenedPresentPaths.add(existing.path);
@@ -601,6 +634,384 @@ class MetadataScanner {
     return const [];
   }
 
+  static const MethodChannel _nativeMetadataChannel = MethodChannel(
+    'com.auraplayer/metadata',
+  );
+
+  static Future<_FallbackMetadata?> _parseFallbackMetadata(File file) async {
+    try {
+      final raf = await file.open();
+      Uint8List head;
+      int fileLen;
+      try {
+        fileLen = await raf.length();
+        head = await raf.read(16);
+      } finally {
+        await raf.close();
+      }
+      if (head.length < 10) return null;
+
+      // 1. MP4/M4A `ftyp` container (even if saved with a `.mp3` extension).
+      if (head[4] == 0x66 &&
+          head[5] == 0x74 &&
+          head[6] == 0x79 &&
+          head[7] == 0x70) {
+        final tempDir = Directory.systemTemp;
+        final tmpFile = File(
+          p.join(
+            tempDir.path,
+            'aura_probe_${DateTime.now().microsecondsSinceEpoch}.m4a',
+          ),
+        );
+        try {
+          await file.copy(tmpFile.path);
+          final tag = readAllMetadata(tmpFile, getImage: true);
+          if (tag is Mp4Metadata) {
+            final pic = tag.picture;
+            return _FallbackMetadata(
+              title: _nonEmptyOrNull(tag.title),
+              artists: _nonEmptyOrNull(tag.artist),
+              album: _nonEmptyOrNull(tag.album),
+              year: (tag.year != null && tag.year!.year > 0)
+                  ? tag.year!.year.toString()
+                  : '',
+              genres: _nonEmptyOrNull(tag.genre) != null
+                  ? [tag.genre!]
+                  : const [],
+              durationSeconds: _durationToSeconds(tag.duration),
+              trackNumber: (tag.trackNumber != null && tag.trackNumber! > 0)
+                  ? tag.trackNumber
+                  : null,
+              lyrics: _nonEmptyOrNull(tag.lyrics),
+              pictureBytes: pic?.bytes,
+              pictureMime: pic?.mimetype,
+            );
+          }
+        } catch (_) {
+        } finally {
+          try {
+            if (await tmpFile.exists()) await tmpFile.delete();
+          } catch (_) {}
+        }
+      }
+
+      // 2. ID3v2.2 / v2.3 / v2.4 parser (handles UTF-16LE/BE, UTF-8, Latin-1,
+      //    null-separated multi-value artists, and ID3v2.2 3-char frames).
+      if (head[0] == 0x49 && head[1] == 0x44 && head[2] == 0x33) {
+        final major = head[3];
+        if (major >= 2 && major <= 4) {
+          final tagSize = ((head[6] & 0x7F) << 21) |
+              ((head[7] & 0x7F) << 14) |
+              ((head[8] & 0x7F) << 7) |
+              (head[9] & 0x7F);
+          final readLen = tagSize.clamp(0, 4 * 1024 * 1024);
+          final raf2 = await file.open();
+          Uint8List tagBytes;
+          try {
+            await raf2.setPosition(10);
+            tagBytes = await raf2.read(readLen);
+          } finally {
+            await raf2.close();
+          }
+          final parsed = _parseId3v2Frames(tagBytes, major);
+          if (parsed != null) return parsed;
+        }
+      }
+
+      // 3. ID3v1 tail (`TAG` in last 128 bytes).
+      if (fileLen >= 128) {
+        final raf3 = await file.open();
+        Uint8List tail;
+        try {
+          await raf3.setPosition(fileLen - 128);
+          tail = await raf3.read(128);
+        } finally {
+          await raf3.close();
+        }
+        if (tail.length == 128 &&
+            tail[0] == 0x54 &&
+            tail[1] == 0x41 &&
+            tail[2] == 0x47) {
+          String readLatin(int s, int e) => latin1
+              .decode(tail.sublist(s, e))
+              .replaceAll('\u0000', '')
+              .trim();
+          final title = _nonEmptyOrNull(readLatin(3, 33));
+          final artist = _nonEmptyOrNull(readLatin(33, 63));
+          final album = _nonEmptyOrNull(readLatin(63, 93));
+          final year = readLatin(93, 97);
+          if (title != null || artist != null) {
+            return _FallbackMetadata(
+              title: title,
+              artists: artist,
+              album: album,
+              year: year,
+            );
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static _FallbackMetadata? _parseId3v2Frames(
+    Uint8List tagBytes,
+    int majorVersion,
+  ) {
+    String? title;
+    List<String>? artists;
+    String? album;
+    String? albumArtist;
+    String year = '';
+    List<String> genres = const [];
+    int? trackNum;
+    String? lyrics;
+    Uint8List? picBytes;
+    String? picMime;
+
+    var pos = 0;
+    final isV22 = majorVersion == 2;
+    final headerLen = isV22 ? 6 : 10;
+
+    while (pos + headerLen <= tagBytes.length) {
+      if (tagBytes[pos] == 0) break;
+      final frameId = String.fromCharCodes(
+        tagBytes,
+        pos,
+        pos + (isV22 ? 3 : 4),
+      );
+      int frameSize;
+      if (isV22) {
+        frameSize = (tagBytes[pos + 3] << 16) |
+            (tagBytes[pos + 4] << 8) |
+            tagBytes[pos + 5];
+      } else if (majorVersion == 4) {
+        frameSize = ((tagBytes[pos + 4] & 0x7F) << 21) |
+            ((tagBytes[pos + 5] & 0x7F) << 14) |
+            ((tagBytes[pos + 6] & 0x7F) << 7) |
+            (tagBytes[pos + 7] & 0x7F);
+      } else {
+        frameSize = (tagBytes[pos + 4] << 24) |
+            (tagBytes[pos + 5] << 16) |
+            (tagBytes[pos + 6] << 8) |
+            tagBytes[pos + 7];
+      }
+      pos += headerLen;
+      if (frameSize <= 0 || pos + frameSize > tagBytes.length) break;
+
+      final frame = Uint8List.sublistView(tagBytes, pos, pos + frameSize);
+      pos += frameSize;
+
+      if (frameId == 'TIT2' || frameId == 'TT2') {
+        final parts = _decodeId3TextFrame(frame);
+        if (parts.isNotEmpty) title ??= parts.first;
+      } else if (frameId == 'TPE1' || frameId == 'TP1') {
+        final parts = _decodeId3TextFrame(frame);
+        if (parts.isNotEmpty) artists = parts;
+      } else if (frameId == 'TALB' || frameId == 'TAL') {
+        final parts = _decodeId3TextFrame(frame);
+        if (parts.isNotEmpty) album ??= parts.first;
+      } else if (frameId == 'TPE2' || frameId == 'TP2') {
+        final parts = _decodeId3TextFrame(frame);
+        if (parts.isNotEmpty) albumArtist ??= parts.first;
+      } else if (frameId == 'TYER' || frameId == 'TDRC' || frameId == 'TYE') {
+        final parts = _decodeId3TextFrame(frame);
+        if (parts.isNotEmpty && year.isEmpty) year = parts.first;
+      } else if (frameId == 'TCON' || frameId == 'TCO') {
+        final parts = _decodeId3TextFrame(frame);
+        if (parts.isNotEmpty) genres = parts;
+      } else if (frameId == 'TRCK' || frameId == 'TRK') {
+        final parts = _decodeId3TextFrame(frame);
+        if (parts.isNotEmpty) trackNum ??= _parseSlashNumber(parts.first);
+      } else if ((frameId == 'APIC' || frameId == 'PIC') &&
+          picBytes == null &&
+          frame.length > 6) {
+        final pic = _decodeId3PictureFrame(frame, isV22: isV22);
+        if (pic != null) {
+          picBytes = pic.$1;
+          picMime = pic.$2;
+        }
+      }
+    }
+
+    if (title == null && artists == null && album == null && picBytes == null) {
+      return null;
+    }
+    return _FallbackMetadata(
+      title: title,
+      artists: artists,
+      album: album,
+      albumArtists: albumArtist,
+      year: year,
+      genres: genres,
+      trackNumber: trackNum,
+      lyrics: lyrics,
+      pictureBytes: picBytes,
+      pictureMime: picMime,
+    );
+  }
+
+  static List<String> _decodeId3TextFrame(Uint8List frame) {
+    if (frame.length < 2) return const [];
+    final enc = frame[0];
+    final payload = Uint8List.sublistView(frame, 1);
+    String decoded;
+    if (enc == 0x03) {
+      decoded = utf8.decode(payload, allowMalformed: true);
+    } else if (enc == 0x01 || enc == 0x02) {
+      decoded = _decodeUtf16(payload, bigEndianDefault: enc == 0x02);
+    } else {
+      decoded = latin1.decode(payload);
+    }
+    return decoded
+        .split('\u0000')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  static String _decodeUtf16(
+    Uint8List bytes, {
+    required bool bigEndianDefault,
+  }) {
+    if (bytes.length < 2) return '';
+    var offset = 0;
+    var littleEndian = !bigEndianDefault;
+    if (bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      littleEndian = true;
+      offset = 2;
+    } else if (bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      littleEndian = false;
+      offset = 2;
+    }
+    final units = <int>[];
+    for (var i = offset; i + 1 < bytes.length; i += 2) {
+      final u = littleEndian
+          ? (bytes[i] | (bytes[i + 1] << 8))
+          : ((bytes[i] << 8) | bytes[i + 1]);
+      units.add(u);
+    }
+    return String.fromCharCodes(units);
+  }
+
+  static (Uint8List, String)? _decodeId3PictureFrame(
+    Uint8List frame, {
+    required bool isV22,
+  }) {
+    if (frame.length < 6) return null;
+    final enc = frame[0];
+    var pos = 1;
+    String mime = 'image/jpeg';
+
+    if (isV22) {
+      if (pos + 3 >= frame.length) return null;
+      final fmt = String.fromCharCodes(frame, pos, pos + 3).toUpperCase();
+      mime = fmt == 'PNG' ? 'image/png' : 'image/jpeg';
+      pos += 3;
+    } else {
+      final zeroIdx = frame.indexOf(0, pos);
+      if (zeroIdx < 0) return null;
+      mime = latin1.decode(frame.sublist(pos, zeroIdx)).trim();
+      pos = zeroIdx + 1;
+    }
+
+    if (pos >= frame.length) return null;
+    pos += 1; // skip picture type byte
+
+    // Skip null-terminated description (1 or 2 bytes depending on encoding).
+    if (enc == 0x01 || enc == 0x02) {
+      while (pos + 1 < frame.length) {
+        if (frame[pos] == 0 && frame[pos + 1] == 0) {
+          pos += 2;
+          break;
+        }
+        pos += 2;
+      }
+    } else {
+      while (pos < frame.length) {
+        if (frame[pos] == 0) {
+          pos += 1;
+          break;
+        }
+        pos += 1;
+      }
+    }
+
+    if (pos >= frame.length) return null;
+    return (Uint8List.sublistView(frame, pos), mime);
+  }
+
+  static Future<_FallbackMetadata?> _extractNativeOrFfprobeMetadata(
+    String filePath,
+  ) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final raw = await _nativeMetadataChannel
+            .invokeMapMethod<String, dynamic>('extractMetadata', {
+          'path': filePath,
+        });
+        if (raw != null) {
+          final durMs = (raw['durationMs'] as num?)?.toDouble() ?? 0.0;
+          final art = raw['artwork'] as Uint8List?;
+          return _FallbackMetadata(
+            title: _nonEmptyOrNull(raw['title']?.toString()),
+            artists: _nonEmptyOrNull(raw['artist']?.toString()),
+            album: _nonEmptyOrNull(raw['album']?.toString()),
+            albumArtists: _nonEmptyOrNull(raw['albumArtist']?.toString()),
+            year: raw['year']?.toString() ?? '',
+            genres: _nonEmptyOrNull(raw['genre']?.toString()) != null
+                ? [raw['genre'].toString()]
+                : const [],
+            durationSeconds: durMs > 0 ? durMs / 1000.0 : 0.0,
+            trackNumber: _parseSlashNumber(raw['trackNumber']?.toString()),
+            pictureBytes: art,
+          );
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+      try {
+        final res = await Process.run(
+          'ffprobe',
+          [
+            '-v',
+            'quiet',
+            '-print_format',
+            'json',
+            '-show_format',
+            filePath,
+          ],
+        ).timeout(const Duration(seconds: 3));
+        if (res.exitCode == 0 && res.stdout is String) {
+          final decoded = jsonDecode(res.stdout as String);
+          if (decoded is Map<String, dynamic>) {
+            final format = decoded['format'] as Map<String, dynamic>?;
+            final tags = format?['tags'] as Map<String, dynamic>?;
+            final durStr = format?['duration']?.toString();
+            final durSec = double.tryParse(durStr ?? '') ?? 0.0;
+            String? tagVal(String k) => _nonEmptyOrNull(
+              (tags?[k] ?? tags?[k.toUpperCase()] ?? tags?[k.toLowerCase()])
+                  ?.toString(),
+            );
+            return _FallbackMetadata(
+              title: tagVal('title'),
+              artists: tagVal('artist'),
+              album: tagVal('album'),
+              albumArtists: tagVal('album_artist'),
+              year: tagVal('date') ?? '',
+              genres: tagVal('genre') != null ? [tagVal('genre')!] : const [],
+              durationSeconds: durSec,
+              trackNumber: _parseSlashNumber(tagVal('track')),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   static String? _nonEmptyOrNull(String? value) {
     if (value == null) return null;
     final cleaned = value.replaceAll('\u0000', '').trim();
@@ -617,4 +1028,32 @@ class MetadataScanner {
     final head = raw.split('/').first.trim();
     return int.tryParse(head);
   }
+}
+
+class _FallbackMetadata {
+  final String? title;
+  final Object? artists;
+  final String? album;
+  final Object? albumArtists;
+  final String year;
+  final List<String> genres;
+  final double durationSeconds;
+  final int? trackNumber;
+  final String? lyrics;
+  final Uint8List? pictureBytes;
+  final String? pictureMime;
+
+  const _FallbackMetadata({
+    this.title,
+    this.artists,
+    this.album,
+    this.albumArtists,
+    this.year = '',
+    this.genres = const [],
+    this.durationSeconds = 0.0,
+    this.trackNumber,
+    this.lyrics,
+    this.pictureBytes,
+    this.pictureMime,
+  });
 }
