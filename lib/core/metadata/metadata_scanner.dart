@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -114,8 +115,12 @@ class MetadataScanner {
       switch (tag) {
         case Mp3Metadata m:
           rawTitle = _nonEmptyOrNull(m.songName);
+          final multiTpe1 = await _extractId3v2MultiValueTpe1(file);
           final artistItems = <String>[
-            if (_nonEmptyOrNull(m.leadPerformer) != null) m.leadPerformer!,
+            if (multiTpe1.isNotEmpty)
+              ...multiTpe1
+            else if (_nonEmptyOrNull(m.leadPerformer) != null)
+              m.leadPerformer!,
             if (m.customMetadata['GUEST ARTIST'] != null)
               m.customMetadata['GUEST ARTIST']!,
           ];
@@ -294,6 +299,7 @@ class MetadataScanner {
     required List<String> folders,
     required List<String> activeSeparators,
     required String artworkCacheDir,
+    bool forceFullRescan = false,
     ScanProgressCallback? onProgress,
   }) async {
     final existingTracks = await database.getAllTracks();
@@ -335,7 +341,7 @@ class MetadataScanner {
       }
 
       final existing = existingByPath[filePath];
-      if (existing != null) {
+      if (!forceFullRescan && existing != null) {
         try {
           final stat = await File(filePath).stat();
           final sameMtime =
@@ -527,6 +533,72 @@ class MetadataScanner {
       hash = (hash * prime) & 0xffffffff;
     }
     return '${hash.toRadixString(16).padLeft(16, '0')}_${bytes.length}';
+  }
+
+  /// Extracts null-byte (`\x00`) separated multi-value `TPE1` artists from
+  /// ID3v2.3/v2.4 MP3 headers (which `audio_metadata_reader` truncates at the
+  /// first `\x00`).
+  static Future<List<String>> _extractId3v2MultiValueTpe1(File file) async {
+    try {
+      final raf = await file.open();
+      try {
+        final header = await raf.read(10);
+        if (header.length < 10 ||
+            header[0] != 0x49 ||
+            header[1] != 0x44 ||
+            header[2] != 0x33) {
+          return const [];
+        }
+        final majorVersion = header[3];
+        if (majorVersion < 3 || majorVersion > 4) return const [];
+
+        final tagSize = ((header[6] & 0x7F) << 21) |
+            ((header[7] & 0x7F) << 14) |
+            ((header[8] & 0x7F) << 7) |
+            (header[9] & 0x7F);
+        final readLen = tagSize.clamp(0, 256 * 1024);
+        if (readLen <= 0) return const [];
+
+        final tagBytes = await raf.read(readLen);
+        var pos = 0;
+        while (pos + 10 <= tagBytes.length) {
+          if (tagBytes[pos] == 0) break;
+          final frameId = String.fromCharCodes(tagBytes, pos, pos + 4);
+          final frameSize = majorVersion == 4
+              ? ((tagBytes[pos + 4] & 0x7F) << 21) |
+                    ((tagBytes[pos + 5] & 0x7F) << 14) |
+                    ((tagBytes[pos + 6] & 0x7F) << 7) |
+                    (tagBytes[pos + 7] & 0x7F)
+              : (tagBytes[pos + 4] << 24) |
+                    (tagBytes[pos + 5] << 16) |
+                    (tagBytes[pos + 6] << 8) |
+                    tagBytes[pos + 7];
+          pos += 10;
+          if (frameSize <= 0 || pos + frameSize > tagBytes.length) break;
+
+          if (frameId == 'TPE1') {
+            final encoding = tagBytes[pos];
+            final payload = tagBytes.sublist(pos + 1, pos + frameSize);
+            if (encoding == 0x03 || encoding == 0x00) {
+              final decoded = encoding == 0x03
+                  ? utf8.decode(payload, allowMalformed: true)
+                  : latin1.decode(payload);
+              final parts = decoded
+                  .split('\u0000')
+                  .map((s) => s.trim())
+                  .where((s) => s.isNotEmpty)
+                  .toList();
+              if (parts.length > 1) return parts;
+            }
+            return const [];
+          }
+          pos += frameSize;
+        }
+      } finally {
+        await raf.close();
+      }
+    } catch (_) {}
+    return const [];
   }
 
   static String? _nonEmptyOrNull(String? value) {

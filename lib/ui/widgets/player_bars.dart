@@ -755,18 +755,37 @@ void openFullScreenPlayerModal(BuildContext context) {
     return;
   }
 
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    sheetAnimationStyle: const AnimationStyle(
-      duration: Duration(milliseconds: 320),
-      reverseDuration: Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
+  Navigator.of(context).push(
+    PageRouteBuilder<void>(
+      opaque: false,
+      barrierDismissible: false,
+      transitionDuration: const Duration(milliseconds: 380),
+      reverseTransitionDuration: const Duration(milliseconds: 320),
+      pageBuilder: (context, animation, secondaryAnimation) {
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onVerticalDragEnd: (details) {
+            if ((details.primaryVelocity ?? 0) > 350) {
+              Navigator.of(context).pop();
+            }
+          },
+          child: const SafeArea(child: FullScreenPlayerSheet()),
+        );
+      },
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final slide = Tween<Offset>(
+          begin: const Offset(0.0, 1.0),
+          end: Offset.zero,
+        ).animate(
+          CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutQuart,
+            reverseCurve: Curves.easeInCubic,
+          ),
+        );
+        return SlideTransition(position: slide, child: child);
+      },
     ),
-    builder: (_) => const FullScreenPlayerSheet(),
   );
 }
 

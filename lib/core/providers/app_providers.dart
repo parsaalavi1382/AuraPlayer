@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -8,6 +9,7 @@ import '../../models/lyric_line.dart';
 import '../../models/player_state_model.dart';
 import '../../models/playlist.dart';
 import '../../models/track.dart';
+import '../artist_splitter.dart';
 import '../audio/aura_audio_handler.dart';
 import '../audio/playback_controller.dart';
 import '../database/app_database.dart';
@@ -116,10 +118,94 @@ final enableNativeAudioProvider = Provider<bool>((ref) => true);
 
 /// Central library store notifier (Riverpod port of `python/core/library_store.py`).
 class LibraryNotifier extends Notifier<LibraryState> {
+  final List<StreamSubscription<FileSystemEvent>> _watchSubscriptions = [];
+  Timer? _watchDebounceTimer;
+  bool _pendingResync = false;
+
   @override
   LibraryState build() {
+    ref.onDispose(_disposeWatchers);
     Future.microtask(_loadInitialData);
     return const LibraryState();
+  }
+
+  void _disposeWatchers() {
+    _watchDebounceTimer?.cancel();
+    _watchDebounceTimer = null;
+    for (final sub in _watchSubscriptions) {
+      unawaited(sub.cancel());
+    }
+    _watchSubscriptions.clear();
+  }
+
+  bool _pathsEqual(String a, String b) {
+    final na = p.normalize(a);
+    final nb = p.normalize(b);
+    if (Platform.isWindows) {
+      return na.toLowerCase() == nb.toLowerCase();
+    }
+    return na == nb;
+  }
+
+  void _setupDirectoryWatchers(List<String> folders) {
+    _disposeWatchers();
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return;
+    if (!FileSystemEntity.isWatchSupported) return;
+
+    for (final rawFolder in folders) {
+      final dir = Directory(p.normalize(rawFolder));
+      if (!dir.existsSync()) continue;
+      try {
+        final sub = dir.watch(recursive: true).listen(
+          _handleWatchEvent,
+          onError: (Object _) {},
+        );
+        _watchSubscriptions.add(sub);
+      } catch (_) {}
+    }
+  }
+
+  void _handleWatchEvent(FileSystemEvent event) {
+    if (event is FileSystemDeleteEvent || event is FileSystemMoveEvent) {
+      final matches = state.tracks
+          .where((t) => _pathsEqual(t.path, event.path))
+          .toList();
+      if (matches.isNotEmpty) {
+        for (final m in matches) {
+          unawaited(_db.deleteTrack(m.path));
+        }
+        state = state.copyWith(
+          tracks: state.tracks
+              .where((t) => !_pathsEqual(t.path, event.path))
+              .toList(),
+        );
+        unawaited(
+          ref.read(playbackControllerProvider).handleDeletedTracks(
+                matches.map((m) => m.path).toList(),
+              ),
+        );
+      }
+    }
+
+    _watchDebounceTimer?.cancel();
+    _watchDebounceTimer = Timer(
+      const Duration(milliseconds: 1500),
+      _triggerWatchedResync,
+    );
+  }
+
+  Future<void> _triggerWatchedResync() async {
+    if (state.settings.musicFolders.isEmpty) return;
+    if (state.isScanning) {
+      _pendingResync = true;
+      return;
+    }
+    _pendingResync = false;
+    await _silentBackgroundDeltaCheck(state.settings.musicFolders);
+    if (_pendingResync) {
+      _pendingResync = false;
+      unawaited(_triggerWatchedResync());
+    }
   }
 
   AppDatabase get _db => ref.read(appDatabaseProvider);
@@ -140,6 +226,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // SQLite with zero blocking re-scan on startup. Run a silent, non-blocking
     // background delta-check for added/modified/removed files.
     if (settings.musicFolders.isNotEmpty) {
+      _setupDirectoryWatchers(settings.musicFolders);
       unawaited(_silentBackgroundDeltaCheck(settings.musicFolders));
     }
   }
@@ -164,6 +251,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
           tracks: refreshedTracks,
           lastScanSummary: () => summary,
         );
+        if (summary.missingPaths.isNotEmpty) {
+          unawaited(
+            ref
+                .read(playbackControllerProvider)
+                .handleDeletedTracks(summary.missingPaths),
+          );
+        }
       }
     } catch (_) {}
   }
@@ -189,12 +283,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
       );
       await _db.saveSettings(updatedSettings);
       state = state.copyWith(settings: updatedSettings);
+      _setupDirectoryWatchers(updatedFolders);
     }
     return scanFolders([normalized]);
   }
 
   /// Scans [folders] and refreshes the in-memory track list.
-  Future<ScanSummary?> scanFolders(List<String> folders) async {
+  Future<ScanSummary?> scanFolders(
+    List<String> folders, {
+    bool forceFullRescan = false,
+  }) async {
     if (state.isScanning || folders.isEmpty) return null;
 
     state = state.copyWith(
@@ -211,6 +309,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
         folders: folders,
         activeSeparators: state.settings.activeSeparators,
         artworkCacheDir: artworkCacheDir,
+        forceFullRescan: forceFullRescan,
         onProgress: (current, total, filename) {
           state = state.copyWith(
             scanCurrent: current,
@@ -226,6 +325,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
         isScanning: false,
         lastScanSummary: () => summary,
       );
+      if (summary.missingPaths.isNotEmpty) {
+        unawaited(
+          ref
+              .read(playbackControllerProvider)
+              .handleDeletedTracks(summary.missingPaths),
+        );
+      }
       return summary;
     } catch (_) {
       state = state.copyWith(isScanning: false);
@@ -233,10 +339,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
   }
 
-  Future<void> rescanAllFolders() async {
-    if (state.settings.musicFolders.isEmpty) return;
-    await scanFolders(state.settings.musicFolders);
+  Future<ScanSummary?> rescanAllFolders({bool forceFullRescan = false}) async {
+    if (state.settings.musicFolders.isEmpty) return null;
+    return scanFolders(
+      state.settings.musicFolders,
+      forceFullRescan: forceFullRescan,
+    );
   }
+
+  Future<ScanSummary?> fullRescanAllFolders() =>
+      rescanAllFolders(forceFullRescan: true);
 
   Future<void> removeMusicFolder(String folderPath) async {
     await _db.deleteTracksByFolder(folderPath);
@@ -252,6 +364,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
       settings: updatedSettings,
       tracks: refreshedTracks,
     );
+    _setupDirectoryWatchers(updatedFolders);
   }
 
   Future<void> removeTrackFromLibrary(String trackPath) async {
@@ -295,9 +408,32 @@ class LibraryNotifier extends Notifier<LibraryState> {
     await _db.saveSettings(updated);
   }
 
+  /// Saves staged artist separator changes, re-splits artists, and triggers
+  /// a full metadata rescan when folders are configured.
+  Future<ScanSummary?> applyArtistSeparators({
+    required List<String> separators,
+    required List<String> disabled,
+  }) async {
+    final cleanList = separators.where((s) => s.trim().isNotEmpty).toList();
+    if (cleanList.isEmpty) return null;
+    final cleanDisabled = disabled.where(cleanList.contains).toList();
+    final updated = state.settings.copyWith(
+      artistSeparators: cleanList,
+      disabledSeparators: cleanDisabled,
+    );
+    state = state.copyWith(settings: updated);
+    await _db.saveSettings(updated);
+    await _reparseArtistsAfterSeparatorChange(rescanFromDisk: false);
+    if (state.settings.musicFolders.isNotEmpty) {
+      return fullRescanAllFolders();
+    }
+    return null;
+  }
+
   Future<void> toggleArtistSeparator(String separator) async {
     final disabled = List<String>.of(state.settings.disabledSeparators);
-    if (disabled.contains(separator)) {
+    final wasDisabled = disabled.contains(separator);
+    if (wasDisabled) {
       disabled.remove(separator);
     } else {
       disabled.add(separator);
@@ -305,19 +441,67 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final updated = state.settings.copyWith(disabledSeparators: disabled);
     state = state.copyWith(settings: updated);
     await _db.saveSettings(updated);
+    await _reparseArtistsAfterSeparatorChange(
+      rescanFromDisk: !wasDisabled,
+    );
   }
 
   Future<void> addArtistSeparator(String separator) async {
-    final trimmed = separator.trim();
-    if (trimmed.isEmpty ||
-        state.settings.artistSeparators.contains(trimmed)) {
+    if (separator.trim().isEmpty ||
+        state.settings.artistSeparators.contains(separator)) {
       return;
     }
     final updated = state.settings.copyWith(
-      artistSeparators: [...state.settings.artistSeparators, trimmed],
+      artistSeparators: [...state.settings.artistSeparators, separator],
     );
     state = state.copyWith(settings: updated);
     await _db.saveSettings(updated);
+    await _reparseArtistsAfterSeparatorChange(rescanFromDisk: false);
+  }
+
+  Future<void> removeArtistSeparator(String separator) async {
+    if (state.settings.artistSeparators.length <= 1) return;
+    final nextList = state.settings.artistSeparators
+        .where((s) => s != separator)
+        .toList();
+    if (nextList.isEmpty) return;
+    final nextDisabled = state.settings.disabledSeparators
+        .where((s) => s != separator)
+        .toList();
+    final updated = state.settings.copyWith(
+      artistSeparators: nextList,
+      disabledSeparators: nextDisabled,
+    );
+    state = state.copyWith(settings: updated);
+    await _db.saveSettings(updated);
+    await _reparseArtistsAfterSeparatorChange(rescanFromDisk: true);
+  }
+
+  Future<void> _reparseArtistsAfterSeparatorChange({
+    required bool rescanFromDisk,
+  }) async {
+    final active = state.settings.activeSeparators;
+    final changed = <Track>[];
+    final nextTracks = <Track>[];
+    for (final track in state.tracks) {
+      final resplit = splitArtists(track.artists, active);
+      if (resplit.join('\u0000') != track.artists.join('\u0000')) {
+        final updatedTrack = track.copyWith(artists: resplit);
+        changed.add(updatedTrack);
+        nextTracks.add(updatedTrack);
+      } else {
+        nextTracks.add(track);
+      }
+    }
+    if (changed.isNotEmpty) {
+      await _db.upsertTracks(changed);
+      state = state.copyWith(tracks: nextTracks);
+    }
+    if (rescanFromDisk &&
+        state.settings.musicFolders.isNotEmpty &&
+        !state.isScanning) {
+      unawaited(rescanAllFolders(forceFullRescan: true));
+    }
   }
 
   void setSearchQuery(String query) {
@@ -432,6 +616,9 @@ final playbackControllerProvider = Provider<PlaybackController>((ref) {
     trackLookup: (path) => ref.read(libraryProvider).trackByPath(path),
     onTrackStatsUpdated: (updated) {
       ref.read(libraryProvider.notifier).applyUpdatedTrack(updated);
+    },
+    onMissingTrack: (path) {
+      ref.read(libraryProvider.notifier).removeTrackFromLibrary(path);
     },
     audioHandler: audioHandler,
     enableNativeAudio: enableNative,

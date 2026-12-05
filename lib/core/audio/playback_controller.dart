@@ -6,6 +6,7 @@ import 'package:audio_service/audio_service.dart' show AudioProcessingState;
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:media_kit/media_kit.dart' as mk;
+import 'package:path/path.dart' as p;
 
 import '../../models/player_state_model.dart';
 import '../../models/track.dart';
@@ -125,14 +126,18 @@ class PlaybackController {
   double _preMuteVolume = 0.7;
   String? _lastIncrementedPath;
   bool _isLoadingQueue = false;
+  bool _isSyncingWindow = false;
   bool _initialized = false;
-  DateTime? _ignorePlaylistEventsUntil;
+  int _playRequestId = 0;
+  int? _mkPreQueuedIndex;
+  DateTime? _lastPrevTapAt;
   bool _disposed = false;
 
   PlaybackController({
     required AppDatabase database,
     required Track? Function(String path) trackLookup,
     void Function(Track updatedTrack)? onTrackStatsUpdated,
+    void Function(String trackPath)? onMissingTrack,
     OsMediaControls? osMediaControls,
     AuraAudioHandler? audioHandler,
     bool enableNativeAudio = true,
@@ -141,18 +146,23 @@ class PlaybackController {
       database: database,
       trackLookup: trackLookup,
       onTrackStatsUpdated: onTrackStatsUpdated,
+      onMissingTrack: onMissingTrack,
       audioHandler: audioHandler,
       enableNativeAudio: enableNativeAudio,
     );
   }
 
+  late final void Function(String trackPath)? _onMissingTrack;
+
   void _initFields({
     required AppDatabase database,
     required Track? Function(String path) trackLookup,
     required void Function(Track updatedTrack)? onTrackStatsUpdated,
+    required void Function(String trackPath)? onMissingTrack,
     required AuraAudioHandler? audioHandler,
     required bool enableNativeAudio,
   }) {
+    _onMissingTrack = onMissingTrack;
     _database = database;
     _trackLookup = trackLookup;
     _onTrackStatsUpdated = onTrackStatsUpdated;
@@ -234,11 +244,21 @@ class PlaybackController {
   Future<void> _initDesktopMediaKit(SavedPlayerState saved) async {
     final mkPlayer = mk.Player();
     _mkPlayer = mkPlayer;
+    if (mkPlayer.platform is mk.NativePlayer) {
+      final native = mkPlayer.platform as mk.NativePlayer;
+      await native.setProperty('gapless-audio', 'yes');
+      await native.setProperty('prefetch-playlist', 'no');
+      await native.setProperty('audio-buffer', '0.1');
+      await native.setProperty('audio-stream-silence', 'yes');
+    }
     await mkPlayer.setVolume(saved.volume.clamp(0.0, 1.0) * 100.0);
-    await _applyRepeatModeToPlayer(saved.repeatMode);
+    // Keep mpv in PlaylistMode.none; Dart's 2-slot sliding window manages
+    // Repeat Off / All / One deterministically with zero index desync.
+    await mkPlayer.setPlaylistMode(mk.PlaylistMode.none);
 
     _subscriptions.add(
       mkPlayer.stream.playing.listen((playing) {
+        if (_isLoadingQueue || _isSyncingWindow) return;
         _updateSnapshot(_snapshot.copyWith(isPlaying: playing));
         _osMediaControls.updatePlaybackStatus(isPlaying: playing);
         _syncAudioHandler();
@@ -281,26 +301,22 @@ class PlaybackController {
 
     _subscriptions.add(
       mkPlayer.stream.playlist.listen((pl) {
-        if (_isLoadingQueue) return;
-        final ignoreUntil = _ignorePlaylistEventsUntil;
-        if (ignoreUntil != null && DateTime.now().isBefore(ignoreUntil)) {
-          return;
-        }
-        final idx = pl.index;
-        if (pl.medias.length == _snapshot.queue.length &&
-            idx >= 0 &&
-            idx < _snapshot.queue.length) {
-          final newPath = _snapshot.queue[idx];
-          final prevPath = _snapshot.currentTrackPath;
-          final track = _trackLookup(newPath);
-          _updateSnapshot(
-            _snapshot.copyWith(
-              queueIndex: idx,
-              currentTrackPath: () => newPath,
-              durationSeconds: track?.duration ?? _snapshot.durationSeconds,
-            ),
-          );
-          if (newPath != prevPath) {
+        if (_isLoadingQueue || _isSyncingWindow) return;
+        // 2-slot gapless window: slot 0 finished and mpv transitioned to slot 1.
+        if (pl.index == 1 && _mkPreQueuedIndex != null) {
+          final promotedIdx = _mkPreQueuedIndex!;
+          _mkPreQueuedIndex = null;
+          if (promotedIdx >= 0 && promotedIdx < _snapshot.queue.length) {
+            final newPath = _snapshot.queue[promotedIdx];
+            final track = _trackLookup(newPath);
+            _updateSnapshot(
+              _snapshot.copyWith(
+                queueIndex: promotedIdx,
+                currentTrackPath: () => newPath,
+                positionSeconds: 0.0,
+                durationSeconds: track?.duration ?? _snapshot.durationSeconds,
+              ),
+            );
             _osMediaControls.updateTrack(track);
             _audioHandler?.syncMediaItem(track);
             _syncAudioHandler();
@@ -309,6 +325,7 @@ class PlaybackController {
               unawaited(_recordPlayStats(newPath));
             }
             unawaited(_persistSession());
+            unawaited(_slideDesktopWindowAfterPromote(promotedIdx));
           }
         }
       }),
@@ -316,15 +333,8 @@ class PlaybackController {
 
     _subscriptions.add(
       mkPlayer.stream.completed.listen((completed) {
-        if (!completed || _isLoadingQueue) return;
-        if (_snapshot.repeatMode == AuraRepeatMode.one) {
-          unawaited(mkPlayer.seek(Duration.zero).then((_) => mkPlayer.play()));
-          return;
-        }
-        final nextIdx = _computeNextIndex(_snapshot.queueIndex);
-        if (nextIdx != null) {
-          unawaited(playQueueIndex(nextIdx));
-        } else {
+        if (!completed || _isLoadingQueue || _isSyncingWindow) return;
+        if (_mkPreQueuedIndex == null) {
           _updateSnapshot(_snapshot.copyWith(isPlaying: false));
           _osMediaControls.updatePlaybackStatus(
             isPlaying: false,
@@ -593,6 +603,13 @@ class PlaybackController {
     bool shuffle = false,
     String? startTrackPath,
   }) async {
+    if (_enableNativeAudio && startTrackPath != null) {
+      if (!await File(startTrackPath).exists()) {
+        await _handleMissingTrack(startTrackPath);
+        return;
+      }
+    }
+
     final seen = <String>{};
     final deduped = <String>[];
     for (final path in trackPaths) {
@@ -664,6 +681,10 @@ class PlaybackController {
   Future<void> playQueueIndex(int index) async {
     if (index < 0 || index >= _snapshot.queue.length) return;
     final path = _snapshot.queue[index];
+    if (_enableNativeAudio && !await File(path).exists()) {
+      await _handleMissingTrack(path);
+      return;
+    }
     final track = _trackLookup(path);
     _updateSnapshot(
       _snapshot.copyWith(
@@ -681,19 +702,23 @@ class PlaybackController {
 
     final mkPlayer = _mkPlayer;
     if (mkPlayer != null) {
-      try {
-        _isLoadingQueue = true;
-        await mkPlayer.open(mk.Media(path), play: true);
-      } catch (e) {
-        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
-      } finally {
-        _isLoadingQueue = false;
-      }
+      await _loadPlayerQueue(
+        _snapshot.queue,
+        initialIndex: index,
+        initialPosition: Duration.zero,
+        autoPlay: true,
+      );
     } else if (_player != null) {
       final player = _player!;
       try {
         _isLoadingQueue = true;
-        await player.setAudioSource(AudioSource.file(path, tag: path));
+        if (player.sequenceState.effectiveSequence.length ==
+                _snapshot.queue.length &&
+            index < _snapshot.queue.length) {
+          await player.seek(Duration.zero, index: index);
+        } else {
+          await player.setAudioSource(AudioSource.file(path, tag: path));
+        }
         unawaited(player.play());
       } catch (e) {
         _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
@@ -937,7 +962,13 @@ class PlaybackController {
 
   Future<void> previousTrack() async {
     if (_snapshot.queue.isEmpty) return;
-    if (_snapshot.positionSeconds > kSmartPrevThresholdSeconds) {
+    final now = DateTime.now();
+    final isDoubleTap = _lastPrevTapAt != null &&
+        now.difference(_lastPrevTapAt!) < const Duration(milliseconds: 800);
+    _lastPrevTapAt = now;
+
+    if (!isDoubleTap &&
+        _snapshot.positionSeconds > kSmartPrevThresholdSeconds) {
       await seek(0.0);
       return;
     }
@@ -988,6 +1019,7 @@ class PlaybackController {
         currentTrackPath: () => currentPath,
       ),
     );
+    await _rebuildSeamlessQueuePreservingPlayback(nextQueue, nextIdx);
     _syncAudioHandlerQueue(nextQueue);
     _syncAudioHandler();
     await _persistSession();
@@ -1138,12 +1170,8 @@ class PlaybackController {
   Future<void> _applyRepeatModeToPlayer(AuraRepeatMode mode) async {
     final mkPlayer = _mkPlayer;
     if (mkPlayer != null) {
-      final plMode = switch (mode) {
-        AuraRepeatMode.off => mk.PlaylistMode.none,
-        AuraRepeatMode.all => mk.PlaylistMode.loop,
-        AuraRepeatMode.one => mk.PlaylistMode.single,
-      };
-      await mkPlayer.setPlaylistMode(plMode);
+      await mkPlayer.setPlaylistMode(mk.PlaylistMode.none);
+      await _syncDesktopNextSlot();
       return;
     }
     final player = _player;
@@ -1156,26 +1184,87 @@ class PlaybackController {
     await player.setLoopMode(loop);
   }
 
+  /// Slides the 2-slot mpv gapless window after mpv auto-advances to slot 1:
+  /// removes finished slot 0 (keeping active audio untouched) and appends the
+  /// newly resolved next track into slot 1.
+  Future<void> _slideDesktopWindowAfterPromote(int promotedIdx) async {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer == null || _disposed) return;
+    _isSyncingWindow = true;
+    try {
+      if (mkPlayer.state.playlist.medias.length > 1 &&
+          mkPlayer.state.playlist.index >= 1) {
+        await mkPlayer.remove(0);
+      }
+      final nextIdx = _computeNextIndex(promotedIdx);
+      _mkPreQueuedIndex = nextIdx;
+      if (nextIdx != null && nextIdx < _snapshot.queue.length) {
+        await mkPlayer.add(
+          mk.Media(Uri.file(_snapshot.queue[nextIdx]).toString()),
+        );
+      }
+    } catch (_) {
+    } finally {
+      _isSyncingWindow = false;
+    }
+  }
+
+  /// Syncs ONLY slot 1 (the pre-queued next track) in mpv without ever calling
+  /// open(), pause(), or seek() on the actively playing track in slot 0.
+  Future<void> _syncDesktopNextSlot() async {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer == null || _disposed || _snapshot.queue.isEmpty) return;
+    _isSyncingWindow = true;
+    try {
+      while (mkPlayer.state.playlist.medias.length > 1) {
+        await mkPlayer.remove(mkPlayer.state.playlist.medias.length - 1);
+      }
+      final nextIdx = _computeNextIndex(_snapshot.queueIndex);
+      _mkPreQueuedIndex = nextIdx;
+      if (nextIdx != null && nextIdx < _snapshot.queue.length) {
+        await mkPlayer.add(
+          mk.Media(Uri.file(_snapshot.queue[nextIdx]).toString()),
+        );
+      }
+    } catch (_) {
+    } finally {
+      _isSyncingWindow = false;
+    }
+  }
+
   Future<void> _loadPlayerQueue(
     List<String> paths, {
     required int initialIndex,
     required Duration initialPosition,
     required bool autoPlay,
   }) async {
+    final reqId = ++_playRequestId;
     final mkPlayer = _mkPlayer;
     if (mkPlayer != null) {
+      if (paths.isEmpty || initialIndex < 0 || initialIndex >= paths.length) {
+        return;
+      }
       _isLoadingQueue = true;
+      _isSyncingWindow = true;
       final targetVol = _snapshot.isMuted
           ? 0.0
           : _snapshot.volume.clamp(0.0, 1.0).toDouble() * 100.0;
       try {
         await mkPlayer.setVolume(0.0);
         await mkPlayer.stop();
-        final medias = paths.map((p) => mk.Media(p)).toList();
-        await mkPlayer.open(
-          mk.Playlist(medias, index: initialIndex),
-          play: false,
-        );
+        if (reqId != _playRequestId || _disposed) return;
+
+        final nextIdx = _computeNextIndex(initialIndex);
+        _mkPreQueuedIndex = nextIdx;
+        final window = <mk.Media>[
+          mk.Media(Uri.file(paths[initialIndex]).toString()),
+          if (nextIdx != null && nextIdx < paths.length)
+            mk.Media(Uri.file(paths[nextIdx]).toString()),
+        ];
+
+        await mkPlayer.open(mk.Playlist(window, index: 0), play: false);
+        if (reqId != _playRequestId || _disposed) return;
+
         if (initialPosition > Duration.zero) {
           if (mkPlayer.state.duration <= Duration.zero) {
             try {
@@ -1184,19 +1273,23 @@ class PlaybackController {
                   .timeout(const Duration(seconds: 3));
             } catch (_) {}
           }
+          if (reqId != _playRequestId || _disposed) return;
           await mkPlayer.seek(initialPosition);
         }
         await mkPlayer.setVolume(targetVol);
       } catch (e) {
         await mkPlayer.setVolume(targetVol);
-        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        if (reqId == _playRequestId) {
+          _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        }
         return;
       } finally {
-        _ignorePlaylistEventsUntil =
-            DateTime.now().add(const Duration(milliseconds: 350));
-        _isLoadingQueue = false;
+        if (reqId == _playRequestId) {
+          _isLoadingQueue = false;
+          _isSyncingWindow = false;
+        }
       }
-      if (autoPlay) {
+      if (autoPlay && reqId == _playRequestId && !_disposed) {
         unawaited(mkPlayer.play());
       }
       return;
@@ -1249,44 +1342,42 @@ class PlaybackController {
   ) async {
     final mkPlayer = _mkPlayer;
     if (mkPlayer != null && updatedQueue.isNotEmpty) {
-      _isLoadingQueue = true;
-      try {
-        final curMkIdx = mkPlayer.state.playlist.index;
-        final oldLen = mkPlayer.state.playlist.medias.length;
-        if (curMkIdx >= 0 && curMkIdx < oldLen) {
-          // Move the currently playing item to index 0 without stopping or
-          // restarting playback, remove all other items, then append the rest.
-          if (curMkIdx != 0) {
-            await mkPlayer.move(curMkIdx, 0);
-          }
-          for (var i = oldLen - 1; i >= 1; i--) {
-            await mkPlayer.remove(i);
-          }
-          for (var i = 0; i < updatedQueue.length; i++) {
-            if (i == currentIdx) continue;
-            await mkPlayer.add(mk.Media(updatedQueue[i]));
-          }
-          if (currentIdx > 0 && currentIdx < updatedQueue.length) {
-            await mkPlayer.move(0, currentIdx);
-          }
-        }
-      } finally {
-        _ignorePlaylistEventsUntil =
-            DateTime.now().add(const Duration(milliseconds: 350));
-        _isLoadingQueue = false;
-      }
+      await _syncDesktopNextSlot();
       return;
     }
     final player = _player;
     if (player == null || updatedQueue.isEmpty) return;
-    final wasPlaying = player.playing;
-    final pos = player.position;
-    await _loadPlayerQueue(
-      updatedQueue,
-      initialIndex: currentIdx,
-      initialPosition: pos,
-      autoPlay: wasPlaying,
-    );
+    _isLoadingQueue = true;
+    try {
+      final curJaIdx = player.currentIndex ?? -1;
+      final oldLen = player.sequenceState.effectiveSequence.length;
+      if (curJaIdx >= 0 && curJaIdx < oldLen) {
+        if (curJaIdx > 0) {
+          await player.moveAudioSource(curJaIdx, 0);
+        }
+        if (oldLen > 1) {
+          await player.removeAudioSourceRange(1, oldLen);
+        }
+        if (currentIdx > 0) {
+          final before = updatedQueue
+              .sublist(0, currentIdx)
+              .map((p) => AudioSource.file(p, tag: p))
+              .toList();
+          await player.insertAudioSources(0, before);
+        }
+        if (currentIdx + 1 < updatedQueue.length) {
+          final after = updatedQueue
+              .sublist(currentIdx + 1)
+              .map((p) => AudioSource.file(p, tag: p))
+              .toList();
+          await player.addAudioSources(after);
+        }
+      }
+    } catch (_) {
+      // Fallback: keep current playback uninterrupted.
+    } finally {
+      _isLoadingQueue = false;
+    }
   }
 
   Future<void> _recordPlayStats(String path) async {
@@ -1294,6 +1385,86 @@ class PlaybackController {
     if (updated != null) {
       _onTrackStatsUpdated?.call(updated);
     }
+  }
+
+  String _normPath(String path) {
+    final n = p.normalize(path);
+    return Platform.isWindows ? n.toLowerCase() : n;
+  }
+
+  /// Immediately removes [deletedPaths] from the queue and skips to the next
+  /// valid track if the currently active track was deleted from disk.
+  Future<void> handleDeletedTracks(List<String> deletedPaths) async {
+    if (_disposed || deletedPaths.isEmpty) return;
+    final deletedNorm = deletedPaths.map(_normPath).toSet();
+
+    _originalQueue.removeWhere((path) => deletedNorm.contains(_normPath(path)));
+    final nextQueue = _snapshot.queue
+        .where((path) => !deletedNorm.contains(_normPath(path)))
+        .toList();
+
+    final current = _snapshot.currentTrackPath;
+    final currentDeleted =
+        current != null && deletedNorm.contains(_normPath(current));
+
+    if (!currentDeleted) {
+      if (nextQueue.length != _snapshot.queue.length) {
+        final nextIdx = current != null ? nextQueue.indexOf(current) : -1;
+        _updateSnapshot(
+          _snapshot.copyWith(queue: nextQueue, queueIndex: nextIdx),
+        );
+        await _persistSession();
+      }
+      return;
+    }
+
+    if (nextQueue.isEmpty) {
+      await stop();
+      _updateSnapshot(
+        _snapshot.copyWith(
+          queue: const [],
+          queueIndex: -1,
+          currentTrackPath: () => null,
+          errorMessage: () => 'Current track was deleted from disk',
+        ),
+      );
+      await _persistSession();
+      return;
+    }
+
+    final targetIdx = _snapshot.queueIndex.clamp(0, nextQueue.length - 1);
+    _updateSnapshot(
+      _snapshot.copyWith(
+        queue: nextQueue,
+        queueIndex: targetIdx,
+        errorMessage: () =>
+            'Current track was deleted from disk — skipped to next track',
+      ),
+    );
+    await playQueueIndex(targetIdx);
+  }
+
+  Future<void> _handleMissingTrack(String path) async {
+    await _database.deleteTrack(path);
+    _onMissingTrack?.call(path);
+    _originalQueue.remove(path);
+    final nextQueue = List<String>.of(_snapshot.queue)..remove(path);
+    final nextIdx = _snapshot.currentTrackPath == path
+        ? -1
+        : (_snapshot.currentTrackPath != null
+            ? nextQueue.indexOf(_snapshot.currentTrackPath!)
+            : -1);
+    _updateSnapshot(
+      _snapshot.copyWith(
+        queue: nextQueue,
+        queueIndex: nextIdx,
+        currentTrackPath: _snapshot.currentTrackPath == path
+            ? () => null
+            : null,
+        errorMessage: () => 'Track file not found — removed from library',
+      ),
+    );
+    await _persistSession();
   }
 
   Future<void> _persistSession() async {

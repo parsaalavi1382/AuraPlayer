@@ -48,7 +48,10 @@ List<String> splitArtists(Object? raw, List<String> separators) {
 
   // Sort longest-first so multi-char tokens like "feat." are matched before
   // any shorter overlapping separator.
-  final sortedSeps = separators.where((s) => s.isNotEmpty).toList()
+  final sortedSeps = separators
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList()
     ..sort((a, b) => b.length.compareTo(a.length));
 
   RegExp? pattern;
