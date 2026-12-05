@@ -1153,6 +1153,94 @@ void main() {
       expect(container.read(playbackStateProvider).queueIndex, 2);
       expect(container.read(playbackStateProvider).currentTrackPath, t3.path);
     });
+
+    test('persists & restores queue, track, modes, volume, and 01:45 position in paused state', () async {
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      final t1 = Track(
+        path: 'C:/music/restore_1.mp3',
+        title: 'Restore One',
+        artists: const ['Artist'],
+        album: 'Album',
+        duration: 210.0,
+      );
+      final t2 = Track(
+        path: 'C:/music/restore_2.mp3',
+        title: 'Restore Two',
+        artists: const ['Artist'],
+        album: 'Album',
+        duration: 240.0,
+      );
+      final t3 = Track(
+        path: 'C:/music/restore_3.mp3',
+        title: 'Restore Three',
+        artists: const ['Artist'],
+        album: 'Album',
+        duration: 195.0,
+      );
+      await db.upsertTracks([t1, t2, t3]);
+
+      final container1 = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          enableNativeAudioProvider.overrideWithValue(false),
+        ],
+      );
+      container1.read(libraryProvider);
+      for (var i = 0; i < 20; i++) {
+        if (container1.read(libraryProvider).isInitialized) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      final ctrl1 = container1.read(playbackControllerProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await ctrl1.playAll([t1.path, t2.path, t3.path], startTrackPath: t2.path);
+      await ctrl1.seek(105.0); // 01:45
+      await ctrl1.setShuffleEnabled(true);
+      await ctrl1.setRepeatMode(AuraRepeatMode.all);
+      await ctrl1.setVolume(0.55);
+      await ctrl1.saveSessionNow();
+      final savedQueue = List<String>.of(
+        container1.read(playbackStateProvider).queue,
+      );
+      container1.dispose();
+
+      // Simulate cold app restart using the same SQLite DB.
+      final container2 = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          enableNativeAudioProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container2.dispose);
+
+      final sub = container2.listen(playbackStateProvider, (_, _) {});
+      addTearDown(sub.close);
+      final ctrl2 = container2.read(playbackControllerProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final restored = container2.read(playbackStateProvider);
+      expect(restored.queue, savedQueue);
+      expect(restored.currentTrackPath, t2.path);
+      expect(restored.positionSeconds, closeTo(105.0, 0.01));
+      expect(restored.shuffle, isTrue);
+      expect(restored.repeatMode, AuraRepeatMode.all);
+      expect(restored.volume, closeTo(0.55, 0.01));
+      expect(restored.isPlaying, isFalse);
+
+      // Pressing Play resumes from 01:45 (not 0:00).
+      await ctrl2.play();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final resumed = container2.read(playbackStateProvider);
+      expect(resumed.isPlaying, isTrue);
+      expect(resumed.positionSeconds, closeTo(105.0, 0.01));
+    });
   });
 }
 

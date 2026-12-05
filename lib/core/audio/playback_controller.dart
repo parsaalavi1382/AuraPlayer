@@ -125,6 +125,7 @@ class PlaybackController {
   double _preMuteVolume = 0.7;
   String? _lastIncrementedPath;
   bool _isLoadingQueue = false;
+  bool _initialized = false;
   DateTime? _ignorePlaylistEventsUntil;
   bool _disposed = false;
 
@@ -176,9 +177,12 @@ class PlaybackController {
       _mkPlayer?.state.playing ?? _player?.playing ?? _snapshot.isPlaying;
 
   Future<void> initialize() async {
+    if (_initialized) return;
+    _initialized = true;
     _audioHandler?.attachController(this);
 
     final saved = await _database.loadPlayerState();
+    if (_disposed || _snapshot.queue.isNotEmpty) return;
     _originalQueue = List<String>.of(saved.originalQueue);
     _preMuteVolume = saved.volume > 0 ? saved.volume : 0.7;
 
@@ -196,7 +200,10 @@ class PlaybackController {
       ),
     );
 
-    if (!_enableNativeAudio) return;
+    if (!_enableNativeAudio) {
+      await _restoreSavedSession(saved);
+      return;
+    }
 
     try {
       if (_isDesktopPlatform) {
@@ -204,8 +211,9 @@ class PlaybackController {
       } else {
         await _initMobileJustAudio(saved);
       }
+      await _restoreSavedSession(saved);
       _persistTimer = Timer.periodic(
-        const Duration(milliseconds: 1500),
+        const Duration(seconds: 4),
         (_) {
           if (_snapshot.isPlaying) {
             unawaited(_persistSession());
@@ -218,6 +226,10 @@ class PlaybackController {
       );
     }
   }
+
+  /// Immediately persists the current playback session (used on app lifecycle
+  /// pause/background/detach and window close).
+  Future<void> saveSessionNow() => _persistSession();
 
   Future<void> _initDesktopMediaKit(SavedPlayerState saved) async {
     final mkPlayer = mk.Player();
@@ -242,6 +254,7 @@ class PlaybackController {
 
     _subscriptions.add(
       mkPlayer.stream.position.listen((pos) {
+        if (_isLoadingQueue) return;
         final secs = pos.inMilliseconds / 1000.0;
         _updateSnapshot(_snapshot.copyWith(positionSeconds: secs));
       }),
@@ -385,6 +398,7 @@ class PlaybackController {
 
       _subscriptions.add(
         player.positionStream.listen((pos) {
+          if (_isLoadingQueue) return;
           final secs = pos.inMilliseconds / 1000.0;
           _updateSnapshot(_snapshot.copyWith(positionSeconds: secs));
         }),
@@ -475,31 +489,98 @@ class PlaybackController {
           }
         }),
       );
+  }
 
-      // Restore previous session queue without auto-playing.
-      if (saved.queue.isNotEmpty) {
-        final validQueue = saved.queue
-            .where((path) => _trackLookup(path) != null)
-            .toList();
-        if (validQueue.isNotEmpty) {
-          final restoredIdx =
-              saved.queueIndex.clamp(0, validQueue.length - 1);
-          await _loadPlayerQueue(
-            validQueue,
-            initialIndex: restoredIdx,
-            initialPosition: Duration(
-              milliseconds: (saved.positionSeconds * 1000).round(),
-            ),
-            autoPlay: false,
-          );
-          final restoredTrack = _trackLookup(validQueue[restoredIdx]);
-          await _osMediaControls.updateTrack(restoredTrack);
-          await _osMediaControls.updatePlaybackStatus(isPlaying: false);
-          _syncAudioHandlerQueue(validQueue);
-          _audioHandler?.syncMediaItem(restoredTrack);
-          _syncAudioHandler();
+  /// Restores the persisted session queue, current track, playback modes,
+  /// volume, and exact timestamp in PAUSED state across Desktop & Mobile.
+  Future<void> _restoreSavedSession(SavedPlayerState saved) async {
+    if (saved.queue.isEmpty) return;
+
+    final allDbTracks = await _database.getAllTracks();
+    final dbByPath = <String, Track>{for (final t in allDbTracks) t.path: t};
+
+    final validQueue = <String>[];
+    for (final path in saved.queue) {
+      if (_enableNativeAudio) {
+        if (File(path).existsSync()) {
+          validQueue.add(path);
         }
+      } else if (_trackLookup(path) != null || dbByPath.containsKey(path)) {
+        validQueue.add(path);
       }
+    }
+
+    if (validQueue.isEmpty) {
+      _updateSnapshot(
+        _snapshot.copyWith(
+          queue: const [],
+          queueIndex: -1,
+          currentTrackPath: () => null,
+          positionSeconds: 0.0,
+          isPlaying: false,
+        ),
+      );
+      return;
+    }
+
+    int restoredIdx = saved.currentTrackPath != null
+        ? validQueue.indexOf(saved.currentTrackPath!)
+        : -1;
+    if (restoredIdx < 0) {
+      restoredIdx = saved.queueIndex.clamp(0, validQueue.length - 1);
+    }
+
+    final restoredPath = validQueue[restoredIdx];
+    final validOriginal = saved.originalQueue
+        .where((p) => validQueue.contains(p))
+        .toList();
+    _originalQueue = validOriginal.isNotEmpty
+        ? validOriginal
+        : List<String>.of(validQueue);
+
+    final restoredTrack = _trackLookup(restoredPath) ?? dbByPath[restoredPath];
+    final savedDuration = restoredTrack?.duration ?? 0.0;
+    final clampedPosSec = savedDuration > 0
+        ? saved.positionSeconds.clamp(0.0, savedDuration)
+        : max(0.0, saved.positionSeconds);
+
+    _updateSnapshot(
+      _snapshot.copyWith(
+        queue: validQueue,
+        queueIndex: restoredIdx,
+        currentTrackPath: () => restoredPath,
+        positionSeconds: clampedPosSec,
+        durationSeconds: savedDuration,
+        repeatMode: saved.repeatMode,
+        shuffle: saved.shuffle,
+        volume: saved.volume,
+        isMuted: saved.volume == 0.0,
+        isPlaying: false,
+      ),
+    );
+
+    if (!_enableNativeAudio) return;
+
+    await _loadPlayerQueue(
+      validQueue,
+      initialIndex: restoredIdx,
+      initialPosition: Duration(milliseconds: (clampedPosSec * 1000).round()),
+      autoPlay: false,
+    );
+
+    // Keep exact restored timestamp in paused state until the user taps Play.
+    _updateSnapshot(
+      _snapshot.copyWith(
+        positionSeconds: clampedPosSec,
+        isPlaying: false,
+      ),
+    );
+
+    await _osMediaControls.updateTrack(restoredTrack);
+    await _osMediaControls.updatePlaybackStatus(isPlaying: false);
+    _syncAudioHandlerQueue(validQueue);
+    _audioHandler?.syncMediaItem(restoredTrack);
+    _syncAudioHandler();
   }
 
   // ---------------------------------------------------------------------------
@@ -1016,8 +1097,11 @@ class PlaybackController {
 
   Future<void> dispose() async {
     if (_disposed) return;
-    _disposed = true;
     _persistTimer?.cancel();
+    try {
+      await _persistSession();
+    } catch (_) {}
+    _disposed = true;
     for (final sub in _subscriptions) {
       await sub.cancel();
     }
@@ -1093,6 +1177,13 @@ class PlaybackController {
           play: false,
         );
         if (initialPosition > Duration.zero) {
+          if (mkPlayer.state.duration <= Duration.zero) {
+            try {
+              await mkPlayer.stream.duration
+                  .firstWhere((d) => d > Duration.zero)
+                  .timeout(const Duration(seconds: 3));
+            } catch (_) {}
+          }
           await mkPlayer.seek(initialPosition);
         }
         await mkPlayer.setVolume(targetVol);

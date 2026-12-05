@@ -39,11 +39,38 @@ Future<void> main() async {
   });
 }
 
-class AuraPlayerApp extends ConsumerWidget {
+class AuraPlayerApp extends ConsumerStatefulWidget {
   const AuraPlayerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AuraPlayerApp> createState() => _AuraPlayerAppState();
+}
+
+class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      ref.read(playbackControllerProvider).saveSessionNow();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeKey =
         ref.watch(libraryProvider.select((s) => s.settings.theme));
 
