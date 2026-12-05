@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart' show AudioProcessingState;
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
@@ -411,6 +412,8 @@ class PlaybackController {
       _subscriptions.add(
         player.currentIndexStream.listen((idx) {
           if (_isLoadingQueue) return;
+          final seqLen = player.sequenceState.effectiveSequence.length;
+          if (seqLen != _snapshot.queue.length) return;
           if (idx != null && idx >= 0 && idx < _snapshot.queue.length) {
             final newPath = _snapshot.queue[idx];
             final prevPath = _snapshot.currentTrackPath;
@@ -837,6 +840,8 @@ class PlaybackController {
       await _mkPlayer!.seek(targetDur);
     } else if (_player != null) {
       await _player!.seek(targetDur);
+    } else {
+      _updateSnapshot(_snapshot.copyWith(isPlaying: true));
     }
     _syncAudioHandler();
     await _persistSession();
@@ -933,7 +938,50 @@ class PlaybackController {
     unawaited(_persistSession());
   }
 
-  /// Routes desktop audio playback to [deviceName] (`'auto'` for System Default)
+  static const MethodChannel _mobileAudioChannel = MethodChannel(
+    'com.auraplayer/audio_output',
+  );
+
+  /// Opens native OS audio output settings/picker on Android & iOS.
+  Future<bool> openAndroidOutputSwitcher() async {
+    if (!_enableNativeAudio || (!Platform.isAndroid && !Platform.isIOS)) {
+      return false;
+    }
+    try {
+      final ok = await _mobileAudioChannel.invokeMethod<bool>(
+        'openSystemOutputSwitcher',
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Queries connected audio output devices on Android/iOS via MethodChannel.
+  Future<void> refreshMobileAudioDevices() async {
+    if (!_enableNativeAudio || (!Platform.isAndroid && !Platform.isIOS)) return;
+    try {
+      final raw = await _mobileAudioChannel.invokeListMethod<dynamic>(
+        'getOutputDevices',
+      );
+      if (raw == null) return;
+      final mapped = <AudioOutputDeviceInfo>[];
+      for (final item in raw) {
+        if (item is Map) {
+          final name = item['name']?.toString() ?? '';
+          final desc = item['description']?.toString() ?? '';
+          if (name.isNotEmpty && desc.isNotEmpty) {
+            mapped.add(AudioOutputDeviceInfo(name: name, description: desc));
+          }
+        }
+      }
+      _updateSnapshot(_snapshot.copyWith(availableAudioDevices: mapped));
+    } on MissingPluginException {
+      // Ignored in tests or unsupported environments.
+    } catch (_) {}
+  }
+
+  /// Routes audio playback to [deviceName] (`'auto'` for System Default)
   /// and persists the selection.
   Future<void> setAudioDevice(String deviceName) async {
     _updateSnapshot(_snapshot.copyWith(audioOutputDevice: deviceName));
@@ -947,6 +995,12 @@ class PlaybackController {
             .firstOrNull;
         await mkPlayer.setAudioDevice(match ?? mk.AudioDevice.auto());
       }
+    } else if (_enableNativeAudio && (Platform.isAndroid || Platform.isIOS)) {
+      try {
+        await _mobileAudioChannel.invokeMethod<bool>('setOutputDevice', {
+          'name': deviceName,
+        });
+      } catch (_) {}
     }
     unawaited(_persistSession());
   }

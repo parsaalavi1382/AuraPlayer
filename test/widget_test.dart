@@ -15,6 +15,7 @@ import 'package:auraplayer/models/lyric_line.dart';
 import 'package:auraplayer/models/player_state_model.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
+import 'package:auraplayer/ui/widgets/player_bars.dart';
 import 'package:auraplayer/ui/widgets/synced_lyrics_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -876,6 +877,271 @@ void main() {
       final textWidget = tester.widget<Text>(find.text('Plain lyric reading line'));
       expect(textWidget.style?.fontSize, closeTo(14.0, 0.1));
       expect(textWidget.style?.fontWeight, FontWeight.w400);
+    });
+  });
+
+  group('Full-Screen Now-Playing View (Desktop & Mobile)', () {
+    Future<(AppDatabase, ProviderContainer)> createPlayingHarness() async {
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+
+      final track1 = Track(
+        path: 'C:/music/fs_track_1.mp3',
+        title: 'Midnight Echo',
+        artists: const ['Aura Artist'],
+        album: 'Nightfall',
+        duration: 202.0,
+      );
+      final track2 = Track(
+        path: 'C:/music/fs_track_2.mp3',
+        title: 'Dawn Horizon',
+        artists: const ['Aura Artist'],
+        album: 'Nightfall',
+        duration: 185.0,
+      );
+      await db.upsertTracks([track1, track2]);
+
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          enableNativeAudioProvider.overrideWithValue(false),
+        ],
+      );
+      // Trigger LibraryNotifier._loadInitialData() and wait for it to finish.
+      container.read(libraryProvider);
+      for (var i = 0; i < 20; i++) {
+        if (container.read(libraryProvider).isInitialized) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final ctrl = container.read(playbackControllerProvider);
+      await ctrl.playAll(
+        [track1.path, track2.path],
+        startTrackPath: track1.path,
+      );
+      await ctrl.seek(68.0);
+      return (db, container);
+    }
+
+    testWidgets(
+      'Desktop (>=700px): centered by default, slides left with Lyrics/Queue, single utility row with volume & device picker',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final (db, container) = await createPlayingHarness();
+        addTearDown(() async {
+          container.dispose();
+          await db.close();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildAuraTheme('dark'),
+              home: const FullScreenPlayerSheet(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // No top switcher tabs; collapse button present.
+        expect(find.byType(SegmentedButton), findsNothing);
+        expect(find.byKey(const Key('fs_collapse_button')), findsOneWidget);
+
+        // Elapsed (1:08) and remaining (-2:14) time labels.
+        expect(find.text('1:08'), findsOneWidget);
+        expect(find.text('-2:14'), findsOneWidget);
+
+        // Single Desktop utility row contains Heart, Lyrics, Queue, Headphones, Mute, Volume Slider.
+        expect(find.byKey(const Key('fs_desktop_action_row')), findsOneWidget);
+        expect(find.byKey(const Key('fs_heart_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_lyrics_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_queue_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_device_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_mute_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_volume_slider')), findsOneWidget);
+
+        // Initially centered, right panel hidden.
+        AnimatedAlign alignWidget() => tester.widget<AnimatedAlign>(
+          find.byKey(const Key('fs_desktop_player_align')),
+        );
+        AnimatedOpacity panelOpacity() => tester.widget<AnimatedOpacity>(
+          find.byKey(const Key('fs_desktop_panel_opacity')),
+        );
+        expect(alignWidget().alignment, Alignment.center);
+        expect(panelOpacity().opacity, 0.0);
+
+        // Tap Lyrics -> player column slides left, right panel fades in.
+        await tester.tap(find.byKey(const Key('fs_lyrics_button')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(alignWidget().alignment, Alignment.centerLeft);
+        expect(panelOpacity().opacity, 1.0);
+        expect(
+          find.byKey(const ValueKey('fs_desktop_panel_lyrics')),
+          findsOneWidget,
+        );
+
+        // Tap Queue -> switches right panel while staying left-aligned.
+        await tester.tap(find.byKey(const Key('fs_queue_button')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(alignWidget().alignment, Alignment.centerLeft);
+        expect(panelOpacity().opacity, 1.0);
+        expect(
+          find.byKey(const ValueKey('fs_desktop_panel_queue')),
+          findsOneWidget,
+        );
+
+        // Tap Queue again -> closes right panel and re-centers player column.
+        await tester.tap(find.byKey(const Key('fs_queue_button')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(alignWidget().alignment, Alignment.center);
+        expect(panelOpacity().opacity, 0.0);
+
+        // Audio output device picker opens on tap.
+        await tester.tap(find.byKey(const Key('fs_device_button')));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('System Default'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Mobile (<700px): no volume slider, Headphones present, Lyrics/Queue replaces ONLY album artwork',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 840);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final (db, container) = await createPlayingHarness();
+        addTearDown(() async {
+          container.dispose();
+          await db.close();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildAuraTheme('dark'),
+              home: const FullScreenPlayerSheet(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // No top switcher tabs, no volume slider or mute button on mobile.
+        expect(find.byType(SegmentedButton), findsNothing);
+        expect(find.byKey(const Key('fs_mobile_action_row')), findsOneWidget);
+        expect(find.byKey(const Key('fs_volume_slider')), findsNothing);
+        expect(find.byKey(const Key('fs_mute_button')), findsNothing);
+
+        // Heart, Lyrics, Queue, Headphones are all present in one row.
+        expect(find.byKey(const Key('fs_heart_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_lyrics_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_queue_button')), findsOneWidget);
+        expect(find.byKey(const Key('fs_device_button')), findsOneWidget);
+
+        // Artwork visible initially alongside bottom controls.
+        expect(find.byKey(const Key('fs_mobile_artwork')), findsOneWidget);
+        expect(find.text('Midnight Echo'), findsOneWidget);
+        expect(find.byKey(const Key('fs_seek_slider')), findsOneWidget);
+        expect(find.byKey(const Key('fs_transport_row')), findsOneWidget);
+
+        // Tap Lyrics -> ONLY artwork is replaced by Lyrics panel; bottom controls stay visible.
+        await tester.tap(find.byKey(const Key('fs_lyrics_button')));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byKey(const Key('fs_mobile_artwork')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('fs_mobile_panel_lyrics')),
+          findsOneWidget,
+        );
+        expect(find.text('Midnight Echo'), findsOneWidget);
+        expect(find.byKey(const Key('fs_seek_slider')), findsOneWidget);
+        expect(find.byKey(const Key('fs_transport_row')), findsOneWidget);
+        expect(find.byKey(const Key('fs_mobile_action_row')), findsOneWidget);
+
+        // Tap Queue -> switches to Queue panel.
+        await tester.tap(find.byKey(const Key('fs_queue_button')));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          find.byKey(const ValueKey('fs_mobile_panel_queue')),
+          findsOneWidget,
+        );
+
+        // Tap Queue again -> album artwork fades back in.
+        await tester.tap(find.byKey(const Key('fs_queue_button')));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byKey(const Key('fs_mobile_artwork')), findsOneWidget);
+      },
+    );
+  });
+
+  group('Next Track / Queue Index Synchronization', () {
+    test('nextTrack() advances queueIndex from 0 -> 1 -> 2 without sticking on 0', () async {
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+
+      final t1 = Track(
+        path: 'C:/music/seq_1.mp3',
+        title: 'Track One',
+        artists: const ['Artist'],
+        album: 'Album',
+        duration: 120.0,
+      );
+      final t2 = Track(
+        path: 'C:/music/seq_2.mp3',
+        title: 'Track Two',
+        artists: const ['Artist'],
+        album: 'Album',
+        duration: 130.0,
+      );
+      final t3 = Track(
+        path: 'C:/music/seq_3.mp3',
+        title: 'Track Three',
+        artists: const ['Artist'],
+        album: 'Album',
+        duration: 140.0,
+      );
+      await db.upsertTracks([t1, t2, t3]);
+
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          enableNativeAudioProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await db.close();
+      });
+
+      container.read(libraryProvider);
+      for (var i = 0; i < 20; i++) {
+        if (container.read(libraryProvider).isInitialized) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      final ctrl = container.read(playbackControllerProvider);
+      await ctrl.playAll([t1.path, t2.path, t3.path], startTrackPath: t1.path);
+      expect(container.read(playbackStateProvider).queueIndex, 0);
+      expect(container.read(playbackStateProvider).currentTrackPath, t1.path);
+
+      await ctrl.nextTrack();
+      expect(container.read(playbackStateProvider).queueIndex, 1);
+      expect(container.read(playbackStateProvider).currentTrackPath, t2.path);
+
+      await ctrl.nextTrack();
+      expect(container.read(playbackStateProvider).queueIndex, 2);
+      expect(container.read(playbackStateProvider).currentTrackPath, t3.path);
     });
   });
 }
