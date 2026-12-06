@@ -144,6 +144,10 @@ class PlaybackController {
 
   bool _isSyncingWindow = false;
 
+  bool _windowSyncPending = false;
+
+  int _windowSyncToken = 0;
+
   bool _initialized = false;
 
   int _playRequestId = 0;
@@ -404,6 +408,11 @@ class PlaybackController {
   }
 
   Future<void> stop() async {
+    _playRequestId++;
+    _windowSyncToken++;
+    _windowSyncPending = false;
+    _mkPreQueuedIndex = null;
+    _mkPreQueuedUri = null;
     final mkPlayer = _mkPlayer;
     if (mkPlayer != null) {
       await mkPlayer.stop();
@@ -430,8 +439,6 @@ class PlaybackController {
       await _mkPlayer!.seek(targetDur);
     } else if (_player != null) {
       await _player!.seek(targetDur);
-    } else {
-      _updateSnapshot(_snapshot.copyWith(isPlaying: true));
     }
     _syncAudioHandler();
     await _persistSession();

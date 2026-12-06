@@ -80,6 +80,20 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     }
   }
 
+  void _setClockMs(int ms) {
+    if (_clockMs.value == ms) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _clockMs.value != ms) {
+          _clockMs.value = ms;
+        }
+      });
+    } else {
+      _clockMs.value = ms;
+    }
+  }
+
   void _syncClock({
     required int reportedPositionMs,
     required bool isPlaying,
@@ -90,7 +104,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
 
     if (widget.positionOverride != null) {
       _basePositionMs = reportedPositionMs;
-      _clockMs.value = reportedPositionMs;
+      _setClockMs(reportedPositionMs);
       if (_ticker.isActive) _ticker.stop();
       _tickWatch.stop();
       return;
@@ -98,7 +112,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
 
     if (reportedPositionMs != _basePositionMs || !_tickWatch.isRunning) {
       _basePositionMs = reportedPositionMs;
-      _clockMs.value = reportedPositionMs;
+      _setClockMs(reportedPositionMs);
       _tickWatch
         ..reset()
         ..start();
@@ -109,7 +123,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     } else {
       if (_ticker.isActive) _ticker.stop();
       _tickWatch.stop();
-      _clockMs.value = reportedPositionMs;
+      _setClockMs(reportedPositionMs);
     }
   }
 
@@ -163,13 +177,19 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
         : ref.watch(currentLyricsProvider);
 
     return lyricsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => Center(
-        child: Text(
-          'Unable to load lyrics.',
-          style: TextStyle(color: palette.textSecondary),
-        ),
-      ),
+      loading: () {
+        if (_ticker.isActive) _ticker.stop();
+        return const Center(child: CircularProgressIndicator());
+      },
+      error: (_, _) {
+        if (_ticker.isActive) _ticker.stop();
+        return Center(
+          child: Text(
+            'Unable to load lyrics.',
+            style: TextStyle(color: palette.textSecondary),
+          ),
+        );
+      },
       data: (lyrics) {
         if (lyrics.isEmpty) {
           if (_ticker.isActive) _ticker.stop();
@@ -374,6 +394,8 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
 
   double get currentAnchorPx;
 
+  int _followGen = 0;
+
   void scheduleFollow(int index) {
     if (itemKeys.isEmpty) return;
     final target = index.clamp(0, itemKeys.length - 1);
@@ -383,8 +405,9 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
 
     final animated = _placed;
     _placed = true;
+    final gen = ++_followGen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _dragging) return;
+      if (!mounted || _dragging || gen != _followGen) return;
       _glideTo(target, anchorPx: currentAnchorPx, animated: animated);
     });
   }
@@ -409,8 +432,9 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
 
     final offsetInView = itemBox.localToGlobal(Offset.zero, ancestor: viewBox);
     final delta = offsetInView.dy - anchorPx;
+    final pos = scrollController.position;
     final targetOffset = (scrollController.offset + delta)
-        .clamp(0.0, scrollController.position.maxScrollExtent);
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
 
     if ((targetOffset - scrollController.offset).abs() < 1.0) return;
 
@@ -1225,7 +1249,7 @@ class _GlyphBox extends StatefulWidget {
 }
 
 class _GlyphBoxState extends State<_GlyphBox> {
-  late TextPainter _cachedTp;
+  TextPainter? _cachedTp;
 
   @override
   void initState() {
@@ -1243,7 +1267,15 @@ class _GlyphBoxState extends State<_GlyphBox> {
     }
   }
 
+  @override
+  void dispose() {
+    _cachedTp?.dispose();
+    _cachedTp = null;
+    super.dispose();
+  }
+
   void _rebuildPainter() {
+    _cachedTp?.dispose();
     _cachedTp = TextPainter(
       text: TextSpan(
         text: widget.text,
@@ -1256,12 +1288,13 @@ class _GlyphBoxState extends State<_GlyphBox> {
 
   @override
   Widget build(BuildContext context) {
+    final tp = _cachedTp!;
     return SizedBox(
-      width: _cachedTp.width,
-      height: _cachedTp.height,
+      width: tp.width,
+      height: tp.height,
       child: CustomPaint(
         painter: _GlyphBoxPainter(
-          cachedTp: _cachedTp,
+          cachedTp: tp,
           style: widget.style,
           motion: widget.motion,
           repaint: widget.repaint,
@@ -1831,6 +1864,7 @@ class _StashInstrumentalBreakNotesState
     extends State<_StashInstrumentalBreakNotes>
     with SingleTickerProviderStateMixin {
   AnimationController? _breath;
+  late Listenable _mergedAnimation;
 
   @override
   void initState() {
@@ -1841,7 +1875,7 @@ class _StashInstrumentalBreakNotesState
   @override
   void didUpdateWidget(covariant _StashInstrumentalBreakNotes oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.live != widget.live) {
+    if (oldWidget.live != widget.live || oldWidget.clockMs != widget.clockMs) {
       _syncBreath();
     }
   }
@@ -1856,6 +1890,10 @@ class _StashInstrumentalBreakNotesState
       _breath?.dispose();
       _breath = null;
     }
+    _mergedAnimation = Listenable.merge(<Listenable>[
+      widget.clockMs,
+      ?_breath,
+    ]);
   }
 
   @override
@@ -1866,16 +1904,11 @@ class _StashInstrumentalBreakNotesState
 
   @override
   Widget build(BuildContext context) {
-    final listenables = <Listenable>[
-      widget.clockMs,
-      ?_breath,
-    ];
-
     return Semantics(
       label: 'Instrumental break',
       excludeSemantics: true,
       child: AnimatedBuilder(
-        animation: Listenable.merge(listenables),
+        animation: _mergedAnimation,
         builder: (context, _) {
           final progress = widget.gap?.progress(widget.clockMs.value);
           final phase = _breath?.value;

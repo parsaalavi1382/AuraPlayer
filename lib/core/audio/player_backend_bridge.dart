@@ -309,12 +309,18 @@ extension PlaybackBackendBridge on PlaybackController {
   Future<void> _slideDesktopWindowAfterPromote(int promotedIdx) async {
     final mkPlayer = _mkPlayer;
     if (mkPlayer == null || _disposed) return;
+    if (_isSyncingWindow) {
+      _windowSyncPending = true;
+      return;
+    }
+    final token = ++_windowSyncToken;
     _isSyncingWindow = true;
     try {
       if (mkPlayer.state.playlist.medias.length > 1 &&
           mkPlayer.state.playlist.index >= 1) {
         await mkPlayer.remove(0);
       }
+      if (token != _windowSyncToken || _disposed) return;
       final nextIdx = _computeNextIndex(promotedIdx);
       _mkPreQueuedIndex = nextIdx;
       if (nextIdx != null && nextIdx < _snapshot.queue.length) {
@@ -326,7 +332,14 @@ extension PlaybackBackendBridge on PlaybackController {
       }
     } catch (_) {
     } finally {
-      _isSyncingWindow = false;
+      if (token == _windowSyncToken) {
+        _isSyncingWindow = false;
+      }
+    }
+    if (_windowSyncPending && !_isLoadingQueue && !_disposed) {
+      _windowSyncPending = false;
+      await _syncDesktopNextSlot();
+      return;
     }
     if (!_disposed &&
         mkPlayer.state.playlist.index == 1 &&
@@ -340,10 +353,16 @@ extension PlaybackBackendBridge on PlaybackController {
   Future<void> _syncDesktopNextSlot() async {
     final mkPlayer = _mkPlayer;
     if (mkPlayer == null || _disposed || _snapshot.queue.isEmpty) return;
+    if (_isSyncingWindow) {
+      _windowSyncPending = true;
+      return;
+    }
+    final token = ++_windowSyncToken;
     _isSyncingWindow = true;
     try {
       while (mkPlayer.state.playlist.medias.length > 1) {
         await mkPlayer.remove(mkPlayer.state.playlist.medias.length - 1);
+        if (token != _windowSyncToken || _disposed) return;
       }
       final nextIdx = _computeNextIndex(_snapshot.queueIndex);
       _mkPreQueuedIndex = nextIdx;
@@ -356,7 +375,13 @@ extension PlaybackBackendBridge on PlaybackController {
       }
     } catch (_) {
     } finally {
-      _isSyncingWindow = false;
+      if (token == _windowSyncToken) {
+        _isSyncingWindow = false;
+      }
+    }
+    if (_windowSyncPending && !_isLoadingQueue && !_disposed) {
+      _windowSyncPending = false;
+      await _syncDesktopNextSlot();
     }
   }
 
@@ -447,7 +472,9 @@ extension PlaybackBackendBridge on PlaybackController {
       // buffered frames and can NEVER bleed track #0 audio before seeking to
       // `initialIndex`.
       await player.setVolume(0.0);
+      if (reqId != _playRequestId || _disposed) return;
       await player.stop();
+      if (reqId != _playRequestId || _disposed) return;
       final sources = paths
           .map((filePath) => AudioSource.file(filePath, tag: filePath))
           .toList();
@@ -457,20 +484,26 @@ extension PlaybackBackendBridge on PlaybackController {
         initialPosition: initialPosition,
         preload: true,
       );
+      if (reqId != _playRequestId || _disposed) return;
       if (player.currentIndex != initialIndex ||
           initialPosition != Duration.zero) {
         await player.seek(initialPosition, index: initialIndex);
+        if (reqId != _playRequestId || _disposed) return;
       }
       await player.setVolume(targetVolume);
     } catch (e) {
-      await player.setVolume(targetVolume);
-      _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+      if (reqId == _playRequestId && !_disposed) {
+        await player.setVolume(targetVolume);
+        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+      }
       return;
     } finally {
-      _isLoadingQueue = false;
+      if (reqId == _playRequestId) {
+        _isLoadingQueue = false;
+      }
     }
 
-    if (autoPlay) {
+    if (autoPlay && reqId == _playRequestId && !_disposed) {
       unawaited(player.play());
     }
   }
@@ -542,9 +575,8 @@ extension PlaybackBackendBridge on PlaybackController {
 
     // Promote whenever mpv advances into pre-queued slot 1.
     if (pl.index == 1 && _mkPreQueuedIndex != null) {
-      final matchesUri = _mkPreQueuedUri == null ||
-          activeUri == _mkPreQueuedUri ||
-          pl.medias.length >= 2;
+      final matchesUri =
+          _mkPreQueuedUri == null || activeUri == _mkPreQueuedUri;
       if (!matchesUri) return;
       final promotedIdx = _mkPreQueuedIndex!;
       _mkPreQueuedIndex = null;

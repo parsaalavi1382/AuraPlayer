@@ -35,6 +35,7 @@ extension PlaybackQueueManager on PlaybackController {
       );
     } else if (_player != null) {
       final player = _player!;
+      final reqId = ++_playRequestId;
       try {
         _isLoadingQueue = true;
         if (player.sequenceState.effectiveSequence.length ==
@@ -44,11 +45,16 @@ extension PlaybackQueueManager on PlaybackController {
         } else {
           await player.setAudioSource(AudioSource.file(path, tag: path));
         }
+        if (reqId != _playRequestId || _disposed) return;
         unawaited(player.play());
       } catch (e) {
-        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        if (reqId == _playRequestId && !_disposed) {
+          _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        }
       } finally {
-        _isLoadingQueue = false;
+        if (reqId == _playRequestId) {
+          _isLoadingQueue = false;
+        }
       }
     } else {
       _updateSnapshot(_snapshot.copyWith(isPlaying: true));
@@ -196,7 +202,19 @@ extension PlaybackQueueManager on PlaybackController {
     final moved = queue.removeAt(oldIndex);
     final target = newIndex.clamp(0, queue.length);
     queue.insert(target, moved);
-    _originalQueue = List<String>.of(queue);
+    if (!_snapshot.shuffle) {
+      _originalQueue = List<String>.of(queue);
+    } else if (_originalQueue.isNotEmpty) {
+      final orig = List<String>.of(_originalQueue)..remove(moved);
+      if (target == 0) {
+        orig.insert(0, moved);
+      } else {
+        final prevNeighbor = queue[target - 1];
+        final anchorIdx = orig.indexOf(prevNeighbor);
+        orig.insert(anchorIdx >= 0 ? anchorIdx + 1 : orig.length, moved);
+      }
+      _originalQueue = orig;
+    }
 
     final updatedIdx =
         currentPath != null ? max(0, queue.indexOf(currentPath)) : 0;
@@ -226,7 +244,14 @@ extension PlaybackQueueManager on PlaybackController {
 
   Future<void> nextTrack() async {
     if (_snapshot.queue.isEmpty) return;
-    final nextIdx = _computeNextIndex(_snapshot.queueIndex);
+    final int? nextIdx;
+    if (_snapshot.repeatMode == AuraRepeatMode.one) {
+      nextIdx = _snapshot.queue.length == 1
+          ? 0
+          : (_snapshot.queueIndex + 1) % _snapshot.queue.length;
+    } else {
+      nextIdx = _computeNextIndex(_snapshot.queueIndex);
+    }
     if (nextIdx == null) return;
     await playQueueIndex(nextIdx);
   }
@@ -326,6 +351,10 @@ extension PlaybackQueueManager on PlaybackController {
         _updateSnapshot(
           _snapshot.copyWith(queue: nextQueue, queueIndex: nextIdx),
         );
+        if (nextIdx >= 0) {
+          await _rebuildSeamlessQueuePreservingPlayback(nextQueue, nextIdx);
+        }
+        _syncAudioHandlerQueue(nextQueue);
         await _persistSession();
       }
       return;
@@ -360,23 +389,57 @@ extension PlaybackQueueManager on PlaybackController {
   Future<void> _handleMissingTrack(String path) async {
     await _database.deleteTrack(path);
     _onMissingTrack?.call(path);
+    final wasCurrent = _snapshot.currentTrackPath == path;
     _originalQueue.remove(path);
     final nextQueue = List<String>.of(_snapshot.queue)..remove(path);
-    final nextIdx = _snapshot.currentTrackPath == path
-        ? -1
-        : (_snapshot.currentTrackPath != null
-            ? nextQueue.indexOf(_snapshot.currentTrackPath!)
-            : -1);
+
+    if (wasCurrent) {
+      if (nextQueue.isEmpty) {
+        await stop();
+        _updateSnapshot(
+          _snapshot.copyWith(
+            queue: const [],
+            queueIndex: -1,
+            currentTrackPath: () => null,
+            positionSeconds: 0.0,
+            durationSeconds: 0.0,
+            errorMessage: () => 'Track file not found — removed from library',
+          ),
+        );
+        await _osMediaControls.updateTrack(null);
+        _audioHandler?.syncQueue(const []);
+        _audioHandler?.syncMediaItem(null);
+        _syncAudioHandler(processingStateOverride: AudioProcessingState.idle);
+        await _persistSession();
+        return;
+      }
+
+      final targetIdx = _snapshot.queueIndex.clamp(0, nextQueue.length - 1);
+      _updateSnapshot(
+        _snapshot.copyWith(
+          queue: nextQueue,
+          queueIndex: targetIdx,
+          errorMessage: () => 'Track file not found — removed from library',
+        ),
+      );
+      await playQueueIndex(targetIdx);
+      return;
+    }
+
+    final nextIdx = _snapshot.currentTrackPath != null
+        ? nextQueue.indexOf(_snapshot.currentTrackPath!)
+        : -1;
     _updateSnapshot(
       _snapshot.copyWith(
         queue: nextQueue,
         queueIndex: nextIdx,
-        currentTrackPath: _snapshot.currentTrackPath == path
-            ? () => null
-            : null,
         errorMessage: () => 'Track file not found — removed from library',
       ),
     );
+    if (nextIdx >= 0) {
+      await _rebuildSeamlessQueuePreservingPlayback(nextQueue, nextIdx);
+    }
+    _syncAudioHandlerQueue(nextQueue);
     await _persistSession();
   }
 }
