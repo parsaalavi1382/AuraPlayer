@@ -1,4 +1,4 @@
-import 'package:auraplayer/core/lrc_parser.dart';
+import 'package:auraplayer/core/lyrics/lrc_parser.dart';
 import 'package:auraplayer/core/lyrics/stash_lyrics_motion.dart';
 import 'package:auraplayer/models/lyric_line.dart';
 import 'package:flutter_test/flutter_test.dart';

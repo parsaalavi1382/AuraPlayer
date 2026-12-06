@@ -5,11 +5,10 @@ import 'dart:math' as math;
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:path/path.dart' as p;
 
-import '../models/lyric_line.dart';
+import '../../models/lyric_line.dart';
 
-
-part 'lyrics/ttml_lyrics_parser.dart';
-part 'lyrics/json_lyrics_parser.dart';
+part 'ttml_lyrics_parser.dart';
+part 'json_lyrics_parser.dart';
 /// Standard LRC, Enhanced word/syllable LRC (`<mm:ss.xx>`), Apple-style timed
 /// lyrics (trailing end-timestamps, `[bg:...]` background vocals, `v1:`/`v2:`
 /// duet markers, inline `[mm:ss.xx]` word tags), and Apple Music `.ttml` XML

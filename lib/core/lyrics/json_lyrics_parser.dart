@@ -1,4 +1,4 @@
-part of '../lrc_parser.dart';
+part of 'lrc_parser.dart';
 
 /// Parses Apple Music / Stash / Spicy Lyrics JSON-derived timed structures
 /// (including nested TTML payloads, word/syllable arrays, overlapping word

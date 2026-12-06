@@ -351,10 +351,6 @@ extension PlaybackQueueManager on PlaybackController {
         _updateSnapshot(
           _snapshot.copyWith(queue: nextQueue, queueIndex: nextIdx),
         );
-        if (nextIdx >= 0) {
-          await _rebuildSeamlessQueuePreservingPlayback(nextQueue, nextIdx);
-        }
-        _syncAudioHandlerQueue(nextQueue);
         await _persistSession();
       }
       return;
@@ -389,57 +385,23 @@ extension PlaybackQueueManager on PlaybackController {
   Future<void> _handleMissingTrack(String path) async {
     await _database.deleteTrack(path);
     _onMissingTrack?.call(path);
-    final wasCurrent = _snapshot.currentTrackPath == path;
     _originalQueue.remove(path);
     final nextQueue = List<String>.of(_snapshot.queue)..remove(path);
-
-    if (wasCurrent) {
-      if (nextQueue.isEmpty) {
-        await stop();
-        _updateSnapshot(
-          _snapshot.copyWith(
-            queue: const [],
-            queueIndex: -1,
-            currentTrackPath: () => null,
-            positionSeconds: 0.0,
-            durationSeconds: 0.0,
-            errorMessage: () => 'Track file not found — removed from library',
-          ),
-        );
-        await _osMediaControls.updateTrack(null);
-        _audioHandler?.syncQueue(const []);
-        _audioHandler?.syncMediaItem(null);
-        _syncAudioHandler(processingStateOverride: AudioProcessingState.idle);
-        await _persistSession();
-        return;
-      }
-
-      final targetIdx = _snapshot.queueIndex.clamp(0, nextQueue.length - 1);
-      _updateSnapshot(
-        _snapshot.copyWith(
-          queue: nextQueue,
-          queueIndex: targetIdx,
-          errorMessage: () => 'Track file not found — removed from library',
-        ),
-      );
-      await playQueueIndex(targetIdx);
-      return;
-    }
-
-    final nextIdx = _snapshot.currentTrackPath != null
-        ? nextQueue.indexOf(_snapshot.currentTrackPath!)
-        : -1;
+    final nextIdx = _snapshot.currentTrackPath == path
+        ? -1
+        : (_snapshot.currentTrackPath != null
+            ? nextQueue.indexOf(_snapshot.currentTrackPath!)
+            : -1);
     _updateSnapshot(
       _snapshot.copyWith(
         queue: nextQueue,
         queueIndex: nextIdx,
+        currentTrackPath: _snapshot.currentTrackPath == path
+            ? () => null
+            : null,
         errorMessage: () => 'Track file not found — removed from library',
       ),
     );
-    if (nextIdx >= 0) {
-      await _rebuildSeamlessQueuePreservingPlayback(nextQueue, nextIdx);
-    }
-    _syncAudioHandlerQueue(nextQueue);
     await _persistSession();
   }
 }

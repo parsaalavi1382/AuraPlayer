@@ -1,4 +1,4 @@
-part of '../lrc_parser.dart';
+part of 'lrc_parser.dart';
 
 /// Parses Apple Music TTML (`.ttml`) timed text XML into [LyricLine] entries
 /// matching Stash's `TtmlParser.kt`: word-level `<span>` timing with `partOfWord`

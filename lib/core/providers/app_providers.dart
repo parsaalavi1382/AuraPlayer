@@ -13,7 +13,7 @@ import '../artist_splitter.dart';
 import '../audio/aura_audio_handler.dart';
 import '../audio/playback_controller.dart';
 import '../database/app_database.dart';
-import '../lrc_parser.dart';
+import '../lyrics/lrc_parser.dart';
 import '../metadata/metadata_scanner.dart';
 import '../permissions/folder_picker_service.dart';
 
