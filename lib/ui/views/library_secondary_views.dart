@@ -9,6 +9,7 @@ import '../theme/aura_theme.dart';
 import '../widgets/fast_scroll_bar.dart';
 
 export 'albums_view.dart';
+export 'artists_view.dart';
 
 class _SecondaryFastScrollWrapper extends StatefulWidget {
   final int itemCount;
@@ -43,75 +44,6 @@ class _SecondaryFastScrollWrapperState
       itemCount: widget.itemCount,
       labelBuilder: widget.labelBuilder,
       child: widget.builder(_controller),
-    );
-  }
-}
-
-/// Derived Artists list view powered by multi-artist tag splitting.
-class ArtistsView extends ConsumerWidget {
-  const ArtistsView({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.auraColors;
-    final artists = ref.watch(artistGroupsProvider);
-
-    if (artists.isEmpty) {
-      return Center(
-        child: Text(
-          'No artists yet. Select a music folder to populate your library.',
-          style: TextStyle(color: palette.textSecondary),
-        ),
-      );
-    }
-
-    return _SecondaryFastScrollWrapper(
-      itemCount: artists.length,
-      labelBuilder: (i) => fastScrollInitial(artists[i].name),
-      builder: (ctrl) => ListView.separated(
-        controller: ctrl,
-        padding: const EdgeInsets.all(16),
-        itemCount: artists.length,
-      separatorBuilder: (_, _) => Divider(height: 1, color: palette.border),
-      itemBuilder: (context, index) {
-        final artist = artists[index];
-        return ListTile(
-          leading: CircleAvatar(
-            backgroundColor: palette.surfaceSelected,
-            child: Text(
-              artist.name.characters.first.toUpperCase(),
-              style: TextStyle(
-                color: palette.accent,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          title: Text(
-            artist.name,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Text(
-            '${artist.trackCount} track${artist.trackCount == 1 ? '' : 's'}',
-            style: TextStyle(color: palette.textSecondary, fontSize: 12),
-          ),
-          trailing: IconButton(
-            icon: Icon(Icons.play_circle_fill_rounded, color: palette.accent),
-            tooltip: 'Play Artist',
-            onPressed: () {
-              final paths = artist.tracks.map((t) => t.path).toList();
-              ref.read(playbackControllerProvider).playAll(paths);
-            },
-          ),
-          onTap: () {
-            final paths = artist.tracks.map((t) => t.path).toList();
-            ref.read(playbackControllerProvider).playAll(paths);
-          },
-        );
-      },
-    ),
     );
   }
 }

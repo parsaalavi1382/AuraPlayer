@@ -113,6 +113,31 @@ enum AlbumViewMode {
   }
 }
 
+/// Sort fields supported by the Artists library tab.
+enum ArtistSortField {
+  name,
+  trackCount,
+  duration;
+
+  static ArtistSortField fromName(String? raw) {
+    return switch (raw) {
+      'trackCount' => ArtistSortField.trackCount,
+      'duration' => ArtistSortField.duration,
+      _ => ArtistSortField.name,
+    };
+  }
+}
+
+/// View modes supported by the Artists library tab.
+enum ArtistViewMode {
+  grid,
+  list;
+
+  static ArtistViewMode fromName(String? raw) {
+    return raw == 'list' ? ArtistViewMode.list : ArtistViewMode.grid;
+  }
+}
+
 /// User-configurable application settings.
 class AppSettings {
   final List<String> musicFolders;
@@ -124,6 +149,11 @@ class AppSettings {
   final bool albumSortAscending;
   final double albumReleaseDateColWidth;
   final double albumDurationColWidth;
+  final ArtistViewMode artistViewMode;
+  final ArtistSortField artistSortField;
+  final bool artistSortAscending;
+  final double artistTrackCountColWidth;
+  final double artistDurationColWidth;
 
   const AppSettings({
     this.musicFolders = const [],
@@ -135,6 +165,11 @@ class AppSettings {
     this.albumSortAscending = true,
     this.albumReleaseDateColWidth = 130.0,
     this.albumDurationColWidth = 96.0,
+    this.artistViewMode = ArtistViewMode.grid,
+    this.artistSortField = ArtistSortField.name,
+    this.artistSortAscending = true,
+    this.artistTrackCountColWidth = 120.0,
+    this.artistDurationColWidth = 96.0,
   });
 
   /// Returns all configured separators minus disabled ones, preserving order.
@@ -152,6 +187,11 @@ class AppSettings {
     bool? albumSortAscending,
     double? albumReleaseDateColWidth,
     double? albumDurationColWidth,
+    ArtistViewMode? artistViewMode,
+    ArtistSortField? artistSortField,
+    bool? artistSortAscending,
+    double? artistTrackCountColWidth,
+    double? artistDurationColWidth,
   }) {
     return AppSettings(
       musicFolders: musicFolders ?? this.musicFolders,
@@ -165,6 +205,13 @@ class AppSettings {
           albumReleaseDateColWidth ?? this.albumReleaseDateColWidth,
       albumDurationColWidth:
           albumDurationColWidth ?? this.albumDurationColWidth,
+      artistViewMode: artistViewMode ?? this.artistViewMode,
+      artistSortField: artistSortField ?? this.artistSortField,
+      artistSortAscending: artistSortAscending ?? this.artistSortAscending,
+      artistTrackCountColWidth:
+          artistTrackCountColWidth ?? this.artistTrackCountColWidth,
+      artistDurationColWidth:
+          artistDurationColWidth ?? this.artistDurationColWidth,
     );
   }
 }

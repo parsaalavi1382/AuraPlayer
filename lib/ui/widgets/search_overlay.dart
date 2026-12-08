@@ -6,6 +6,7 @@ import '../../models/library_groups.dart';
 import '../../models/playlist.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
+import '../views/artists_view.dart';
 import 'artwork_widget.dart';
 
 /// Ranks [items] matching `python/ui/views/search_view.py` `rank_items`:
@@ -282,17 +283,7 @@ class _CategorizedSearchResultsState
             itemBuilder: (artist) => ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              leading: CircleAvatar(
-                radius: 20,
-                backgroundColor: palette.surfaceSelected,
-                child: Text(
-                  artist.name.characters.first.toUpperCase(),
-                  style: TextStyle(
-                    color: palette.accent,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
+              leading: ArtistAvatarCollage(artist: artist, size: 40),
               title: _HighlightedText(
                 text: artist.name,
                 query: q,

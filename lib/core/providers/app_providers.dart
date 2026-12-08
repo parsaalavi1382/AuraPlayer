@@ -686,6 +686,54 @@ class LibraryNotifier extends Notifier<LibraryState> {
     state = state.copyWith(settings: next);
     await _db.saveSettings(next);
   }
+
+  Future<void> setArtistViewMode(ArtistViewMode mode) async {
+    if (state.settings.artistViewMode == mode) return;
+    final next = state.settings.copyWith(artistViewMode: mode);
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
+
+  Future<void> toggleArtistViewMode() {
+    final nextMode = state.settings.artistViewMode == ArtistViewMode.grid
+        ? ArtistViewMode.list
+        : ArtistViewMode.grid;
+    return setArtistViewMode(nextMode);
+  }
+
+  Future<void> setArtistSort(ArtistSortField field, bool ascending) async {
+    if (state.settings.artistSortField == field &&
+        state.settings.artistSortAscending == ascending) {
+      return;
+    }
+    final next = state.settings.copyWith(
+      artistSortField: field,
+      artistSortAscending: ascending,
+    );
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
+
+  Future<void> toggleArtistColumnSort(ArtistSortField field) {
+    final curField = state.settings.artistSortField;
+    final curAsc = state.settings.artistSortAscending;
+    if (curField == field) {
+      return setArtistSort(field, !curAsc);
+    }
+    return setArtistSort(field, true);
+  }
+
+  Future<void> setArtistColumnWidths(
+    double trackCountWidth,
+    double durationWidth,
+  ) async {
+    final next = state.settings.copyWith(
+      artistTrackCountColWidth: trackCountWidth.clamp(88.0, 240.0),
+      artistDurationColWidth: durationWidth.clamp(64.0, 180.0),
+    );
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
 }
 
 final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
@@ -861,10 +909,35 @@ final albumGroupsProvider = Provider<List<AlbumGroup>>((ref) {
   return albums;
 });
 
-/// Derived artist groupings across all collaborating artists.
+/// Derived artist groupings across all collaborating artists, sorted by
+/// persistent Artists tab sort field & direction.
 final artistGroupsProvider = Provider<List<ArtistGroup>>((ref) {
   final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
-  return buildArtistGroups(tracks);
+  final activeSeparators =
+      ref.watch(libraryProvider.select((s) => s.settings.activeSeparators));
+  final sortField =
+      ref.watch(libraryProvider.select((s) => s.settings.artistSortField));
+  final sortAscending =
+      ref.watch(libraryProvider.select((s) => s.settings.artistSortAscending));
+  final artists = buildArtistGroups(
+    tracks,
+    activeSeparators: activeSeparators,
+  );
+
+  int compareStrings(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
+
+  artists.sort((a, b) {
+    final cmp = switch (sortField) {
+      ArtistSortField.name => compareStrings(a.name, b.name),
+      ArtistSortField.trackCount => a.trackCount.compareTo(b.trackCount),
+      ArtistSortField.duration => a.totalDuration.compareTo(b.totalDuration),
+    };
+    if (cmp == 0) return compareStrings(a.name, b.name);
+    return sortAscending ? cmp : -cmp;
+  });
+
+  return artists;
 });
 
 /// Derived genre groupings.

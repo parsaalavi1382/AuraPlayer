@@ -345,6 +345,17 @@ class AppDatabase {
         albumDurationColWidth:
             ((map['album_duration_col_width'] as num?)?.toDouble() ?? 96.0)
                 .clamp(64.0, 180.0),
+        artistViewMode:
+            ArtistViewMode.fromName(map['artist_view_mode'] as String?),
+        artistSortField:
+            ArtistSortField.fromName(map['artist_sort_field'] as String?),
+        artistSortAscending: (map['artist_sort_ascending'] as bool?) ?? true,
+        artistTrackCountColWidth:
+            ((map['artist_track_count_col_width'] as num?)?.toDouble() ?? 120.0)
+                .clamp(88.0, 240.0),
+        artistDurationColWidth:
+            ((map['artist_duration_col_width'] as num?)?.toDouble() ?? 96.0)
+                .clamp(64.0, 180.0),
       );
     } catch (_) {
       return const AppSettings();
@@ -364,6 +375,11 @@ class AppDatabase {
         'album_sort_ascending': settings.albumSortAscending,
         'album_release_date_col_width': settings.albumReleaseDateColWidth,
         'album_duration_col_width': settings.albumDurationColWidth,
+        'artist_view_mode': settings.artistViewMode.name,
+        'artist_sort_field': settings.artistSortField.name,
+        'artist_sort_ascending': settings.artistSortAscending,
+        'artist_track_count_col_width': settings.artistTrackCountColWidth,
+        'artist_duration_col_width': settings.artistDurationColWidth,
       }),
     );
   }

@@ -1,3 +1,5 @@
+import '../core/artist_splitter.dart';
+import 'player_state_model.dart';
 import 'track.dart';
 
 /// Derived grouping of tracks belonging to the same album (`album::primaryArtist`).
@@ -64,12 +66,21 @@ class ArtistGroup {
   final String name;
   final List<Track> tracks;
 
+  /// Up to 4 representative artwork tracks from distinct albums where this
+  /// artist is credited in `albumArtist` (excluding coverless albums), ordered
+  /// by earliest library addition timestamp (`fileMtimeMs` ascending).
+  final List<Track> collageArtworkTracks;
+
   const ArtistGroup({
     required this.name,
     required this.tracks,
+    this.collageArtworkTracks = const [],
   });
 
   int get trackCount => tracks.length;
+
+  double get totalDuration =>
+      tracks.fold(0.0, (sum, track) => sum + track.duration);
 
   String? get representativeArtworkPath {
     for (final track in tracks) {
@@ -136,26 +147,95 @@ List<AlbumGroup> buildAlbumGroups(List<Track> tracks) {
 }
 
 /// Computes sorted `ArtistGroup` entries across all contributing artists.
-List<ArtistGroup> buildArtistGroups(List<Track> tracks) {
+///
+/// Each artist's `collageArtworkTracks` is derived strictly from distinct
+/// albums where that artist is credited in `albumArtist` (split using
+/// [activeSeparators]), excluding coverless albums and ordered by each album's
+/// earliest-added track (`min(track.fileMtimeMs)` ascending).
+List<ArtistGroup> buildArtistGroups(
+  List<Track> tracks, {
+  List<String> activeSeparators = kDefaultArtistSeparators,
+}) {
   final grouped = <String, List<Track>>{};
   final canonicalNames = <String, String>{};
 
+  // Pre-group all library tracks by albumKey to compute each album's
+  // albumArtists, earliest library addition timestamp, and representative art.
+  final tracksByAlbum = <String, List<Track>>{};
   for (final track in tracks) {
+    tracksByAlbum.putIfAbsent(track.albumKey, () => <Track>[]).add(track);
     for (final artist in track.artists) {
-      final key = artist.toLowerCase();
-      canonicalNames.putIfAbsent(key, () => artist);
+      final key = artist.trim().toLowerCase();
+      if (key.isEmpty) continue;
+      canonicalNames.putIfAbsent(key, () => artist.trim());
       grouped.putIfAbsent(key, () => <Track>[]).add(track);
     }
   }
 
-  final artists = grouped.entries
-      .map(
-        (e) => ArtistGroup(
-          name: canonicalNames[e.key]!,
-          tracks: e.value,
-        ),
-      )
-      .toList();
+  // Index eligible cover-bearing albums by normalized albumArtist key.
+  final albumsByAlbumArtist = <String, List<(String, int, Track)>>{};
+  for (final entry in tracksByAlbum.entries) {
+    final albumTracks = entry.value;
+    Track? repArt;
+    int earliestAdded = 1 << 62;
+    final albumArtistKeys = <String>{};
+
+    for (final t in albumTracks) {
+      final m = t.fileMtimeMs;
+      if (m != null && m < earliestAdded) {
+        earliestAdded = m;
+      }
+      if (repArt == null &&
+          t.artworkPath != null &&
+          t.artworkPath!.isNotEmpty) {
+        repArt = t;
+      }
+      if (t.albumArtists.isNotEmpty) {
+        final split = splitArtists(t.albumArtists, activeSeparators);
+        for (final aa in split) {
+          final norm = aa.trim().toLowerCase();
+          if (norm.isNotEmpty && norm != 'unknown artist') {
+            albumArtistKeys.add(norm);
+          }
+        }
+      }
+    }
+
+    if (repArt == null) {
+      for (final t in albumTracks) {
+        if (t.hasEmbeddedArt) {
+          repArt = t;
+          break;
+        }
+      }
+    }
+
+    // Exclude albums without valid cover artwork from collage count & layout.
+    if (repArt == null) continue;
+
+    for (final aaKey in albumArtistKeys) {
+      albumsByAlbumArtist
+          .putIfAbsent(aaKey, () => <(String, int, Track)>[])
+          .add((entry.key, earliestAdded, repArt));
+    }
+  }
+
+  for (final list in albumsByAlbumArtist.values) {
+    list.sort((a, b) {
+      final cmp = a.$2.compareTo(b.$2);
+      if (cmp != 0) return cmp;
+      return a.$1.compareTo(b.$1);
+    });
+  }
+
+  final artists = grouped.entries.map((e) {
+    final eligible = albumsByAlbumArtist[e.key] ?? const [];
+    return ArtistGroup(
+      name: canonicalNames[e.key]!,
+      tracks: e.value,
+      collageArtworkTracks: eligible.take(4).map((x) => x.$3).toList(),
+    );
+  }).toList();
 
   artists.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return artists;
