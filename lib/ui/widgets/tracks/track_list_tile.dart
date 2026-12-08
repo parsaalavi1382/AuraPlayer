@@ -24,7 +24,6 @@ class _CleanSortHeaderState extends State<_CleanSortHeader> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final arrow = widget.active ? (widget.ascending ? '↑ ' : '↓ ') : '';
     final color = widget.active
         ? palette.accent
         : (_hovered ? palette.textPrimary : palette.textSecondary);
@@ -36,18 +35,32 @@ class _CleanSortHeaderState extends State<_CleanSortHeader> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            '$arrow${widget.label}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.start,
+          children: [
+            if (widget.active) ...[
+              Icon(
+                widget.ascending
+                    ? Icons.arrow_upward_rounded
+                    : Icons.arrow_downward_rounded,
+                size: 13,
+                color: palette.accent,
+              ),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

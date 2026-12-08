@@ -198,8 +198,16 @@ class _TracksViewState extends ConsumerState<TracksView> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              Icon(
+                                lib.sortAscending
+                                    ? Icons.arrow_upward_rounded
+                                    : Icons.arrow_downward_rounded,
+                                size: 16,
+                                color: palette.accent,
+                              ),
+                              const SizedBox(width: 5),
                               Text(
-                                '${lib.sortAscending ? '↑' : '↓'} ${_sortFieldLabel(lib.sortField)}',
+                                _sortFieldLabel(lib.sortField),
                                 style: TextStyle(
                                   color: palette.accent,
                                   fontSize: 13.5,

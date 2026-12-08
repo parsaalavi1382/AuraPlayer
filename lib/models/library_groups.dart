@@ -103,6 +103,59 @@ class GenreGroup {
   });
 
   int get trackCount => tracks.length;
+
+  double get totalDuration =>
+      tracks.fold(0.0, (sum, track) => sum + track.duration);
+
+  /// Up to 4 representative artwork tracks from distinct albums in this genre
+  /// that have valid cover artwork, ordered by each album's earliest library
+  /// addition timestamp (`min(track.fileMtimeMs)` ascending).
+  List<Track> get collageArtworkTracks {
+    // Group all tracks in this genre by distinct album name (case-insensitive).
+    final byAlbum = <String, List<Track>>{};
+    for (final t in tracks) {
+      final normAlbum = t.album.trim().toLowerCase();
+      final key = normAlbum.isNotEmpty ? normAlbum : t.path.toLowerCase();
+      byAlbum.putIfAbsent(key, () => <Track>[]).add(t);
+    }
+
+    final eligible = <(String, int, Track)>[];
+    for (final entry in byAlbum.entries) {
+      Track? repArt;
+      int earliestAdded = 1 << 62;
+      for (final t in entry.value) {
+        final m = t.fileMtimeMs;
+        if (m != null && m < earliestAdded) {
+          earliestAdded = m;
+        }
+        if (repArt == null &&
+            t.artworkPath != null &&
+            t.artworkPath!.isNotEmpty) {
+          repArt = t;
+        }
+      }
+      if (repArt == null) {
+        for (final t in entry.value) {
+          if (t.hasEmbeddedArt) {
+            repArt = t;
+            break;
+          }
+        }
+      }
+      // Exclude albums without valid cover artwork.
+      if (repArt != null) {
+        eligible.add((entry.key, earliestAdded, repArt));
+      }
+    }
+
+    eligible.sort((a, b) {
+      final cmp = a.$2.compareTo(b.$2);
+      if (cmp != 0) return cmp;
+      return a.$1.compareTo(b.$1);
+    });
+
+    return eligible.take(4).map((e) => e.$3).toList();
+  }
 }
 
 /// Computes sorted `AlbumGroup` entries from a flat track list.

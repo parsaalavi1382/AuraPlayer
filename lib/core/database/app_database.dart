@@ -356,6 +356,17 @@ class AppDatabase {
         artistDurationColWidth:
             ((map['artist_duration_col_width'] as num?)?.toDouble() ?? 96.0)
                 .clamp(64.0, 180.0),
+        genreViewMode:
+            GenreViewMode.fromName(map['genre_view_mode'] as String?),
+        genreSortField:
+            GenreSortField.fromName(map['genre_sort_field'] as String?),
+        genreSortAscending: (map['genre_sort_ascending'] as bool?) ?? true,
+        genreTrackCountColWidth:
+            ((map['genre_track_count_col_width'] as num?)?.toDouble() ?? 120.0)
+                .clamp(88.0, 240.0),
+        genreDurationColWidth:
+            ((map['genre_duration_col_width'] as num?)?.toDouble() ?? 96.0)
+                .clamp(64.0, 180.0),
       );
     } catch (_) {
       return const AppSettings();
@@ -380,6 +391,11 @@ class AppDatabase {
         'artist_sort_ascending': settings.artistSortAscending,
         'artist_track_count_col_width': settings.artistTrackCountColWidth,
         'artist_duration_col_width': settings.artistDurationColWidth,
+        'genre_view_mode': settings.genreViewMode.name,
+        'genre_sort_field': settings.genreSortField.name,
+        'genre_sort_ascending': settings.genreSortAscending,
+        'genre_track_count_col_width': settings.genreTrackCountColWidth,
+        'genre_duration_col_width': settings.genreDurationColWidth,
       }),
     );
   }

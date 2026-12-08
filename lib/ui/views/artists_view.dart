@@ -725,6 +725,16 @@ class _ArtistTableSortHeaderState extends State<_ArtistTableSortHeader> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.start,
             children: [
+              if (widget.isActive) ...[
+                Icon(
+                  widget.ascending
+                      ? Icons.arrow_upward_rounded
+                      : Icons.arrow_downward_rounded,
+                  size: 13,
+                  color: palette.accent,
+                ),
+                const SizedBox(width: 4),
+              ],
               Flexible(
                 child: Text(
                   widget.label,
@@ -737,16 +747,6 @@ class _ArtistTableSortHeaderState extends State<_ArtistTableSortHeader> {
                   ),
                 ),
               ),
-              if (widget.isActive) ...[
-                const SizedBox(width: 4),
-                Icon(
-                  widget.ascending
-                      ? Icons.arrow_upward_rounded
-                      : Icons.arrow_downward_rounded,
-                  size: 13,
-                  color: palette.accent,
-                ),
-              ],
             ],
           ),
         ),

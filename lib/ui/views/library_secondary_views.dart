@@ -10,6 +10,7 @@ import '../widgets/fast_scroll_bar.dart';
 
 export 'albums_view.dart';
 export 'artists_view.dart';
+export 'genres_view.dart';
 
 class _SecondaryFastScrollWrapper extends StatefulWidget {
   final int itemCount;
@@ -44,73 +45,6 @@ class _SecondaryFastScrollWrapperState
       itemCount: widget.itemCount,
       labelBuilder: widget.labelBuilder,
       child: widget.builder(_controller),
-    );
-  }
-}
-
-/// Derived Genres list view powered by `genreGroupsProvider`.
-class GenresView extends ConsumerWidget {
-  const GenresView({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.auraColors;
-    final genres = ref.watch(genreGroupsProvider);
-
-    if (genres.isEmpty) {
-      return Center(
-        child: Text(
-          'No genres yet. Select a music folder in Settings to populate your library.',
-          style: TextStyle(color: palette.textSecondary),
-        ),
-      );
-    }
-
-    return _SecondaryFastScrollWrapper(
-      itemCount: genres.length,
-      labelBuilder: (i) => fastScrollInitial(genres[i].name),
-      builder: (ctrl) => ListView.separated(
-        controller: ctrl,
-        padding: const EdgeInsets.all(16),
-        itemCount: genres.length,
-      separatorBuilder: (_, _) => Divider(height: 1, color: palette.border),
-      itemBuilder: (context, index) {
-        final genre = genres[index];
-        return ListTile(
-          leading: CircleAvatar(
-            backgroundColor: palette.surfaceSelected,
-            child: Icon(
-              Icons.category_rounded,
-              color: palette.accent,
-              size: 18,
-            ),
-          ),
-          title: Text(
-            genre.name,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Text(
-            '${genre.trackCount} track${genre.trackCount == 1 ? '' : 's'}',
-            style: TextStyle(color: palette.textSecondary, fontSize: 12),
-          ),
-          trailing: IconButton(
-            icon: Icon(Icons.play_circle_fill_rounded, color: palette.accent),
-            tooltip: 'Play Genre',
-            onPressed: () {
-              final paths = genre.tracks.map((t) => t.path).toList();
-              ref.read(playbackControllerProvider).playAll(paths);
-            },
-          ),
-          onTap: () {
-            final paths = genre.tracks.map((t) => t.path).toList();
-            ref.read(playbackControllerProvider).playAll(paths);
-          },
-        );
-      },
-    ),
     );
   }
 }

@@ -138,6 +138,31 @@ enum ArtistViewMode {
   }
 }
 
+/// Sort fields supported by the Genres library tab.
+enum GenreSortField {
+  name,
+  trackCount,
+  duration;
+
+  static GenreSortField fromName(String? raw) {
+    return switch (raw) {
+      'trackCount' => GenreSortField.trackCount,
+      'duration' => GenreSortField.duration,
+      _ => GenreSortField.name,
+    };
+  }
+}
+
+/// View modes supported by the Genres library tab.
+enum GenreViewMode {
+  grid,
+  list;
+
+  static GenreViewMode fromName(String? raw) {
+    return raw == 'list' ? GenreViewMode.list : GenreViewMode.grid;
+  }
+}
+
 /// User-configurable application settings.
 class AppSettings {
   final List<String> musicFolders;
@@ -154,6 +179,11 @@ class AppSettings {
   final bool artistSortAscending;
   final double artistTrackCountColWidth;
   final double artistDurationColWidth;
+  final GenreViewMode genreViewMode;
+  final GenreSortField genreSortField;
+  final bool genreSortAscending;
+  final double genreTrackCountColWidth;
+  final double genreDurationColWidth;
 
   const AppSettings({
     this.musicFolders = const [],
@@ -170,6 +200,11 @@ class AppSettings {
     this.artistSortAscending = true,
     this.artistTrackCountColWidth = 120.0,
     this.artistDurationColWidth = 96.0,
+    this.genreViewMode = GenreViewMode.grid,
+    this.genreSortField = GenreSortField.name,
+    this.genreSortAscending = true,
+    this.genreTrackCountColWidth = 120.0,
+    this.genreDurationColWidth = 96.0,
   });
 
   /// Returns all configured separators minus disabled ones, preserving order.
@@ -192,6 +227,11 @@ class AppSettings {
     bool? artistSortAscending,
     double? artistTrackCountColWidth,
     double? artistDurationColWidth,
+    GenreViewMode? genreViewMode,
+    GenreSortField? genreSortField,
+    bool? genreSortAscending,
+    double? genreTrackCountColWidth,
+    double? genreDurationColWidth,
   }) {
     return AppSettings(
       musicFolders: musicFolders ?? this.musicFolders,
@@ -212,6 +252,13 @@ class AppSettings {
           artistTrackCountColWidth ?? this.artistTrackCountColWidth,
       artistDurationColWidth:
           artistDurationColWidth ?? this.artistDurationColWidth,
+      genreViewMode: genreViewMode ?? this.genreViewMode,
+      genreSortField: genreSortField ?? this.genreSortField,
+      genreSortAscending: genreSortAscending ?? this.genreSortAscending,
+      genreTrackCountColWidth:
+          genreTrackCountColWidth ?? this.genreTrackCountColWidth,
+      genreDurationColWidth:
+          genreDurationColWidth ?? this.genreDurationColWidth,
     );
   }
 }

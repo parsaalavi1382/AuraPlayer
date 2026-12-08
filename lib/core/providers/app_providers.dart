@@ -734,6 +734,54 @@ class LibraryNotifier extends Notifier<LibraryState> {
     state = state.copyWith(settings: next);
     await _db.saveSettings(next);
   }
+
+  Future<void> setGenreViewMode(GenreViewMode mode) async {
+    if (state.settings.genreViewMode == mode) return;
+    final next = state.settings.copyWith(genreViewMode: mode);
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
+
+  Future<void> toggleGenreViewMode() {
+    final nextMode = state.settings.genreViewMode == GenreViewMode.grid
+        ? GenreViewMode.list
+        : GenreViewMode.grid;
+    return setGenreViewMode(nextMode);
+  }
+
+  Future<void> setGenreSort(GenreSortField field, bool ascending) async {
+    if (state.settings.genreSortField == field &&
+        state.settings.genreSortAscending == ascending) {
+      return;
+    }
+    final next = state.settings.copyWith(
+      genreSortField: field,
+      genreSortAscending: ascending,
+    );
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
+
+  Future<void> toggleGenreColumnSort(GenreSortField field) {
+    final curField = state.settings.genreSortField;
+    final curAsc = state.settings.genreSortAscending;
+    if (curField == field) {
+      return setGenreSort(field, !curAsc);
+    }
+    return setGenreSort(field, true);
+  }
+
+  Future<void> setGenreColumnWidths(
+    double trackCountWidth,
+    double durationWidth,
+  ) async {
+    final next = state.settings.copyWith(
+      genreTrackCountColWidth: trackCountWidth.clamp(88.0, 240.0),
+      genreDurationColWidth: durationWidth.clamp(64.0, 180.0),
+    );
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
 }
 
 final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
@@ -940,10 +988,29 @@ final artistGroupsProvider = Provider<List<ArtistGroup>>((ref) {
   return artists;
 });
 
-/// Derived genre groupings.
+/// Derived genre groupings, sorted by persistent Genres tab sort field & direction.
 final genreGroupsProvider = Provider<List<GenreGroup>>((ref) {
   final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
-  return buildGenreGroups(tracks);
+  final sortField =
+      ref.watch(libraryProvider.select((s) => s.settings.genreSortField));
+  final sortAscending =
+      ref.watch(libraryProvider.select((s) => s.settings.genreSortAscending));
+  final genres = buildGenreGroups(tracks);
+
+  int compareStrings(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
+
+  genres.sort((a, b) {
+    final cmp = switch (sortField) {
+      GenreSortField.name => compareStrings(a.name, b.name),
+      GenreSortField.trackCount => a.trackCount.compareTo(b.trackCount),
+      GenreSortField.duration => a.totalDuration.compareTo(b.totalDuration),
+    };
+    if (cmp == 0) return compareStrings(a.name, b.name);
+    return sortAscending ? cmp : -cmp;
+  });
+
+  return genres;
 });
 
 /// Singleton [PlaybackController] wired to [AppDatabase] and [LibraryNotifier].
