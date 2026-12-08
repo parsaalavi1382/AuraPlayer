@@ -114,11 +114,8 @@ class _AuraLottieIconButtonState extends State<AuraLottieIconButton>
           _controller.duration = Duration(milliseconds: scaledMs);
           _controller.value = widget.resolvedTarget.clamp(0.0, 1.0);
         },
-        errorBuilder: (_, _, _) => Icon(
-          widget.fallbackIcon,
-          size: widget.size,
-          color: widget.color,
-        ),
+        errorBuilder: (_, _, _) =>
+            Icon(widget.fallbackIcon, size: widget.size, color: widget.color),
       ),
     );
 
@@ -173,10 +170,10 @@ class AuraRepeatLottieButton extends StatelessWidget {
   });
 
   double get _targetFraction => switch (mode) {
-        AuraRepeatMode.off => 29.0 / 30.0,
-        AuraRepeatMode.all => 10.0 / 30.0,
-        AuraRepeatMode.one => 20.0 / 30.0,
-      };
+    AuraRepeatMode.off => 29.0 / 30.0,
+    AuraRepeatMode.all => 10.0 / 30.0,
+    AuraRepeatMode.one => 20.0 / 30.0,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -220,9 +217,10 @@ class AuraMuteLottieButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AuraLottieIconButton(
-      assetPath: 'assets/lottie/Sound_mute.json',
-      fallbackIcon:
-          isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+      assetPath: 'assets/lottie/sound_mute.json',
+      fallbackIcon: isMuted
+          ? Icons.volume_off_rounded
+          : Icons.volume_up_rounded,
       tooltip: isMuted ? 'Unmute' : 'Mute',
       size: size,
       buttonSize: buttonSize,
