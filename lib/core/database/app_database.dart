@@ -335,6 +335,16 @@ class AppDatabase {
                 .toList() ??
             const [],
         theme: (map['theme'] as String?) ?? 'dark',
+        albumViewMode: AlbumViewMode.fromName(map['album_view_mode'] as String?),
+        albumSortField:
+            AlbumSortField.fromName(map['album_sort_field'] as String?),
+        albumSortAscending: (map['album_sort_ascending'] as bool?) ?? true,
+        albumReleaseDateColWidth:
+            ((map['album_release_date_col_width'] as num?)?.toDouble() ?? 130.0)
+                .clamp(88.0, 240.0),
+        albumDurationColWidth:
+            ((map['album_duration_col_width'] as num?)?.toDouble() ?? 96.0)
+                .clamp(64.0, 180.0),
       );
     } catch (_) {
       return const AppSettings();
@@ -349,6 +359,11 @@ class AppDatabase {
         'artist_separators': settings.artistSeparators,
         'disabled_separators': settings.disabledSeparators,
         'theme': settings.theme,
+        'album_view_mode': settings.albumViewMode.name,
+        'album_sort_field': settings.albumSortField.name,
+        'album_sort_ascending': settings.albumSortAscending,
+        'album_release_date_col_width': settings.albumReleaseDateColWidth,
+        'album_duration_col_width': settings.albumDurationColWidth,
       }),
     );
   }

@@ -4,7 +4,6 @@ class _CleanSortHeader extends StatefulWidget {
   final String label;
   final bool active;
   final bool ascending;
-  final bool alignEnd;
   final VoidCallback onTap;
 
   const _CleanSortHeader({
@@ -13,7 +12,6 @@ class _CleanSortHeader extends StatefulWidget {
     required this.active,
     required this.ascending,
     required this.onTap,
-    this.alignEnd = false,
   });
 
   @override
@@ -39,17 +37,15 @@ class _CleanSortHeaderState extends State<_CleanSortHeader> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Align(
-          alignment:
-              widget.alignEnd ? Alignment.centerRight : Alignment.centerLeft,
+          alignment: Alignment.centerLeft,
           child: Text(
             '$arrow${widget.label}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),

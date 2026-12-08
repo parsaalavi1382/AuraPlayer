@@ -86,18 +86,55 @@ const List<String> kDefaultArtistSeparators = [
   ';',
 ];
 
+/// Sort fields supported by the Albums library tab.
+enum AlbumSortField {
+  title,
+  artist,
+  releaseDate,
+  duration;
+
+  static AlbumSortField fromName(String? raw) {
+    return switch (raw) {
+      'artist' => AlbumSortField.artist,
+      'releaseDate' => AlbumSortField.releaseDate,
+      'duration' => AlbumSortField.duration,
+      _ => AlbumSortField.title,
+    };
+  }
+}
+
+/// View modes supported by the Albums library tab.
+enum AlbumViewMode {
+  grid,
+  list;
+
+  static AlbumViewMode fromName(String? raw) {
+    return raw == 'list' ? AlbumViewMode.list : AlbumViewMode.grid;
+  }
+}
+
 /// User-configurable application settings.
 class AppSettings {
   final List<String> musicFolders;
   final List<String> artistSeparators;
   final List<String> disabledSeparators;
   final String theme;
+  final AlbumViewMode albumViewMode;
+  final AlbumSortField albumSortField;
+  final bool albumSortAscending;
+  final double albumReleaseDateColWidth;
+  final double albumDurationColWidth;
 
   const AppSettings({
     this.musicFolders = const [],
     this.artistSeparators = kDefaultArtistSeparators,
     this.disabledSeparators = const [],
     this.theme = 'dark',
+    this.albumViewMode = AlbumViewMode.grid,
+    this.albumSortField = AlbumSortField.title,
+    this.albumSortAscending = true,
+    this.albumReleaseDateColWidth = 130.0,
+    this.albumDurationColWidth = 96.0,
   });
 
   /// Returns all configured separators minus disabled ones, preserving order.
@@ -110,12 +147,24 @@ class AppSettings {
     List<String>? artistSeparators,
     List<String>? disabledSeparators,
     String? theme,
+    AlbumViewMode? albumViewMode,
+    AlbumSortField? albumSortField,
+    bool? albumSortAscending,
+    double? albumReleaseDateColWidth,
+    double? albumDurationColWidth,
   }) {
     return AppSettings(
       musicFolders: musicFolders ?? this.musicFolders,
       artistSeparators: artistSeparators ?? this.artistSeparators,
       disabledSeparators: disabledSeparators ?? this.disabledSeparators,
       theme: theme ?? this.theme,
+      albumViewMode: albumViewMode ?? this.albumViewMode,
+      albumSortField: albumSortField ?? this.albumSortField,
+      albumSortAscending: albumSortAscending ?? this.albumSortAscending,
+      albumReleaseDateColWidth:
+          albumReleaseDateColWidth ?? this.albumReleaseDateColWidth,
+      albumDurationColWidth:
+          albumDurationColWidth ?? this.albumDurationColWidth,
     );
   }
 }

@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -258,22 +256,24 @@ class _CategorizedSearchResultsState
           _buildSection<Track>(
             title: 'Tracks',
             items: matchedTracks,
-            itemBuilder: (track) => _SearchTrackRow(
-              track: track,
-              query: q,
-              isDesktop: widget.isDesktop,
-              isPlaying:
-                  playback.currentTrackPath == track.path && playback.isPlaying,
-              onPlay: () {
-                final paths = matchedTracks.map((t) => t.path).toList();
-                ref.read(playbackControllerProvider).playAll(
-                      paths,
-                      shuffle: playback.shuffle,
-                      startTrackPath: track.path,
-                    );
-                widget.onItemSelected();
-              },
-            ),
+            itemBuilder: (track) {
+              final isCurrent = playback.currentTrackPath == track.path;
+              return _SearchTrackRow(
+                track: track,
+                query: q,
+                isDesktop: widget.isDesktop,
+                isCurrent: isCurrent,
+                isPlaying: isCurrent && playback.isPlaying,
+                onPlay: () {
+                  final paths = matchedTracks.map((t) => t.path).toList();
+                  ref.read(playbackControllerProvider).playAll(
+                        paths,
+                        shuffle: playback.shuffle,
+                        startTrackPath: track.path,
+                      );
+                },
+              );
+            },
           ),
         if (matchedArtists.isNotEmpty)
           _buildSection<ArtistGroup>(
@@ -489,6 +489,7 @@ class _SearchTrackRow extends StatefulWidget {
   final Track track;
   final String query;
   final bool isDesktop;
+  final bool isCurrent;
   final bool isPlaying;
   final VoidCallback onPlay;
 
@@ -496,6 +497,7 @@ class _SearchTrackRow extends StatefulWidget {
     required this.track,
     required this.query,
     required this.isDesktop,
+    required this.isCurrent,
     required this.isPlaying,
     required this.onPlay,
   });
@@ -520,7 +522,9 @@ class _SearchTrackRowState extends State<_SearchTrackRow> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
-            color: _hovered ? palette.surfaceHover : Colors.transparent,
+            color: widget.isCurrent
+                ? palette.surfaceSelected
+                : (_hovered ? palette.surfaceHover : Colors.transparent),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
@@ -529,40 +533,13 @@ class _SearchTrackRowState extends State<_SearchTrackRow> {
                 cursor: SystemMouseCursors.click,
                 child: GestureDetector(
                   onTap: widget.onPlay,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: SizedBox(
-                      width: 42,
-                      height: 42,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ArtworkWidget(
-                            track: widget.track,
-                            size: 42,
-                            borderRadius: 6,
-                          ),
-                          if (widget.isPlaying || _hovered)
-                            BackdropFilter(
-                              filter: ui.ImageFilter.blur(
-                                sigmaX: 1.5,
-                                sigmaY: 1.5,
-                              ),
-                              child: Container(
-                                color: Colors.black.withValues(alpha: 0.48),
-                                alignment: Alignment.center,
-                                child: Icon(
-                                  widget.isPlaying
-                                      ? Icons.graphic_eq_rounded
-                                      : Icons.play_arrow_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                  child: ArtworkWidget(
+                    track: widget.track,
+                    size: 42,
+                    borderRadius: 6,
+                    isPlayingOverlay: widget.isPlaying,
+                    isHoverPlayOverlay:
+                        widget.isDesktop && _hovered && !widget.isPlaying,
                   ),
                 ),
               ),
@@ -575,8 +552,12 @@ class _SearchTrackRowState extends State<_SearchTrackRow> {
                       text: widget.track.title,
                       query: widget.query,
                       baseStyle: TextStyle(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.w600,
+                        color: widget.isCurrent
+                            ? palette.accent
+                            : palette.textPrimary,
+                        fontWeight: widget.isCurrent
+                            ? FontWeight.w700
+                            : FontWeight.w600,
                         fontSize: 13.5,
                       ),
                       accentColor: palette.accent,

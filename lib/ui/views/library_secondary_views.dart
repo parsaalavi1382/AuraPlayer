@@ -6,8 +6,9 @@ import '../../models/player_state_model.dart';
 import '../../models/playlist.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
-import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
+
+export 'albums_view.dart';
 
 class _SecondaryFastScrollWrapper extends StatefulWidget {
   final int itemCount;
@@ -42,97 +43,6 @@ class _SecondaryFastScrollWrapperState
       itemCount: widget.itemCount,
       labelBuilder: widget.labelBuilder,
       child: widget.builder(_controller),
-    );
-  }
-}
-
-/// Derived Albums grid view (`album::primaryArtist`).
-class AlbumsView extends ConsumerWidget {
-  const AlbumsView({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.auraColors;
-    final albums = ref.watch(albumGroupsProvider);
-
-    if (albums.isEmpty) {
-      return Center(
-        child: Text(
-          'No albums yet. Select a music folder to populate your library.',
-          style: TextStyle(color: palette.textSecondary),
-        ),
-      );
-    }
-
-    return _SecondaryFastScrollWrapper(
-      itemCount: albums.length,
-      labelBuilder: (i) => fastScrollInitial(albums[i].albumName),
-      builder: (ctrl) => GridView.builder(
-        controller: ctrl,
-        padding: const EdgeInsets.all(20),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 190,
-        mainAxisSpacing: 16,
-        crossAxisSpacing: 16,
-        childAspectRatio: 0.76,
-      ),
-      itemCount: albums.length,
-      itemBuilder: (context, index) {
-        final album = albums[index];
-        final artTrack = album.representativeArtworkTrack;
-
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            final paths = album.tracks.map((t) => t.path).toList();
-            ref.read(playbackControllerProvider).playAll(paths);
-          },
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: palette.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, box) => ArtworkWidget(
-                      track: artTrack,
-                      size: box.biggest.shortestSide,
-                      borderRadius: 8,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  album.albumName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${album.albumArtists.join(', ')} • ${album.tracks.length} tracks',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
     );
   }
 }

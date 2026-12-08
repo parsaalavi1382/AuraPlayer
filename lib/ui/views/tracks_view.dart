@@ -7,6 +7,7 @@ import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
+import '../widgets/sort_menu_panel.dart';
 
 part '../widgets/tracks/track_list_tile.dart';
 part '../widgets/tracks/track_context_menu.dart';
@@ -33,11 +34,10 @@ class TracksView extends ConsumerStatefulWidget {
 }
 
 class _TracksViewState extends ConsumerState<TracksView> {
-  // Resizable desktop column proportions/widths (TITLE | ALBUM | GENRE | DURATION)
-  double _titleFlex = 0.42;
-  double _albumFlex = 0.28;
-  double _genreFlex = 0.18;
-  double _durationWidth = 76.0;
+  // Normalized column proportions: [Title/Artist, Album, Genre, Duration].
+  // Dragging divider `i` strictly trades width only between column `i` and `i+1`.
+  List<double> _colFlex = <double>[0.42, 0.28, 0.18, 0.12];
+  static const List<double> _minColWidths = <double>[140.0, 80.0, 60.0, 60.0];
   String? _selectedTrackPath;
   final ScrollController _scrollController = ScrollController();
 
@@ -100,175 +100,15 @@ class _TracksViewState extends ConsumerState<TracksView> {
       };
 
   void _showMobileSortSheet(BuildContext context) {
-    final palette = context.auraColors;
-    showModalBottomSheet<void>(
+    final lib = ref.read(libraryProvider);
+    showSortBottomSheet<TrackSortField>(
       context: context,
-      backgroundColor: palette.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (ctx) {
-        return Consumer(
-          builder: (ctx, sheetRef, _) {
-            final lib = sheetRef.watch(libraryProvider);
-            final notifier = sheetRef.read(libraryProvider.notifier);
-
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(left: 8, bottom: 6),
-                      child: Text(
-                        'Sort by',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    for (final field in TrackSortField.values)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () {
-                          notifier.setSort(field, lib.sortAscending);
-                          Navigator.of(ctx).pop();
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 10,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                lib.sortField == field
-                                    ? Icons.radio_button_checked_rounded
-                                    : Icons.radio_button_unchecked_rounded,
-                                size: 20,
-                                color: lib.sortField == field
-                                    ? palette.accent
-                                    : palette.textSecondary,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                _sortFieldLabel(field),
-                                style: TextStyle(
-                                  color: lib.sortField == field
-                                      ? palette.accent
-                                      : palette.textPrimary,
-                                  fontSize: 14,
-                                  fontWeight: lib.sortField == field
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    Divider(height: 16, color: palette.border),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () {
-                              notifier.setSort(lib.sortField, true);
-                              Navigator.of(ctx).pop();
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: lib.sortAscending
-                                    ? palette.surfaceSelected
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    Icons.arrow_upward_rounded,
-                                    size: 16,
-                                    color: lib.sortAscending
-                                        ? palette.accent
-                                        : palette.textSecondary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Ascending',
-                                    style: TextStyle(
-                                      color: lib.sortAscending
-                                          ? palette.accent
-                                          : palette.textPrimary,
-                                      fontSize: 13.5,
-                                      fontWeight: lib.sortAscending
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () {
-                              notifier.setSort(lib.sortField, false);
-                              Navigator.of(ctx).pop();
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: !lib.sortAscending
-                                    ? palette.surfaceSelected
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    Icons.arrow_downward_rounded,
-                                    size: 16,
-                                    color: !lib.sortAscending
-                                        ? palette.accent
-                                        : palette.textSecondary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Descending',
-                                    style: TextStyle(
-                                      color: !lib.sortAscending
-                                          ? palette.accent
-                                          : palette.textPrimary,
-                                      fontSize: 13.5,
-                                      fontWeight: !lib.sortAscending
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
+      fields: TrackSortField.values,
+      labelBuilder: _sortFieldLabel,
+      initialField: lib.sortField,
+      initialAscending: lib.sortAscending,
+      onApply: (field, ascending) {
+        ref.read(libraryProvider.notifier).setSort(field, ascending);
       },
     );
   }
@@ -565,15 +405,31 @@ class _TracksViewState extends ConsumerState<TracksView> {
                 dividerW * 3)
             .clamp(360.0, double.infinity);
 
-        final durW = _durationWidth.clamp(60.0, 130.0);
-        final flexPool = (usableW - durW).clamp(240.0, double.infinity);
-        final totalFlex = _titleFlex + _albumFlex + _genreFlex;
-        final titleW = (flexPool * (_titleFlex / totalFlex)).clamp(140.0, flexPool);
-        final albumW = (flexPool * (_albumFlex / totalFlex)).clamp(80.0, flexPool);
-        final genreW = (flexPool - titleW - albumW).clamp(60.0, flexPool);
+        final totalFlex = _colFlex.fold<double>(0.0, (s, v) => s + v);
+        final rawW = _colFlex.map((f) => usableW * (f / totalFlex)).toList();
+        final titleW = rawW[0];
+        final albumW = rawW[1];
+        final genreW = rawW[2];
+        final durW = rawW[3];
+
+        void resizeAdjacent(int leftIdx, double dx) {
+          final pairTotal = rawW[leftIdx] + rawW[leftIdx + 1];
+          final minL = _minColWidths[leftIdx];
+          final minR = _minColWidths[leftIdx + 1];
+          final maxL = (pairTotal - minR).clamp(minL, pairTotal);
+          final newLeft = (rawW[leftIdx] + dx).clamp(minL, maxL);
+          final actualDelta = newLeft - rawW[leftIdx];
+          if (actualDelta == 0.0) return;
+          setState(() {
+            final next = List<double>.of(rawW);
+            next[leftIdx] = newLeft;
+            next[leftIdx + 1] = rawW[leftIdx + 1] - actualDelta;
+            _colFlex = next.map((w) => w / usableW).toList();
+          });
+        }
 
         final firstHeaderLabel =
-            lib.sortField == TrackSortField.artist ? 'ARTIST' : 'TITLE';
+            lib.sortField == TrackSortField.artist ? 'Artist' : 'Title';
         final firstHeaderActive = lib.sortField == TrackSortField.title ||
             lib.sortField == TrackSortField.artist;
 
@@ -608,22 +464,12 @@ class _TracksViewState extends ConsumerState<TracksView> {
                   ),
                   _ColumnResizeDivider(
                     key: const Key('divider_title_album'),
-                    onDragDelta: (dx) {
-                      setState(() {
-                        final delta = dx / flexPool;
-                        final nextTitle = (_titleFlex + delta).clamp(0.20, 0.70);
-                        final diff = nextTitle - _titleFlex;
-                        if (_albumFlex - diff >= 0.12) {
-                          _titleFlex = nextTitle;
-                          _albumFlex -= diff;
-                        }
-                      });
-                    },
+                    onDragDelta: (dx) => resizeAdjacent(0, dx),
                   ),
                   SizedBox(
                     width: albumW,
                     child: _CleanSortHeader(
-                      label: 'ALBUM',
+                      label: 'Album',
                       active: lib.sortField == TrackSortField.album,
                       ascending: lib.sortAscending,
                       onTap: () => ref
@@ -633,22 +479,12 @@ class _TracksViewState extends ConsumerState<TracksView> {
                   ),
                   _ColumnResizeDivider(
                     key: const Key('divider_album_genre'),
-                    onDragDelta: (dx) {
-                      setState(() {
-                        final delta = dx / flexPool;
-                        final nextAlbum = (_albumFlex + delta).clamp(0.12, 0.55);
-                        final diff = nextAlbum - _albumFlex;
-                        if (_genreFlex - diff >= 0.10) {
-                          _albumFlex = nextAlbum;
-                          _genreFlex -= diff;
-                        }
-                      });
-                    },
+                    onDragDelta: (dx) => resizeAdjacent(1, dx),
                   ),
                   SizedBox(
                     width: genreW,
                     child: _CleanSortHeader(
-                      label: 'GENRE',
+                      label: 'Genre',
                       active: lib.sortField == TrackSortField.genre,
                       ascending: lib.sortAscending,
                       onTap: () => ref
@@ -658,19 +494,14 @@ class _TracksViewState extends ConsumerState<TracksView> {
                   ),
                   _ColumnResizeDivider(
                     key: const Key('divider_genre_duration'),
-                    onDragDelta: (dx) {
-                      setState(() {
-                        _durationWidth = (_durationWidth - dx).clamp(60.0, 130.0);
-                      });
-                    },
+                    onDragDelta: (dx) => resizeAdjacent(2, dx),
                   ),
                   SizedBox(
                     width: durW,
                     child: _CleanSortHeader(
-                      label: 'DURATION',
+                      label: 'Duration',
                       active: lib.sortField == TrackSortField.duration,
                       ascending: lib.sortAscending,
-                      alignEnd: true,
                       onTap: () => ref
                           .read(libraryProvider.notifier)
                           .toggleSort(TrackSortField.duration),

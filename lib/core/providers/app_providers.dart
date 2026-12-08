@@ -621,6 +621,71 @@ class LibraryNotifier extends Notifier<LibraryState> {
   void setSort(TrackSortField field, bool ascending) {
     state = state.copyWith(sortField: field, sortAscending: ascending);
   }
+
+  Future<void> setAlbumViewMode(AlbumViewMode mode) async {
+    if (state.settings.albumViewMode == mode) return;
+    final next = state.settings.copyWith(albumViewMode: mode);
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
+
+  Future<void> toggleAlbumViewMode() {
+    final nextMode = state.settings.albumViewMode == AlbumViewMode.grid
+        ? AlbumViewMode.list
+        : AlbumViewMode.grid;
+    return setAlbumViewMode(nextMode);
+  }
+
+  Future<void> setAlbumSort(AlbumSortField field, bool ascending) async {
+    if (state.settings.albumSortField == field &&
+        state.settings.albumSortAscending == ascending) {
+      return;
+    }
+    final next = state.settings.copyWith(
+      albumSortField: field,
+      albumSortAscending: ascending,
+    );
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
+
+  /// Desktop Albums List table column sort:
+  /// - Title/Artist column cycles 4-way (`Title ↑` -> `Title ↓` -> `Artist ↑` -> `Artist ↓`)
+  /// - Release Date / Duration toggle ascending/descending.
+  Future<void> toggleAlbumColumnSort(AlbumSortField field) {
+    final curField = state.settings.albumSortField;
+    final curAsc = state.settings.albumSortAscending;
+    if (field == AlbumSortField.title) {
+      if (curField == AlbumSortField.title) {
+        if (curAsc) {
+          return setAlbumSort(AlbumSortField.title, false);
+        }
+        return setAlbumSort(AlbumSortField.artist, true);
+      } else if (curField == AlbumSortField.artist) {
+        if (curAsc) {
+          return setAlbumSort(AlbumSortField.artist, false);
+        }
+        return setAlbumSort(AlbumSortField.title, true);
+      }
+      return setAlbumSort(AlbumSortField.title, true);
+    }
+    if (curField == field) {
+      return setAlbumSort(field, !curAsc);
+    }
+    return setAlbumSort(field, true);
+  }
+
+  Future<void> setAlbumColumnWidths(
+    double releaseDateWidth,
+    double durationWidth,
+  ) async {
+    final next = state.settings.copyWith(
+      albumReleaseDateColWidth: releaseDateWidth.clamp(88.0, 240.0),
+      albumDurationColWidth: durationWidth.clamp(64.0, 180.0),
+    );
+    state = state.copyWith(settings: next);
+    await _db.saveSettings(next);
+  }
 }
 
 final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
@@ -753,10 +818,47 @@ final filteredTracksProvider = Provider<List<Track>>((ref) {
   return list;
 });
 
-/// Derived album groupings (`album::primaryArtist`).
+/// Derived album groupings (`album::primaryArtist`), sorted by persistent
+/// Albums tab sort field & direction.
 final albumGroupsProvider = Provider<List<AlbumGroup>>((ref) {
   final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
-  return buildAlbumGroups(tracks);
+  final sortField =
+      ref.watch(libraryProvider.select((s) => s.settings.albumSortField));
+  final sortAscending =
+      ref.watch(libraryProvider.select((s) => s.settings.albumSortAscending));
+  final albums = buildAlbumGroups(tracks);
+
+  int compareStrings(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
+
+  int parseYear(String raw) {
+    final match = RegExp(r'\d{4}').firstMatch(raw);
+    return match != null ? (int.tryParse(match.group(0)!) ?? -1) : -1;
+  }
+
+  albums.sort((a, b) {
+    final cmp = switch (sortField) {
+      AlbumSortField.title => compareStrings(a.albumName, b.albumName),
+      AlbumSortField.artist => compareStrings(
+          a.albumArtists.join(', '),
+          b.albumArtists.join(', '),
+        ),
+      AlbumSortField.releaseDate => () {
+          final ya = parseYear(a.year);
+          final yb = parseYear(b.year);
+          if (ya < 0 && yb < 0) return compareStrings(a.albumName, b.albumName);
+          if (ya < 0) return 1;
+          if (yb < 0) return -1;
+          final c = ya.compareTo(yb);
+          return c != 0 ? c : compareStrings(a.albumName, b.albumName);
+        }(),
+      AlbumSortField.duration => a.totalDuration.compareTo(b.totalDuration),
+    };
+    if (cmp == 0) return compareStrings(a.albumName, b.albumName);
+    return sortAscending ? cmp : -cmp;
+  });
+
+  return albums;
 });
 
 /// Derived artist groupings across all collaborating artists.
