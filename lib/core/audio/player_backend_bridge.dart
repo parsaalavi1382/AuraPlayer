@@ -79,7 +79,12 @@ extension PlaybackBackendBridge on PlaybackController {
                 mkPlayer.state.playlist.medias.length - 1) {
           final nextIdx = _computeNextIndex(_snapshot.queueIndex);
           if (nextIdx != null) {
-            unawaited(playQueueIndex(nextIdx));
+            unawaited(
+              playQueueIndex(
+                nextIdx,
+                transition: TrackTransitionDirection.forward,
+              ),
+            );
             return;
           }
         }
@@ -590,6 +595,8 @@ extension PlaybackBackendBridge on PlaybackController {
             currentTrackPath: () => newPath,
             positionSeconds: 0.0,
             durationSeconds: track?.duration ?? _snapshot.durationSeconds,
+            transitionDirection: TrackTransitionDirection.forward,
+            transitionId: _snapshot.transitionId + 1,
           ),
         );
         _osMediaControls.updateTrack(track);
@@ -654,6 +661,8 @@ extension PlaybackBackendBridge on PlaybackController {
         currentTrackPath: () => newPath,
         positionSeconds: 0.0,
         durationSeconds: track?.duration ?? _snapshot.durationSeconds,
+        transitionDirection: TrackTransitionDirection.forward,
+        transitionId: _snapshot.transitionId + 1,
       ),
     );
     _osMediaControls.updateTrack(track);

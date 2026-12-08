@@ -43,6 +43,7 @@ class ArtworkWidget extends ConsumerWidget {
     } else if (t.artworkPath != null && t.artworkPath!.isNotEmpty) {
       artChild = Image.file(
         File(t.artworkPath!),
+        key: ValueKey('art_file_${t.path}_${t.artworkPath}'),
         width: size,
         height: size,
         cacheWidth: cachePx,

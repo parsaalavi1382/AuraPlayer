@@ -20,4 +20,5 @@ import 'side_panel.dart';
 part 'player/mini_player_bar.dart';
 part 'player/player_controls.dart';
 part 'player/blurred_cover_backdrop.dart';
+part 'player/cover_art_carousel.dart';
 part 'player/full_player_overlay.dart';

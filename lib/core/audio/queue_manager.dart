@@ -3,7 +3,10 @@ part of 'playback_controller.dart';
 /// Queue management, shuffle, repeat, and missing-track resolution for [PlaybackController].
 extension PlaybackQueueManager on PlaybackController {
   /// Plays a specific index within the existing queue.
-  Future<void> playQueueIndex(int index) async {
+  Future<void> playQueueIndex(
+    int index, {
+    TrackTransitionDirection transition = TrackTransitionDirection.none,
+  }) async {
     if (index < 0 || index >= _snapshot.queue.length) return;
     final path = _snapshot.queue[index];
     if (_enableNativeAudio && !await File(path).exists()) {
@@ -17,6 +20,8 @@ extension PlaybackQueueManager on PlaybackController {
         currentTrackPath: () => path,
         positionSeconds: 0.0,
         durationSeconds: track?.duration ?? 0.0,
+        transitionDirection: transition,
+        transitionId: _snapshot.transitionId + 1,
       ),
     );
     if (_enableNativeAudio) {
@@ -253,7 +258,7 @@ extension PlaybackQueueManager on PlaybackController {
       nextIdx = _computeNextIndex(_snapshot.queueIndex);
     }
     if (nextIdx == null) return;
-    await playQueueIndex(nextIdx);
+    await playQueueIndex(nextIdx, transition: TrackTransitionDirection.forward);
   }
 
   Future<void> previousTrack() async {
@@ -273,7 +278,7 @@ extension PlaybackQueueManager on PlaybackController {
       await seek(0.0);
       return;
     }
-    await playQueueIndex(prevIdx);
+    await playQueueIndex(prevIdx, transition: TrackTransitionDirection.backward);
   }
 
   Future<void> toggleShuffle() => setShuffleEnabled(!_snapshot.shuffle);

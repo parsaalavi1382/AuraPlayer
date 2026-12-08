@@ -35,6 +35,10 @@ class AudioOutputDeviceInfo {
   });
 }
 
+/// Intent behind the most recent active-track change so UI cover transitions
+/// animate in the true logical direction even on wrap-around (Repeat All).
+enum TrackTransitionDirection { none, forward, backward }
+
 /// Immutable snapshot of live playback state exposed to state consumers.
 class PlaybackSnapshot {
   final String? currentTrackPath;
@@ -50,6 +54,8 @@ class PlaybackSnapshot {
   final String audioOutputDevice;
   final List<AudioOutputDeviceInfo> availableAudioDevices;
   final String? errorMessage;
+  final TrackTransitionDirection transitionDirection;
+  final int transitionId;
 
   const PlaybackSnapshot({
     this.currentTrackPath,
@@ -65,6 +71,8 @@ class PlaybackSnapshot {
     this.audioOutputDevice = 'auto',
     this.availableAudioDevices = const [],
     this.errorMessage,
+    this.transitionDirection = TrackTransitionDirection.none,
+    this.transitionId = 0,
   });
 
   PlaybackSnapshot copyWith({
@@ -81,6 +89,8 @@ class PlaybackSnapshot {
     String? audioOutputDevice,
     List<AudioOutputDeviceInfo>? availableAudioDevices,
     String? Function()? errorMessage,
+    TrackTransitionDirection? transitionDirection,
+    int? transitionId,
   }) {
     return PlaybackSnapshot(
       currentTrackPath: currentTrackPath != null
@@ -100,6 +110,8 @@ class PlaybackSnapshot {
           availableAudioDevices ?? this.availableAudioDevices,
       errorMessage:
           errorMessage != null ? errorMessage() : this.errorMessage,
+      transitionDirection: transitionDirection ?? this.transitionDirection,
+      transitionId: transitionId ?? this.transitionId,
     );
   }
 }

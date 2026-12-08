@@ -188,8 +188,8 @@ void openFullScreenPlayerModal(BuildContext context) {
       PageRouteBuilder<void>(
         opaque: false,
         barrierDismissible: false,
-        transitionDuration: const Duration(milliseconds: 240),
-        reverseTransitionDuration: const Duration(milliseconds: 200),
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
         pageBuilder: (context, animation, secondaryAnimation) {
           return const SizedBox.expand(child: FullScreenPlayerSheet());
         },

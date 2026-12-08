@@ -491,8 +491,8 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              ArtworkWidget(
-                                                key: const Key(
+                                              _AnimatedCoverCarousel(
+                                                artworkKey: const Key(
                                                   'fs_desktop_artwork',
                                                 ),
                                                 track: track,
@@ -560,19 +560,24 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                                         key: const Key('fs_mobile_artwork'),
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(
-                                            horizontal: 24,
                                             vertical: 12,
                                           ),
                                           child: LayoutBuilder(
                                             builder: (context, artBox) {
-                                              final artDim = artBox
-                                                  .biggest
-                                                  .shortestSide
+                                              final artDim = math
+                                                  .min(
+                                                    math.max(
+                                                      0.0,
+                                                      artBox.maxWidth - 48.0,
+                                                    ),
+                                                    artBox.maxHeight,
+                                                  )
                                                   .clamp(160.0, 320.0);
-                                              return ArtworkWidget(
+                                              return _AnimatedCoverCarousel(
                                                 track: track,
                                                 size: artDim,
                                                 borderRadius: 16,
+                                                fullWidthMobile: true,
                                               );
                                             },
                                           ),

@@ -50,7 +50,7 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                   flex: 3,
                   child: Row(
                     children: [
-                      ArtworkWidget(
+                      _buildActiveCoverHero(
                         track: currentTrack,
                         size: 60,
                         borderRadius: 8,
@@ -437,7 +437,11 @@ class MobileMiniPlayerBar extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(10, 8, 6, 6),
               child: Row(
                 children: [
-                  ArtworkWidget(track: currentTrack, size: 44, borderRadius: 8),
+                  _buildActiveCoverHero(
+                    track: currentTrack,
+                    size: 44,
+                    borderRadius: 8,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
