@@ -8,6 +8,7 @@ import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
+import '../widgets/library/animated_library_view_switcher.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
 
@@ -131,7 +132,8 @@ class GenresView extends ConsumerStatefulWidget {
 }
 
 class _GenresViewState extends ConsumerState<GenresView> {
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _gridScrollController = ScrollController();
+  final ScrollController _listScrollController = ScrollController();
   final GlobalKey _sortButtonKey = GlobalKey();
 
   double? _dragTrackCountWidth;
@@ -139,7 +141,8 @@ class _GenresViewState extends ConsumerState<GenresView> {
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _gridScrollController.dispose();
+    _listScrollController.dispose();
     super.dispose();
   }
 
@@ -171,7 +174,7 @@ class _GenresViewState extends ConsumerState<GenresView> {
 
   Widget _buildGridView(AuraPalette palette, List<GenreGroup> genres) {
     return GridView.builder(
-      controller: _scrollController,
+      controller: _gridScrollController,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 190,
@@ -244,7 +247,7 @@ class _GenresViewState extends ConsumerState<GenresView> {
     double durationW,
   ) {
     return ListView.builder(
-      controller: _scrollController,
+      controller: _listScrollController,
       itemExtent: 62,
       padding: const EdgeInsets.only(bottom: 16),
       itemCount: genres.length,
@@ -317,7 +320,7 @@ class _GenresViewState extends ConsumerState<GenresView> {
 
   Widget _buildMobileListView(AuraPalette palette, List<GenreGroup> genres) {
     return ListView.builder(
-      controller: _scrollController,
+      controller: _listScrollController,
       itemExtent: 64,
       padding: const EdgeInsets.only(bottom: 16),
       itemCount: genres.length,
@@ -497,21 +500,29 @@ class _GenresViewState extends ConsumerState<GenresView> {
               ],
             ),
             Expanded(
-              child: AuraFastScrollBar(
-                controller: _scrollController,
-                itemCount: genres.length,
-                labelBuilder: labelBuilder,
+              child: AnimatedLibraryViewSwitcher(
+                isGridView: viewMode == GenreViewMode.grid,
                 child: viewMode == GenreViewMode.grid
-                    ? _buildGridView(palette, genres)
-                    : (isDesktop
-                        ? _buildDesktopListView(
-                            palette,
-                            genres,
-                            genreNameW,
-                            effTrackCountW,
-                            effDurW,
-                          )
-                        : _buildMobileListView(palette, genres)),
+                    ? AuraFastScrollBar(
+                        controller: _gridScrollController,
+                        itemCount: genres.length,
+                        labelBuilder: labelBuilder,
+                        child: _buildGridView(palette, genres),
+                      )
+                    : AuraFastScrollBar(
+                        controller: _listScrollController,
+                        itemCount: genres.length,
+                        labelBuilder: labelBuilder,
+                        child: isDesktop
+                            ? _buildDesktopListView(
+                                palette,
+                                genres,
+                                genreNameW,
+                                effTrackCountW,
+                                effDurW,
+                              )
+                            : _buildMobileListView(palette, genres),
+                      ),
               ),
             ),
           ],

@@ -10,6 +10,8 @@ import 'package:auraplayer/main.dart';
 import 'package:auraplayer/models/lyric_line.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
+import 'package:auraplayer/ui/views/tracks_view.dart';
+import 'package:auraplayer/ui/widgets/navigation/sliding_pill_nav_bar.dart';
 import 'package:auraplayer/ui/widgets/player_bars.dart';
 import 'package:auraplayer/ui/widgets/synced_lyrics_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,7 +109,8 @@ void main() {
       ]) {
         expect(tester.getSize(find.byKey(k)), const Size(34, 34));
       }
-      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(MobileSlidingPillNavBar), findsNothing);
+      expect(find.byType(DesktopSlidingPillSidebar), findsOneWidget);
     });
 
     testWidgets(
@@ -147,8 +150,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Bottom NavigationBar has Genres, no Settings
-      expect(find.byType(NavigationBar), findsOneWidget);
+      // Bottom MobileSlidingPillNavBar has Genres, no Settings
+      expect(find.byType(MobileSlidingPillNavBar), findsOneWidget);
       expect(find.text('Genres'), findsOneWidget);
       expect(find.text('Settings'), findsNothing);
 
@@ -183,6 +186,73 @@ void main() {
       expect(find.text('Sort by'), findsOneWidget);
       expect(find.text('Ascending'), findsOneWidget);
       expect(find.text('Descending'), findsOneWidget);
+    });
+
+    testWidgets(
+        'preserves Desktop Tracks scroll position when switching to Albums and back',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      await db.upsertTracks(
+        List<Track>.generate(
+          30,
+          (i) => Track(
+            path: '/music/track_${i.toString().padLeft(2, '0')}.mp3',
+            title: 'Track ${i.toString().padLeft(2, '0')}',
+            artists: ['Artist ${i % 5}'],
+            album: 'Album ${i % 4}',
+            genre: 'Pop',
+            duration: 180,
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: const AuraPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tracksListFinder = find.descendant(
+        of: find.byType(TracksView),
+        matching: find.byType(ListView),
+      );
+      expect(tracksListFinder, findsOneWidget);
+
+      await tester.drag(tracksListFinder, const Offset(0, -400));
+      await tester.pumpAndSettle();
+
+      final scrolledController =
+          tester.widget<ListView>(tracksListFinder).controller!;
+      final savedOffset = scrolledController.offset;
+      expect(savedOffset, greaterThan(100));
+
+      // Switch to Albums and wait for the 320ms crossfade to finish
+      await tester.tap(find.text('Albums'));
+      await tester.pumpAndSettle();
+
+      // Switch back to Tracks and verify scroll position is preserved
+      await tester.tap(find.text('Tracks'));
+      await tester.pumpAndSettle();
+
+      final restoredController =
+          tester.widget<ListView>(tracksListFinder).controller!;
+      expect(restoredController.offset, equals(savedOffset));
     });
 
     testWidgets(

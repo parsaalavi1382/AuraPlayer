@@ -7,6 +7,8 @@ import '../theme/aura_theme.dart';
 import '../views/library_secondary_views.dart';
 import '../views/tracks_view.dart';
 import '../widgets/ico_logo.dart';
+import '../widgets/navigation/adaptive_tab_switcher.dart';
+import '../widgets/navigation/sliding_pill_nav_bar.dart';
 import '../widgets/player_bars.dart';
 import '../widgets/search_overlay.dart';
 import '../widgets/selection_action_bar.dart';
@@ -61,8 +63,37 @@ class _MainShellState extends ConsumerState<MainShell> {
   final TextEditingController _desktopSearchController =
       TextEditingController();
   final FocusNode _desktopSearchFocusNode = FocusNode();
+  final PageController _mobilePageController = PageController();
+  bool _isAnimatingMobilePage = false;
   bool _desktopSearchOpen = false;
   String _desktopSearchQuery = '';
+
+  static final List<SlidingPillNavDestination> _desktopDestinations =
+      AuraNavSection.values
+          .map((s) => SlidingPillNavDestination(label: s.label, icon: s.icon))
+          .toList(growable: false);
+
+  static final List<SlidingPillNavDestination> _mobileDestinations =
+      AuraNavSection.mobileDestinations
+          .map((s) => SlidingPillNavDestination(label: s.label, icon: s.icon))
+          .toList(growable: false);
+
+  static const List<Widget> _desktopTabPages = [
+    TracksView(isDesktop: true),
+    AlbumsView(),
+    ArtistsView(),
+    GenresView(),
+    PlaylistsView(),
+    SettingsView(),
+  ];
+
+  static const List<Widget> _mobileTabPages = [
+    TracksView(isDesktop: false),
+    AlbumsView(),
+    ArtistsView(),
+    GenresView(),
+    PlaylistsView(),
+  ];
 
   @override
   void initState() {
@@ -86,6 +117,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _desktopSearchController.dispose();
     _desktopSearchFocusNode.dispose();
+    _mobilePageController.dispose();
     super.dispose();
   }
 
@@ -110,15 +142,33 @@ class _MainShellState extends ConsumerState<MainShell> {
     _desktopSearchFocusNode.unfocus();
   }
 
-  Widget _buildActiveSection({required bool isDesktop}) {
-    return switch (_selectedSection) {
-      AuraNavSection.tracks => TracksView(isDesktop: isDesktop),
-      AuraNavSection.albums => const AlbumsView(),
-      AuraNavSection.artists => const ArtistsView(),
-      AuraNavSection.genres => const GenresView(),
-      AuraNavSection.playlists => const PlaylistsView(),
-      AuraNavSection.settings => const SettingsView(),
-    };
+  void _onMobileTabTap(int index) {
+    final targetSection = AuraNavSection.mobileDestinations[index];
+    if (_selectedSection != targetSection) {
+      setState(() => _selectedSection = targetSection);
+    }
+    if (_mobilePageController.hasClients) {
+      _isAnimatingMobilePage = true;
+      _mobilePageController
+          .animateToPage(
+            index,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+        if (mounted) {
+          _isAnimatingMobilePage = false;
+        }
+      });
+    }
+  }
+
+  void _onMobilePageChanged(int index) {
+    if (_isAnimatingMobilePage) return;
+    final section = AuraNavSection.mobileDestinations[index];
+    if (_selectedSection != section) {
+      setState(() => _selectedSection = section);
+    }
   }
 
   @override
@@ -189,61 +239,16 @@ class _MainShellState extends ConsumerState<MainShell> {
                       ),
                       const SizedBox(height: 4),
                       Expanded(
-                        child: ListView(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          children: AuraNavSection.values.map((section) {
-                            final selected = _selectedSection == section;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Material(
-                                color: selected
-                                    ? palette.surfaceSelected
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(8),
-                                  onTap: () {
-                                    _closeDesktopSearch();
-                                    setState(() => _selectedSection = section);
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 10,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          section.icon,
-                                          size: 20,
-                                          color: selected
-                                              ? palette.accent
-                                              : palette.textSecondary,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            section.label,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: selected
-                                                  ? palette.textPrimary
-                                                  : palette.textSecondary,
-                                              fontWeight: selected
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w500,
-                                              fontSize: 13,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
+                        child: DesktopSlidingPillSidebar(
+                          destinations: _desktopDestinations,
+                          selectedIndex: _selectedSection.index,
+                          onDestinationSelected: (idx) {
+                            _closeDesktopSearch();
+                            setState(
+                              () =>
+                                  _selectedSection = AuraNavSection.values[idx],
                             );
-                          }).toList(),
+                          },
                         ),
                       ),
                     ],
@@ -345,7 +350,10 @@ class _MainShellState extends ConsumerState<MainShell> {
                       Expanded(
                         child: Stack(
                           children: [
-                            _buildActiveSection(isDesktop: true),
+                            DesktopCrossfadeTabSwitcher(
+                              currentIndex: _selectedSection.index,
+                              children: _desktopTabPages,
+                            ),
                             if (_desktopSearchOpen && !isMultiSelect)
                               Positioned.fill(
                                 child: DesktopSearchOverlay(
@@ -477,9 +485,12 @@ class _MainShellState extends ConsumerState<MainShell> {
       body: Column(
         children: [
           Expanded(
-            child: _selectedSection == AuraNavSection.settings
-                ? const TracksView(isDesktop: false)
-                : _buildActiveSection(isDesktop: false),
+            child: MobileSwipeTabSwitcher(
+              controller: _mobilePageController,
+              swipeLocked: isMultiSelect,
+              onPageChanged: _onMobilePageChanged,
+              children: _mobileTabPages,
+            ),
           ),
           IgnorePointer(
             ignoring: isMultiSelect,
@@ -494,21 +505,11 @@ class _MainShellState extends ConsumerState<MainShell> {
         ignoring: isMultiSelect,
         child: Opacity(
           opacity: isMultiSelect ? 0.45 : 1.0,
-          child: NavigationBar(
+          child: MobileSlidingPillNavBar(
+            destinations: _mobileDestinations,
             selectedIndex: mobileIndex,
-            onDestinationSelected: (idx) {
-              setState(
-                () => _selectedSection = AuraNavSection.mobileDestinations[idx],
-              );
-            },
-            destinations: AuraNavSection.mobileDestinations
-                .map(
-                  (s) => NavigationDestination(
-                    icon: Icon(s.icon),
-                    label: s.label,
-                  ),
-                )
-                .toList(),
+            pageController: _mobilePageController,
+            onDestinationSelected: _onMobileTabTap,
           ),
         ),
       ),

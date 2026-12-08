@@ -7,6 +7,7 @@ import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
+import '../widgets/library/animated_library_view_switcher.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
 
@@ -23,7 +24,8 @@ class AlbumsView extends ConsumerStatefulWidget {
 }
 
 class _AlbumsViewState extends ConsumerState<AlbumsView> {
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _gridScrollController = ScrollController();
+  final ScrollController _listScrollController = ScrollController();
   final GlobalKey _sortButtonKey = GlobalKey();
 
   double? _dragReleaseDateWidth;
@@ -31,7 +33,8 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _gridScrollController.dispose();
+    _listScrollController.dispose();
     super.dispose();
   }
 
@@ -63,7 +66,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
 
   Widget _buildGridView(AuraPalette palette, List<AlbumGroup> albums) {
     return GridView.builder(
-      controller: _scrollController,
+      controller: _gridScrollController,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 190,
@@ -135,7 +138,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
     double durationW,
   ) {
     return ListView.builder(
-      controller: _scrollController,
+      controller: _listScrollController,
       itemExtent: 62,
       padding: const EdgeInsets.only(bottom: 16),
       itemCount: albums.length,
@@ -232,7 +235,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
 
   Widget _buildMobileListView(AuraPalette palette, List<AlbumGroup> albums) {
     return ListView.builder(
-      controller: _scrollController,
+      controller: _listScrollController,
       itemExtent: 64,
       padding: const EdgeInsets.only(bottom: 16),
       itemCount: albums.length,
@@ -422,21 +425,29 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
               ],
             ),
             Expanded(
-              child: AuraFastScrollBar(
-                controller: _scrollController,
-                itemCount: albums.length,
-                labelBuilder: labelBuilder,
+              child: AnimatedLibraryViewSwitcher(
+                isGridView: viewMode == AlbumViewMode.grid,
                 child: viewMode == AlbumViewMode.grid
-                    ? _buildGridView(palette, albums)
-                    : (isDesktop
-                        ? _buildDesktopListView(
-                            palette,
-                            albums,
-                            albumNameW,
-                            effReleaseW,
-                            effDurW,
-                          )
-                        : _buildMobileListView(palette, albums)),
+                    ? AuraFastScrollBar(
+                        controller: _gridScrollController,
+                        itemCount: albums.length,
+                        labelBuilder: labelBuilder,
+                        child: _buildGridView(palette, albums),
+                      )
+                    : AuraFastScrollBar(
+                        controller: _listScrollController,
+                        itemCount: albums.length,
+                        labelBuilder: labelBuilder,
+                        child: isDesktop
+                            ? _buildDesktopListView(
+                                palette,
+                                albums,
+                                albumNameW,
+                                effReleaseW,
+                                effDurW,
+                              )
+                            : _buildMobileListView(palette, albums),
+                      ),
               ),
             ),
           ],
