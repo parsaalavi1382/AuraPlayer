@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
 import '../views/library_secondary_views.dart';
 import '../views/tracks_view.dart';
@@ -186,7 +187,16 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   Widget _buildDesktopLayout(BuildContext context, double totalWidth) {
     final palette = context.auraColors;
-    final sidePanelWidth = totalWidth >= 1120 ? 310.0 : 260.0;
+    final savedSidePanelWidth = ref.watch(sidePanelWidthProvider);
+    final maxSidePanelWidthForViewport =
+        (totalWidth - 216.0 - 360.0).clamp(
+      kMinSidePanelWidth,
+      kMaxSidePanelWidth,
+    );
+    final sidePanelWidth = savedSidePanelWidth.clamp(
+      kMinSidePanelWidth,
+      maxSidePanelWidthForViewport,
+    );
     final isMultiSelect = ref.watch(
       trackSelectionProvider.select((s) => s.isActive),
     );
@@ -368,28 +378,20 @@ class _MainShellState extends ConsumerState<MainShell> {
                   ),
                 ),
 
-                // Side-by-side Lyrics & Queue Panel (locked during Multi-Select Mode)
-                if (_desktopSidePanelOpen)
-                  IgnorePointer(
-                    ignoring: isMultiSelect,
-                    child: Opacity(
-                      opacity: isMultiSelect ? 0.45 : 1.0,
-                      child: Container(
-                        width: sidePanelWidth,
-                        decoration: BoxDecoration(
-                          border:
-                              Border(left: BorderSide(color: palette.border)),
-                        ),
-                        child: QueueAndLyricsPanel(
-                          initialTab: _desktopSideTab,
-                          onTabChanged: (tab) =>
-                              setState(() => _desktopSideTab = tab),
-                          onClose: () =>
-                              setState(() => _desktopSidePanelOpen = false),
-                        ),
-                      ),
-                    ),
-                  ),
+                // Side-by-side Lyrics & Queue Panel (slides in/out smoothly;
+                // inner Lyrics/Queue content crossfades when already open).
+                AnimatedDesktopSidePanel(
+                  isOpen: _desktopSidePanelOpen,
+                  width: sidePanelWidth,
+                  minWidth: kMinSidePanelWidth,
+                  maxWidth: maxSidePanelWidthForViewport,
+                  activeTab: _desktopSideTab,
+                  isLocked: isMultiSelect,
+                  onTabChanged: (tab) => setState(() => _desktopSideTab = tab),
+                  onWidthCommitted: (w) =>
+                      ref.read(libraryProvider.notifier).setSidePanelWidth(w),
+                  onClose: () => setState(() => _desktopSidePanelOpen = false),
+                ),
               ],
             ),
           ),

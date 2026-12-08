@@ -256,61 +256,85 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                               ),
                             ),
                             _DesktopHoverScale(
-                              child: IconButton(
-                                key: const Key('desktop_bar_lyrics_button'),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 34,
-                                  minHeight: 34,
-                                  maxWidth: 34,
-                                  maxHeight: 34,
-                                ),
-                                style: IconButton.styleFrom(
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  enabledMouseCursor: SystemMouseCursors.click,
-                                ),
-                                icon: Icon(
-                                  Icons.lyrics_outlined,
-                                  size: 20,
-                                  color:
-                                      isSidePanelOpen &&
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                decoration: BoxDecoration(
+                                  color: isSidePanelOpen &&
                                           activeSideTab == SidePanelTab.lyrics
-                                      ? palette.accent
-                                      : palette.textSecondary,
+                                      ? palette.surfaceSelected
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                                tooltip: 'Lyrics Panel',
-                                onPressed: () =>
-                                    onToggleSideTab(SidePanelTab.lyrics),
+                                child: IconButton(
+                                  key: const Key('desktop_bar_lyrics_button'),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 34,
+                                    minHeight: 34,
+                                    maxWidth: 34,
+                                    maxHeight: 34,
+                                  ),
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    enabledMouseCursor:
+                                        SystemMouseCursors.click,
+                                  ),
+                                  icon: Icon(
+                                    Icons.lyrics_outlined,
+                                    size: 20,
+                                    color:
+                                        isSidePanelOpen &&
+                                            activeSideTab == SidePanelTab.lyrics
+                                        ? palette.accent
+                                        : palette.textSecondary,
+                                  ),
+                                  tooltip: 'Lyrics Panel',
+                                  onPressed: () =>
+                                      onToggleSideTab(SidePanelTab.lyrics),
+                                ),
                               ),
                             ),
                             _DesktopHoverScale(
-                              child: IconButton(
-                                key: const Key('desktop_bar_queue_button'),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 34,
-                                  minHeight: 34,
-                                  maxWidth: 34,
-                                  maxHeight: 34,
-                                ),
-                                style: IconButton.styleFrom(
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  enabledMouseCursor: SystemMouseCursors.click,
-                                ),
-                                icon: Icon(
-                                  Icons.queue_music_rounded,
-                                  size: 20,
-                                  color:
-                                      isSidePanelOpen &&
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                decoration: BoxDecoration(
+                                  color: isSidePanelOpen &&
                                           activeSideTab == SidePanelTab.queue
-                                      ? palette.accent
-                                      : palette.textSecondary,
+                                      ? palette.surfaceSelected
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                                tooltip: 'Queue Panel',
-                                onPressed: () =>
-                                    onToggleSideTab(SidePanelTab.queue),
+                                child: IconButton(
+                                  key: const Key('desktop_bar_queue_button'),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 34,
+                                    minHeight: 34,
+                                    maxWidth: 34,
+                                    maxHeight: 34,
+                                  ),
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    enabledMouseCursor:
+                                        SystemMouseCursors.click,
+                                  ),
+                                  icon: Icon(
+                                    Icons.queue_music_rounded,
+                                    size: 20,
+                                    color:
+                                        isSidePanelOpen &&
+                                            activeSideTab == SidePanelTab.queue
+                                        ? palette.accent
+                                        : palette.textSecondary,
+                                  ),
+                                  tooltip: 'Queue Panel',
+                                  onPressed: () =>
+                                      onToggleSideTab(SidePanelTab.queue),
+                                ),
                               ),
                             ),
                             _DesktopHoverScale(

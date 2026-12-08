@@ -11,6 +11,218 @@ import 'synced_lyrics_view.dart';
 
 enum SidePanelTab { queue, lyrics }
 
+/// Animated Desktop Side Panel wrapper encapsulating:
+/// - Smooth left-to-right slide-in on open (`300ms`, [Curves.easeOutCubic],
+///   `Offset(-1.0, 0.0)` -> `Offset.zero`) with synchronized width expansion.
+/// - Smooth right-to-left slide-out on close (`300ms`, [Curves.easeInCubic],
+///   `Offset.zero` -> `Offset(-1.0, 0.0)`) before unmounting.
+/// - Stationary container when switching between [SidePanelTab.queue] and
+///   [SidePanelTab.lyrics] while already open (inner content crossfades via
+///   [QueueAndLyricsPanel]).
+class AnimatedDesktopSidePanel extends StatefulWidget {
+  final bool isOpen;
+  final double width;
+  final double minWidth;
+  final double maxWidth;
+  final SidePanelTab activeTab;
+  final ValueChanged<SidePanelTab> onTabChanged;
+  final ValueChanged<double>? onWidthCommitted;
+  final VoidCallback onClose;
+  final bool isLocked;
+  final Duration duration;
+
+  const AnimatedDesktopSidePanel({
+    super.key,
+    required this.isOpen,
+    required this.width,
+    this.minWidth = 280.0,
+    this.maxWidth = 480.0,
+    required this.activeTab,
+    required this.onTabChanged,
+    this.onWidthCommitted,
+    required this.onClose,
+    this.isLocked = false,
+    this.duration = const Duration(milliseconds: 300),
+  });
+
+  @override
+  State<AnimatedDesktopSidePanel> createState() =>
+      _AnimatedDesktopSidePanelState();
+}
+
+class _AnimatedDesktopSidePanelState extends State<AnimatedDesktopSidePanel>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late CurvedAnimation _curvedAnimation;
+  late Animation<Offset> _slideAnimation;
+  double? _dragWidth;
+  bool _hoveringResizeHandle = false;
+
+  double get _effectiveWidth =>
+      (_dragWidth ?? widget.width).clamp(widget.minWidth, widget.maxWidth);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: widget.isOpen ? 1.0 : 0.0,
+    );
+    _rebuildAnimations();
+    _controller.addStatusListener(_onStatusChanged);
+  }
+
+  void _rebuildAnimations() {
+    _curvedAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(-1.0, 0.0),
+      end: Offset.zero,
+    ).animate(_curvedAnimation);
+  }
+
+  void _onStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedDesktopSidePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.duration != oldWidget.duration) {
+      _controller.duration = widget.duration;
+    }
+    if (widget.isOpen != oldWidget.isOpen) {
+      if (widget.isOpen) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeStatusListener(_onStatusChanged);
+    _curvedAnimation.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _handleDragStart(DragStartDetails details) {
+    setState(() => _dragWidth = _effectiveWidth);
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    final current = _dragWidth ?? _effectiveWidth;
+    // Panel is anchored on the right; dragging left (delta.dx < 0) widens it.
+    final next =
+        (current - details.delta.dx).clamp(widget.minWidth, widget.maxWidth);
+    setState(() => _dragWidth = next);
+  }
+
+  void _handleDragCommit() {
+    final committed = _dragWidth;
+    if (committed == null) return;
+    setState(() => _dragWidth = null);
+    widget.onWidthCommitted?.call(committed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.isOpen && _controller.isDismissed) {
+      return const SizedBox.shrink();
+    }
+
+    final palette = context.auraColors;
+    final panelWidth = _effectiveWidth;
+    final showResizeActive = _dragWidth != null || _hoveringResizeHandle;
+
+    return AnimatedBuilder(
+      animation: _curvedAnimation,
+      builder: (context, child) {
+        final t = _curvedAnimation.value.clamp(0.0, 1.0);
+        if (!widget.isOpen && t == 0.0) {
+          return const SizedBox.shrink();
+        }
+        return ClipRect(
+          child: SizedBox(
+            width: panelWidth * t,
+            child: OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: panelWidth,
+              maxWidth: panelWidth,
+              child: SlideTransition(
+                position: _slideAnimation,
+                child: child,
+              ),
+            ),
+          ),
+        );
+      },
+      child: IgnorePointer(
+        ignoring: widget.isLocked || !widget.isOpen,
+        child: Opacity(
+          opacity: widget.isLocked ? 0.45 : 1.0,
+          child: SizedBox(
+            key: const Key('desktop_side_panel_container'),
+            width: panelWidth,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(
+                        color: showResizeActive
+                            ? palette.accent.withValues(alpha: 0.7)
+                            : palette.border,
+                        width: showResizeActive ? 1.5 : 1.0,
+                      ),
+                    ),
+                  ),
+                  child: QueueAndLyricsPanel(
+                    initialTab: widget.activeTab,
+                    onTabChanged: widget.onTabChanged,
+                    onClose: widget.onClose,
+                    isVisible: widget.isOpen,
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 6,
+                  child: MouseRegion(
+                    key: const Key('desktop_side_panel_resize_handle'),
+                    cursor: SystemMouseCursors.resizeColumn,
+                    onEnter: (_) =>
+                        setState(() => _hoveringResizeHandle = true),
+                    onExit: (_) =>
+                        setState(() => _hoveringResizeHandle = false),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragStart: _handleDragStart,
+                      onHorizontalDragUpdate: _handleDragUpdate,
+                      onHorizontalDragEnd: (_) => _handleDragCommit(),
+                      onHorizontalDragCancel: _handleDragCommit,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Reusable Queue & Synced Lyrics panel.
 ///
 /// Displayed side-by-side on Desktop (`>= 700px`) and embedded inside the
@@ -85,27 +297,21 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
               ),
               child: Row(
                 children: [
-                  Flexible(
-                    child: _TabPill(
-                      label: 'Queue ($queueLength)',
-                      selected: _activeTab == SidePanelTab.queue,
-                      onTap: () => _selectTab(SidePanelTab.queue),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: _TabPill(
-                      label: 'Lyrics',
-                      selected: _activeTab == SidePanelTab.lyrics,
-                      onTap: () => _selectTab(SidePanelTab.lyrics),
-                    ),
+                  _SlidingSidePanelTabSwitcher(
+                    queueCount: queueLength,
+                    activeTab: _activeTab,
+                    onTabSelected: _selectTab,
                   ),
                   const Spacer(),
                   if (_activeTab == SidePanelTab.queue && queueLength > 0)
                     TextButton(
                       style: TextButton.styleFrom(
-                        minimumSize: const Size(40, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
                       ),
                       onPressed: () =>
                           ref.read(playbackControllerProvider).clearQueue(),
@@ -117,12 +323,18 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
                         ),
                       ),
                     ),
+                  if (_activeTab == SidePanelTab.queue &&
+                      queueLength > 0 &&
+                      widget.onClose != null)
+                    const SizedBox(width: 4),
                   if (widget.onClose != null)
                     IconButton(
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      constraints: const BoxConstraints.tightFor(
+                        width: 28,
+                        height: 28,
                       ),
                       padding: EdgeInsets.zero,
                       icon: Icon(
@@ -137,9 +349,26 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
               ),
             ),
           Expanded(
-            child: _activeTab == SidePanelTab.queue
-                ? _QueueListContent(isVisible: widget.isVisible)
-                : SyncedLyricsView(compact: !widget.transparentBackground),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 280),
+              switchInCurve: Curves.easeInOutCubic,
+              switchOutCurve: Curves.easeInOutCubic,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: child,
+              ),
+              child: _activeTab == SidePanelTab.queue
+                  ? KeyedSubtree(
+                      key: const ValueKey<SidePanelTab>(SidePanelTab.queue),
+                      child: _QueueListContent(isVisible: widget.isVisible),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey<SidePanelTab>(SidePanelTab.lyrics),
+                      child: SyncedLyricsView(
+                        compact: !widget.transparentBackground,
+                      ),
+                    ),
+            ),
           ),
         ],
       ),
@@ -147,39 +376,134 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
   }
 }
 
-class _TabPill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+/// Animated top tab switcher for [QueueAndLyricsPanel] featuring a sliding
+/// rounded-pill highlight (`240ms`, [Curves.easeOutCubic]) whose `left` offset
+/// and `width` smoothly track the intrinsic width of `Queue (N)` and `Lyrics`.
+class _SlidingSidePanelTabSwitcher extends StatelessWidget {
+  final int queueCount;
+  final SidePanelTab activeTab;
+  final ValueChanged<SidePanelTab> onTabSelected;
 
-  const _TabPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
+  static const double _tabHorizontalPadding = 8.0;
+  static const double _tabGap = 2.0;
+  static const double _tabHeight = 32.0;
+
+  const _SlidingSidePanelTabSwitcher({
+    required this.queueCount,
+    required this.activeTab,
+    required this.onTabSelected,
   });
+
+  static String formatQueueLabel(int count) {
+    final countText = count > 9999 ? '9999+' : '$count';
+    return 'Queue ($countText)';
+  }
+
+  double _measureTabWidth(
+    BuildContext context,
+    String text,
+    TextStyle style,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    return painter.width.ceilToDouble() + _tabHorizontalPadding * 2;
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? palette.surfaceSelected : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: selected ? palette.accent : palette.textSecondary,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
+    final isQueue = activeTab == SidePanelTab.queue;
+    const baseStyle = TextStyle(
+      fontWeight: FontWeight.w600,
+      fontSize: 13,
+    );
+
+    final queueLabel = formatQueueLabel(queueCount);
+    const lyricsLabel = 'Lyrics';
+
+    final queueTabWidth = _measureTabWidth(context, queueLabel, baseStyle);
+    final lyricsTabWidth = _measureTabWidth(context, lyricsLabel, baseStyle);
+    final totalWidth = queueTabWidth + _tabGap + lyricsTabWidth;
+
+    return SizedBox(
+      width: totalWidth,
+      height: _tabHeight,
+      child: Stack(
+        children: [
+          AnimatedPositioned(
+            key: const Key('side_panel_tab_sliding_pill'),
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            left: isQueue ? 0.0 : queueTabWidth + _tabGap,
+            width: isQueue ? queueTabWidth : lyricsTabWidth,
+            top: 0,
+            bottom: 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.surfaceSelected,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
           ),
-        ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: queueTabWidth,
+                height: _tabHeight,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => onTabSelected(SidePanelTab.queue),
+                  child: Center(
+                    child: AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      style: baseStyle.copyWith(
+                        color: isQueue
+                            ? palette.accent
+                            : palette.textSecondary,
+                      ),
+                      child: Text(
+                        queueLabel,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: _tabGap),
+              SizedBox(
+                width: lyricsTabWidth,
+                height: _tabHeight,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => onTabSelected(SidePanelTab.lyrics),
+                  child: Center(
+                    child: AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      style: baseStyle.copyWith(
+                        color: !isQueue
+                            ? palette.accent
+                            : palette.textSecondary,
+                      ),
+                      child: const Text(
+                        lyricsLabel,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

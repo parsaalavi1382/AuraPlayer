@@ -367,6 +367,9 @@ class AppDatabase {
         genreDurationColWidth:
             ((map['genre_duration_col_width'] as num?)?.toDouble() ?? 96.0)
                 .clamp(64.0, 180.0),
+        sidePanelWidth: ((map['side_panel_width'] as num?)?.toDouble() ??
+                kDefaultSidePanelWidth)
+            .clamp(kMinSidePanelWidth, kMaxSidePanelWidth),
       );
     } catch (_) {
       return const AppSettings();
@@ -396,6 +399,7 @@ class AppDatabase {
         'genre_sort_ascending': settings.genreSortAscending,
         'genre_track_count_col_width': settings.genreTrackCountColWidth,
         'genre_duration_col_width': settings.genreDurationColWidth,
+        'side_panel_width': settings.sidePanelWidth,
       }),
     );
   }

@@ -256,6 +256,105 @@ void main() {
     });
 
     testWidgets(
+        'animates Desktop side panel slide open/close and crossfades Lyrics/Queue while open',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      sqfliteFfiInit();
+      final db = AppDatabase();
+      await db.open(
+        overridePath: inMemoryDatabasePath,
+        customFactory: databaseFactoryFfiNoIsolate,
+      );
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+          child: const AuraPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Side panel starts open on Queue
+      expect(
+        find.byKey(const Key('desktop_side_panel_container')),
+        findsOneWidget,
+      );
+      expect(find.text('Queue is empty'), findsOneWidget);
+
+      // Switch to Lyrics via bottom mini-player bar while open (stays mounted & crossfades)
+      await tester.tap(find.byKey(const Key('desktop_bar_lyrics_button')));
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(
+        find.byKey(const Key('desktop_side_panel_container')),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SyncedLyricsView), findsOneWidget);
+
+      // Close side panel by toggling active Lyrics button off (slides out & unmounts)
+      await tester.tap(find.byKey(const Key('desktop_bar_lyrics_button')));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        find.byKey(const Key('desktop_side_panel_container')),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('desktop_side_panel_container')),
+        findsNothing,
+      );
+
+      // Re-open side panel on Queue via bottom bar (slides back in)
+      await tester.tap(find.byKey(const Key('desktop_bar_queue_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('desktop_side_panel_container')),
+        findsOneWidget,
+      );
+      expect(find.text('Queue is empty'), findsOneWidget);
+      expect(find.text('Queue (0)'), findsOneWidget);
+
+      // Sliding pill tracks exact left/width of Queue (0) and Lyrics
+      final pillFinder = find.byKey(const Key('side_panel_tab_sliding_pill'));
+      final queuePill = tester.widget<AnimatedPositioned>(pillFinder);
+      expect(queuePill.left, 0.0);
+      await tester.tap(find.text('Lyrics'));
+      await tester.pumpAndSettle();
+      final lyricsPill = tester.widget<AnimatedPositioned>(pillFinder);
+      expect(lyricsPill.left, greaterThan(0.0));
+      expect(lyricsPill.width, lessThan(queuePill.width!));
+      expect(find.text('Queue (0)'), findsOneWidget);
+
+      // Drag left-edge resize handle left by 60px -> width expands from 320 to 380 and persists
+      final panelFinder = find.byKey(const Key('desktop_side_panel_container'));
+      expect(tester.getSize(panelFinder).width, 320.0);
+      await tester.drag(
+        find.byKey(const Key('desktop_side_panel_resize_handle')),
+        const Offset(-60, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panelFinder).width, 380.0);
+      final savedSettings = await db.loadSettings();
+      expect(savedSettings.sidePanelWidth, 380.0);
+
+      // Drag right by 120px -> clamps to minWidth 280.0 without overflow or truncation
+      await tester.drag(
+        find.byKey(const Key('desktop_side_panel_resize_handle')),
+        const Offset(120, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panelFinder).width, 280.0);
+      expect(find.text('Queue (0)'), findsOneWidget);
+    });
+
+    testWidgets(
         'scans folder, extracts ID3 metadata + embedded artwork, and renders track list',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 800);

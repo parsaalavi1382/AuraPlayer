@@ -27,6 +27,11 @@ final genreViewModeProvider = Provider<GenreViewMode>((ref) {
   return ref.watch(libraryProvider.select((s) => s.settings.genreViewMode));
 });
 
+/// Persisted Desktop side panel width (default `320.0`, clamped `280.0..480.0`).
+final sidePanelWidthProvider = Provider<double>((ref) {
+  return ref.watch(libraryProvider.select((s) => s.settings.sidePanelWidth));
+});
+
 /// Persisted preference mutations on [LibraryNotifier] (theme, artist
 /// separators, tab view modes, sort fields, and desktop column widths).
 extension LibrarySettingsPreferences on LibraryNotifier {
@@ -256,6 +261,16 @@ extension LibrarySettingsPreferences on LibraryNotifier {
         genreTrackCountColWidth: trackCountWidth.clamp(88.0, 240.0),
         genreDurationColWidth: durationWidth.clamp(64.0, 180.0),
       ),
+    );
+  }
+
+  Future<void> setSidePanelWidth(double width) {
+    final clamped = width.clamp(kMinSidePanelWidth, kMaxSidePanelWidth);
+    if ((currentState.settings.sidePanelWidth - clamped).abs() < 0.5) {
+      return Future<void>.value();
+    }
+    return persistSettings(
+      currentState.settings.copyWith(sidePanelWidth: clamped),
     );
   }
 }

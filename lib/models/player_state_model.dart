@@ -163,6 +163,11 @@ enum GenreViewMode {
   }
 }
 
+/// Default, minimum, and maximum widths for the Desktop side panel.
+const double kDefaultSidePanelWidth = 320.0;
+const double kMinSidePanelWidth = 280.0;
+const double kMaxSidePanelWidth = 480.0;
+
 /// User-configurable application settings.
 class AppSettings {
   final List<String> musicFolders;
@@ -184,6 +189,7 @@ class AppSettings {
   final bool genreSortAscending;
   final double genreTrackCountColWidth;
   final double genreDurationColWidth;
+  final double sidePanelWidth;
 
   const AppSettings({
     this.musicFolders = const [],
@@ -205,6 +211,7 @@ class AppSettings {
     this.genreSortAscending = true,
     this.genreTrackCountColWidth = 120.0,
     this.genreDurationColWidth = 96.0,
+    this.sidePanelWidth = kDefaultSidePanelWidth,
   });
 
   /// Returns all configured separators minus disabled ones, preserving order.
@@ -232,6 +239,7 @@ class AppSettings {
     bool? genreSortAscending,
     double? genreTrackCountColWidth,
     double? genreDurationColWidth,
+    double? sidePanelWidth,
   }) {
     return AppSettings(
       musicFolders: musicFolders ?? this.musicFolders,
@@ -259,6 +267,7 @@ class AppSettings {
           genreTrackCountColWidth ?? this.genreTrackCountColWidth,
       genreDurationColWidth:
           genreDurationColWidth ?? this.genreDurationColWidth,
+      sidePanelWidth: sidePanelWidth ?? this.sidePanelWidth,
     );
   }
 }
