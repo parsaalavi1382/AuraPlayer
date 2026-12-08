@@ -1,0 +1,73 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/lyric_line.dart';
+import '../../models/track.dart';
+import '../audio/playback_controller.dart';
+import '../lyrics/lrc_parser.dart';
+import 'library_providers.dart';
+
+/// Singleton [PlaybackController] wired to [AppDatabase] and [LibraryNotifier].
+final playbackControllerProvider = Provider<PlaybackController>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final audioHandler = ref.watch(auraAudioHandlerProvider);
+  final enableNative = ref.watch(enableNativeAudioProvider);
+
+  final controller = PlaybackController(
+    database: db,
+    trackLookup: (path) => ref.read(libraryProvider).trackByPath(path),
+    onTrackStatsUpdated: (updated) {
+      ref.read(libraryProvider.notifier).applyUpdatedTrack(updated);
+    },
+    onMissingTrack: (path) {
+      ref.read(libraryProvider.notifier).removeTrackFromLibrary(path);
+    },
+    audioHandler: audioHandler,
+    enableNativeAudio: enableNative,
+  );
+
+  unawaited(controller.initialize());
+  ref.onDispose(controller.dispose);
+  return controller;
+});
+
+/// Reactive [PlaybackSnapshot] stream exposed to UI widgets.
+class PlaybackStateNotifier extends Notifier<PlaybackSnapshot> {
+  @override
+  PlaybackSnapshot build() {
+    final controller = ref.watch(playbackControllerProvider);
+    final sub = controller.stream.listen((next) {
+      state = next;
+    });
+    ref.onDispose(sub.cancel);
+    return controller.state;
+  }
+}
+
+final playbackStateProvider =
+    NotifierProvider<PlaybackStateNotifier, PlaybackSnapshot>(
+  PlaybackStateNotifier.new,
+);
+
+/// Currently active [Track] resolved from `playbackStateProvider` + `libraryProvider`.
+final currentTrackProvider = Provider<Track?>((ref) {
+  final currentPath =
+      ref.watch(playbackStateProvider.select((s) => s.currentTrackPath));
+  if (currentPath == null) return null;
+  final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
+  for (final t in tracks) {
+    if (t.path == currentPath) return t;
+  }
+  return null;
+});
+
+/// Automatically loads `.lrc` / `.txt` / embedded lyrics for the active track.
+final currentLyricsProvider = FutureProvider<ParsedLyrics>((ref) async {
+  final path =
+      ref.watch(playbackStateProvider.select((s) => s.currentTrackPath));
+  if (path == null || path.isEmpty) {
+    return const ParsedLyrics();
+  }
+  return loadLyricsForTrack(path);
+});

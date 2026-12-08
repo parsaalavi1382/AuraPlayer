@@ -8,10 +8,11 @@ import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
-import '../widgets/sort_menu_panel.dart';
+import '../widgets/library/library_toolbar.dart';
+import '../widgets/library/resizable_table_header.dart';
 
 /// Circular multi-album artist avatar collage:
-/// - `N == 0`: default artist placeholder icon inside a circle.
+/// - `N == 0`: capitalized first letter of the artist's name centered in a circle.
 /// - `N == 1`: single album cover filling the entire circle.
 /// - `N == 2` or `3`: vertical 2-half split (left: 1st added, right: 2nd added).
 /// - `N >= 4`: 2x2 quadrant grid (TL: 1st, TR: 2nd, BL: 3rd, BR: 4th).
@@ -166,230 +167,6 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
     final paths = artist.tracks.map((t) => t.path).toList();
     if (paths.isEmpty) return;
     ref.read(playbackControllerProvider).playAll(paths);
-  }
-
-  void _openSortMenu(BuildContext context, bool isDesktop) {
-    final settings = ref.read(libraryProvider).settings;
-    void onApply(ArtistSortField field, bool ascending) {
-      ref.read(libraryProvider.notifier).setArtistSort(field, ascending);
-    }
-
-    if (isDesktop) {
-      showAnchoredSortPopover<ArtistSortField>(
-        context: context,
-        anchorKey: _sortButtonKey,
-        fields: ArtistSortField.values,
-        labelBuilder: _sortFieldLabel,
-        initialField: settings.artistSortField,
-        initialAscending: settings.artistSortAscending,
-        onApply: onApply,
-      );
-    } else {
-      showSortBottomSheet<ArtistSortField>(
-        context: context,
-        fields: ArtistSortField.values,
-        labelBuilder: _sortFieldLabel,
-        initialField: settings.artistSortField,
-        initialAscending: settings.artistSortAscending,
-        onApply: onApply,
-      );
-    }
-  }
-
-  Widget _buildViewModeToggleButton(
-    AuraPalette palette,
-    ArtistViewMode viewMode,
-  ) {
-    final isGrid = viewMode == ArtistViewMode.grid;
-    return IconButton(
-      key: const Key('artists_view_mode_toggle'),
-      tooltip: isGrid ? 'Switch to List view' : 'Switch to Grid view',
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(
-        minWidth: 36,
-        minHeight: 36,
-        maxWidth: 36,
-        maxHeight: 36,
-      ),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        enabledMouseCursor: SystemMouseCursors.click,
-      ),
-      icon: Icon(
-        isGrid
-            ? Icons.format_list_bulleted_rounded
-            : Icons.view_module_rounded,
-        size: 21,
-        color: palette.textSecondary,
-      ),
-      onPressed: () =>
-          ref.read(libraryProvider.notifier).toggleArtistViewMode(),
-    );
-  }
-
-  Widget _buildSortTriggerButton(
-    BuildContext context,
-    AuraPalette palette,
-    ArtistSortField sortField,
-    bool sortAscending,
-    bool isDesktop,
-  ) {
-    return InkWell(
-      key: _sortButtonKey,
-      borderRadius: BorderRadius.circular(8),
-      onTap: () => _openSortMenu(context, isDesktop),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              sortAscending
-                  ? Icons.arrow_upward_rounded
-                  : Icons.arrow_downward_rounded,
-              size: 16,
-              color: palette.accent,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              _sortFieldLabel(sortField),
-              style: TextStyle(
-                color: palette.accent,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopControlRow({
-    required BuildContext context,
-    required AuraPalette palette,
-    required bool isDesktop,
-    required ArtistViewMode viewMode,
-    required ArtistSortField sortField,
-    required bool sortAscending,
-    required double artistNameW,
-    required double trackCountW,
-    required double durationW,
-  }) {
-    final notifier = ref.read(libraryProvider.notifier);
-    final isDesktopList = isDesktop && viewMode == ArtistViewMode.list;
-
-    void resizeAdjacent(int leftIdx, double dx) {
-      final rawW = <double>[artistNameW, trackCountW, durationW];
-      const minW = <double>[140.0, 88.0, 64.0];
-      const maxW = <double>[double.infinity, 240.0, 180.0];
-
-      final minDeltaL = minW[leftIdx] - rawW[leftIdx];
-      final maxDeltaL = maxW[leftIdx] - rawW[leftIdx];
-      final minDeltaR = rawW[leftIdx + 1] - maxW[leftIdx + 1];
-      final maxDeltaR = rawW[leftIdx + 1] - minW[leftIdx + 1];
-
-      final minDelta = minDeltaL > minDeltaR ? minDeltaL : minDeltaR;
-      final maxDelta = maxDeltaL < maxDeltaR ? maxDeltaL : maxDeltaR;
-      if (minDelta > maxDelta) return;
-
-      final actualDelta = dx.clamp(minDelta, maxDelta);
-      if (actualDelta == 0.0) return;
-
-      setState(() {
-        if (leftIdx == 0) {
-          _dragTrackCountWidth = rawW[1] - actualDelta;
-        } else {
-          _dragTrackCountWidth = rawW[1] + actualDelta;
-          _dragDurationWidth = rawW[2] - actualDelta;
-        }
-      });
-    }
-
-    void commitColumnWidths() {
-      final tc = _dragTrackCountWidth ?? trackCountW;
-      final dur = _dragDurationWidth ?? durationW;
-      _dragTrackCountWidth = null;
-      _dragDurationWidth = null;
-      notifier.setArtistColumnWidths(tc, dur);
-    }
-
-    return Container(
-      height: 44,
-      padding: EdgeInsets.fromLTRB(
-        isDesktop ? 20 : 16,
-        0,
-        isDesktop ? 16 : 12,
-        0,
-      ),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: isDesktopList ? palette.border : Colors.transparent,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          if (isDesktopList) ...[
-            SizedBox(
-              width: artistNameW,
-              child: _ArtistTableSortHeader(
-                label: 'Artist Name',
-                isActive: sortField == ArtistSortField.name,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleArtistColumnSort(
-                  ArtistSortField.name,
-                ),
-              ),
-            ),
-            _ArtistColumnResizeDivider(
-              key: const Key('artists_divider_name_count'),
-              onDragDelta: (dx) => resizeAdjacent(0, dx),
-              onDragEnd: commitColumnWidths,
-            ),
-            SizedBox(
-              width: trackCountW,
-              child: _ArtistTableSortHeader(
-                label: 'Track Count',
-                isActive: sortField == ArtistSortField.trackCount,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleArtistColumnSort(
-                  ArtistSortField.trackCount,
-                ),
-              ),
-            ),
-            _ArtistColumnResizeDivider(
-              key: const Key('artists_divider_count_duration'),
-              onDragDelta: (dx) => resizeAdjacent(1, dx),
-              onDragEnd: commitColumnWidths,
-            ),
-            SizedBox(
-              width: durationW,
-              child: _ArtistTableSortHeader(
-                label: 'Duration',
-                isActive: sortField == ArtistSortField.duration,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleArtistColumnSort(
-                  ArtistSortField.duration,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ] else ...[
-            _buildSortTriggerButton(
-              context,
-              palette,
-              sortField,
-              sortAscending,
-              isDesktop,
-            ),
-            const Spacer(),
-          ],
-          _buildViewModeToggleButton(palette, viewMode),
-        ],
-      ),
-    );
   }
 
   Widget _buildGridView(AuraPalette palette, List<ArtistGroup> artists) {
@@ -597,7 +374,8 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
   Widget build(BuildContext context) {
     final palette = context.auraColors;
     final artists = ref.watch(artistGroupsProvider);
-    final settings = ref.watch(libraryProvider.select((s) => s.settings));
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(libraryProvider.notifier);
     final viewMode = settings.artistViewMode;
     final sortField = settings.artistSortField;
     final sortAscending = settings.artistSortAscending;
@@ -648,18 +426,75 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
         final artistNameW =
             (usableW - effTrackCountW - effDurW).clamp(140.0, usableW);
 
+        void resizeAdjacent(int leftIdx, double dx) {
+          final next = computeBidirectionalAdjacentResize(
+            currentWidths: [artistNameW, effTrackCountW, effDurW],
+            minWidths: const [140.0, 88.0, 64.0],
+            maxWidths: const [double.infinity, 240.0, 180.0],
+            leftIndex: leftIdx,
+            deltaX: dx,
+          );
+          if (next == null) return;
+          setState(() {
+            _dragTrackCountWidth = next[1];
+            _dragDurationWidth = next[2];
+          });
+        }
+
+        void commitColumnWidths() {
+          final tc = _dragTrackCountWidth ?? effTrackCountW;
+          final dur = _dragDurationWidth ?? effDurW;
+          _dragTrackCountWidth = null;
+          _dragDurationWidth = null;
+          notifier.setArtistColumnWidths(tc, dur);
+        }
+
         return Column(
           children: [
-            _buildTopControlRow(
-              context: context,
-              palette: palette,
+            LibraryControlBar<ArtistSortField>(
               isDesktop: isDesktop,
-              viewMode: viewMode,
-              sortField: sortField,
+              isGrid: viewMode == ArtistViewMode.grid,
+              sortAnchorKey: _sortButtonKey,
+              sortFields: ArtistSortField.values,
+              sortLabelBuilder: _sortFieldLabel,
+              activeSortField: sortField,
               sortAscending: sortAscending,
-              artistNameW: artistNameW,
-              trackCountW: effTrackCountW,
-              durationW: effDurW,
+              onApplySort: notifier.setArtistSort,
+              viewToggleKey: const Key('artists_view_mode_toggle'),
+              onToggleViewMode: notifier.toggleArtistViewMode,
+              onResizeAdjacent: resizeAdjacent,
+              onResizeEnd: commitColumnWidths,
+              desktopColumns: [
+                ResizableTableColumn(
+                  dividerKey: const Key('artists_divider_name_count'),
+                  label: 'Artist Name',
+                  width: artistNameW,
+                  isActive: sortField == ArtistSortField.name,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleArtistColumnSort(
+                    ArtistSortField.name,
+                  ),
+                ),
+                ResizableTableColumn(
+                  dividerKey: const Key('artists_divider_count_duration'),
+                  label: 'Track Count',
+                  width: effTrackCountW,
+                  isActive: sortField == ArtistSortField.trackCount,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleArtistColumnSort(
+                    ArtistSortField.trackCount,
+                  ),
+                ),
+                ResizableTableColumn(
+                  label: 'Duration',
+                  width: effDurW,
+                  isActive: sortField == ArtistSortField.duration,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleArtistColumnSort(
+                    ArtistSortField.duration,
+                  ),
+                ),
+              ],
             ),
             Expanded(
               child: AuraFastScrollBar(
@@ -682,133 +517,6 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
           ],
         );
       },
-    );
-  }
-}
-
-class _ArtistTableSortHeader extends StatefulWidget {
-  final String label;
-  final bool isActive;
-  final bool ascending;
-  final VoidCallback onTap;
-
-  const _ArtistTableSortHeader({
-    required this.label,
-    required this.isActive,
-    required this.ascending,
-    required this.onTap,
-  });
-
-  @override
-  State<_ArtistTableSortHeader> createState() => _ArtistTableSortHeaderState();
-}
-
-class _ArtistTableSortHeaderState extends State<_ArtistTableSortHeader> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    final textColor = widget.isActive
-        ? palette.accent
-        : (_hovered ? palette.textPrimary : palette.textSecondary);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              if (widget.isActive) ...[
-                Icon(
-                  widget.ascending
-                      ? Icons.arrow_upward_rounded
-                      : Icons.arrow_downward_rounded,
-                  size: 13,
-                  color: palette.accent,
-                ),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Draggable vertical column divider handle between desktop Artists table
-/// headers, matching the Desktop Tracks and Albums divider behavior.
-class _ArtistColumnResizeDivider extends StatefulWidget {
-  final ValueChanged<double> onDragDelta;
-  final VoidCallback onDragEnd;
-
-  const _ArtistColumnResizeDivider({
-    super.key,
-    required this.onDragDelta,
-    required this.onDragEnd,
-  });
-
-  @override
-  State<_ArtistColumnResizeDivider> createState() =>
-      _ArtistColumnResizeDividerState();
-}
-
-class _ArtistColumnResizeDividerState
-    extends State<_ArtistColumnResizeDivider> {
-  bool _hovered = false;
-  bool _dragging = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => setState(() => _dragging = true),
-        onHorizontalDragUpdate: (details) =>
-            widget.onDragDelta(details.delta.dx),
-        onHorizontalDragEnd: (_) {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
-        },
-        onHorizontalDragCancel: () {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
-        },
-        child: SizedBox(
-          width: 12,
-          height: 20,
-          child: Center(
-            child: Container(
-              width: (_hovered || _dragging) ? 2 : 1,
-              height: 14,
-              color: (_hovered || _dragging) ? palette.accent : palette.border,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

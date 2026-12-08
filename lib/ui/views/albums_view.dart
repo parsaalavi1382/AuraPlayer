@@ -7,7 +7,8 @@ import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
-import '../widgets/sort_menu_panel.dart';
+import '../widgets/library/library_toolbar.dart';
+import '../widgets/library/resizable_table_header.dart';
 
 /// Derived Albums library tab supporting persistent Grid / List view modes,
 /// persistent sorting (`Album Name`, `Artist`, `Release Date`, `Duration`),
@@ -58,235 +59,6 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
     final paths = album.tracks.map((t) => t.path).toList();
     if (paths.isEmpty) return;
     ref.read(playbackControllerProvider).playAll(paths);
-  }
-
-  void _openSortMenu(BuildContext context, bool isDesktop) {
-    final settings = ref.read(libraryProvider).settings;
-    void onApply(AlbumSortField field, bool ascending) {
-      ref.read(libraryProvider.notifier).setAlbumSort(field, ascending);
-    }
-
-    if (isDesktop) {
-      showAnchoredSortPopover<AlbumSortField>(
-        context: context,
-        anchorKey: _sortButtonKey,
-        fields: AlbumSortField.values,
-        labelBuilder: _sortFieldLabel,
-        initialField: settings.albumSortField,
-        initialAscending: settings.albumSortAscending,
-        onApply: onApply,
-      );
-    } else {
-      showSortBottomSheet<AlbumSortField>(
-        context: context,
-        fields: AlbumSortField.values,
-        labelBuilder: _sortFieldLabel,
-        initialField: settings.albumSortField,
-        initialAscending: settings.albumSortAscending,
-        onApply: onApply,
-      );
-    }
-  }
-
-  Widget _buildViewModeToggleButton(
-    AuraPalette palette,
-    AlbumViewMode viewMode,
-  ) {
-    final isGrid = viewMode == AlbumViewMode.grid;
-    return IconButton(
-      key: const Key('albums_view_mode_toggle'),
-      tooltip: isGrid ? 'Switch to List view' : 'Switch to Grid view',
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(
-        minWidth: 36,
-        minHeight: 36,
-        maxWidth: 36,
-        maxHeight: 36,
-      ),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        enabledMouseCursor: SystemMouseCursors.click,
-      ),
-      icon: Icon(
-        isGrid
-            ? Icons.format_list_bulleted_rounded
-            : Icons.view_module_rounded,
-        size: 21,
-        color: palette.textSecondary,
-      ),
-      onPressed: () =>
-          ref.read(libraryProvider.notifier).toggleAlbumViewMode(),
-    );
-  }
-
-  Widget _buildSortTriggerButton(
-    BuildContext context,
-    AuraPalette palette,
-    AlbumSortField sortField,
-    bool sortAscending,
-    bool isDesktop,
-  ) {
-    return InkWell(
-      key: _sortButtonKey,
-      borderRadius: BorderRadius.circular(8),
-      onTap: () => _openSortMenu(context, isDesktop),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              sortAscending
-                  ? Icons.arrow_upward_rounded
-                  : Icons.arrow_downward_rounded,
-              size: 16,
-              color: palette.accent,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              _sortFieldLabel(sortField),
-              style: TextStyle(
-                color: palette.accent,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopControlRow({
-    required BuildContext context,
-    required AuraPalette palette,
-    required bool isDesktop,
-    required AlbumViewMode viewMode,
-    required AlbumSortField sortField,
-    required bool sortAscending,
-    required double albumNameW,
-    required double releaseDateW,
-    required double durationW,
-  }) {
-    final notifier = ref.read(libraryProvider.notifier);
-    final isDesktopList = isDesktop && viewMode == AlbumViewMode.list;
-
-    void resizeAdjacent(int leftIdx, double dx) {
-      final rawW = <double>[albumNameW, releaseDateW, durationW];
-      const minW = <double>[140.0, 88.0, 64.0];
-      const maxW = <double>[double.infinity, 240.0, 180.0];
-
-      final minDeltaL = minW[leftIdx] - rawW[leftIdx];
-      final maxDeltaL = maxW[leftIdx] - rawW[leftIdx];
-      final minDeltaR = rawW[leftIdx + 1] - maxW[leftIdx + 1];
-      final maxDeltaR = rawW[leftIdx + 1] - minW[leftIdx + 1];
-
-      final minDelta = minDeltaL > minDeltaR ? minDeltaL : minDeltaR;
-      final maxDelta = maxDeltaL < maxDeltaR ? maxDeltaL : maxDeltaR;
-      if (minDelta > maxDelta) return;
-
-      final actualDelta = dx.clamp(minDelta, maxDelta);
-      if (actualDelta == 0.0) return;
-
-      setState(() {
-        if (leftIdx == 0) {
-          _dragReleaseDateWidth = rawW[1] - actualDelta;
-        } else {
-          _dragReleaseDateWidth = rawW[1] + actualDelta;
-          _dragDurationWidth = rawW[2] - actualDelta;
-        }
-      });
-    }
-
-    void commitColumnWidths() {
-      final rd = _dragReleaseDateWidth ?? releaseDateW;
-      final dur = _dragDurationWidth ?? durationW;
-      _dragReleaseDateWidth = null;
-      _dragDurationWidth = null;
-      notifier.setAlbumColumnWidths(rd, dur);
-    }
-
-    // Shared fixed height and outer horizontal padding keep the far-right
-    // View Mode toggle button at the exact same screen coordinates in both
-    // Grid and List modes.
-    return Container(
-      height: 44,
-      padding: EdgeInsets.fromLTRB(
-        isDesktop ? 20 : 16,
-        0,
-        isDesktop ? 16 : 12,
-        0,
-      ),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: isDesktopList ? palette.border : Colors.transparent,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          if (isDesktopList) ...[
-            SizedBox(
-              width: albumNameW,
-              child: _AlbumTableSortHeader(
-                label:
-                    sortField == AlbumSortField.artist ? 'Artist' : 'Album Name',
-                isActive: sortField == AlbumSortField.title ||
-                    sortField == AlbumSortField.artist,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleAlbumColumnSort(
-                  AlbumSortField.title,
-                ),
-              ),
-            ),
-            _AlbumColumnResizeDivider(
-              key: const Key('albums_divider_title_release'),
-              onDragDelta: (dx) => resizeAdjacent(0, dx),
-              onDragEnd: commitColumnWidths,
-            ),
-            SizedBox(
-              width: releaseDateW,
-              child: _AlbumTableSortHeader(
-                label: 'Release Date',
-                isActive: sortField == AlbumSortField.releaseDate,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleAlbumColumnSort(
-                  AlbumSortField.releaseDate,
-                ),
-              ),
-            ),
-            _AlbumColumnResizeDivider(
-              key: const Key('albums_divider_release_duration'),
-              onDragDelta: (dx) => resizeAdjacent(1, dx),
-              onDragEnd: commitColumnWidths,
-            ),
-            SizedBox(
-              width: durationW,
-              child: _AlbumTableSortHeader(
-                label: 'Duration',
-                isActive: sortField == AlbumSortField.duration,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleAlbumColumnSort(
-                  AlbumSortField.duration,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ] else ...[
-            _buildSortTriggerButton(
-              context,
-              palette,
-              sortField,
-              sortAscending,
-              isDesktop,
-            ),
-            const Spacer(),
-          ],
-          _buildViewModeToggleButton(palette, viewMode),
-        ],
-      ),
-    );
   }
 
   Widget _buildGridView(AuraPalette palette, List<AlbumGroup> albums) {
@@ -523,7 +295,8 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
   Widget build(BuildContext context) {
     final palette = context.auraColors;
     final albums = ref.watch(albumGroupsProvider);
-    final settings = ref.watch(libraryProvider.select((s) => s.settings));
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(libraryProvider.notifier);
     final viewMode = settings.albumViewMode;
     final sortField = settings.albumSortField;
     final sortAscending = settings.albumSortAscending;
@@ -575,18 +348,78 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
         final albumNameW =
             (usableW - effReleaseW - effDurW).clamp(140.0, usableW);
 
+        void resizeAdjacent(int leftIdx, double dx) {
+          final next = computeBidirectionalAdjacentResize(
+            currentWidths: [albumNameW, effReleaseW, effDurW],
+            minWidths: const [140.0, 88.0, 64.0],
+            maxWidths: const [double.infinity, 240.0, 180.0],
+            leftIndex: leftIdx,
+            deltaX: dx,
+          );
+          if (next == null) return;
+          setState(() {
+            _dragReleaseDateWidth = next[1];
+            _dragDurationWidth = next[2];
+          });
+        }
+
+        void commitColumnWidths() {
+          final rd = _dragReleaseDateWidth ?? effReleaseW;
+          final dur = _dragDurationWidth ?? effDurW;
+          _dragReleaseDateWidth = null;
+          _dragDurationWidth = null;
+          notifier.setAlbumColumnWidths(rd, dur);
+        }
+
         return Column(
           children: [
-            _buildTopControlRow(
-              context: context,
-              palette: palette,
+            LibraryControlBar<AlbumSortField>(
               isDesktop: isDesktop,
-              viewMode: viewMode,
-              sortField: sortField,
+              isGrid: viewMode == AlbumViewMode.grid,
+              sortAnchorKey: _sortButtonKey,
+              sortFields: AlbumSortField.values,
+              sortLabelBuilder: _sortFieldLabel,
+              activeSortField: sortField,
               sortAscending: sortAscending,
-              albumNameW: albumNameW,
-              releaseDateW: effReleaseW,
-              durationW: effDurW,
+              onApplySort: notifier.setAlbumSort,
+              viewToggleKey: const Key('albums_view_mode_toggle'),
+              onToggleViewMode: notifier.toggleAlbumViewMode,
+              onResizeAdjacent: resizeAdjacent,
+              onResizeEnd: commitColumnWidths,
+              desktopColumns: [
+                ResizableTableColumn(
+                  dividerKey: const Key('albums_divider_title_release'),
+                  label: sortField == AlbumSortField.artist
+                      ? 'Artist'
+                      : 'Album Name',
+                  width: albumNameW,
+                  isActive: sortField == AlbumSortField.title ||
+                      sortField == AlbumSortField.artist,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleAlbumColumnSort(
+                    AlbumSortField.title,
+                  ),
+                ),
+                ResizableTableColumn(
+                  dividerKey: const Key('albums_divider_release_duration'),
+                  label: 'Release Date',
+                  width: effReleaseW,
+                  isActive: sortField == AlbumSortField.releaseDate,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleAlbumColumnSort(
+                    AlbumSortField.releaseDate,
+                  ),
+                ),
+                ResizableTableColumn(
+                  label: 'Duration',
+                  width: effDurW,
+                  isActive: sortField == AlbumSortField.duration,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleAlbumColumnSort(
+                    AlbumSortField.duration,
+                  ),
+                ),
+              ],
             ),
             Expanded(
               child: AuraFastScrollBar(
@@ -609,132 +442,6 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
           ],
         );
       },
-    );
-  }
-}
-
-class _AlbumTableSortHeader extends StatefulWidget {
-  final String label;
-  final bool isActive;
-  final bool ascending;
-  final VoidCallback onTap;
-
-  const _AlbumTableSortHeader({
-    required this.label,
-    required this.isActive,
-    required this.ascending,
-    required this.onTap,
-  });
-
-  @override
-  State<_AlbumTableSortHeader> createState() => _AlbumTableSortHeaderState();
-}
-
-class _AlbumTableSortHeaderState extends State<_AlbumTableSortHeader> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    final textColor = widget.isActive
-        ? palette.accent
-        : (_hovered ? palette.textPrimary : palette.textSecondary);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              if (widget.isActive) ...[
-                Icon(
-                  widget.ascending
-                      ? Icons.arrow_upward_rounded
-                      : Icons.arrow_downward_rounded,
-                  size: 13,
-                  color: palette.accent,
-                ),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Draggable vertical column divider handle between desktop Albums table
-/// headers, matching the Desktop Tracks list divider behavior.
-class _AlbumColumnResizeDivider extends StatefulWidget {
-  final ValueChanged<double> onDragDelta;
-  final VoidCallback onDragEnd;
-
-  const _AlbumColumnResizeDivider({
-    super.key,
-    required this.onDragDelta,
-    required this.onDragEnd,
-  });
-
-  @override
-  State<_AlbumColumnResizeDivider> createState() =>
-      _AlbumColumnResizeDividerState();
-}
-
-class _AlbumColumnResizeDividerState extends State<_AlbumColumnResizeDivider> {
-  bool _hovered = false;
-  bool _dragging = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => setState(() => _dragging = true),
-        onHorizontalDragUpdate: (details) =>
-            widget.onDragDelta(details.delta.dx),
-        onHorizontalDragEnd: (_) {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
-        },
-        onHorizontalDragCancel: () {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
-        },
-        child: SizedBox(
-          width: 12,
-          height: 20,
-          child: Center(
-            child: Container(
-              width: (_hovered || _dragging) ? 2 : 1,
-              height: 14,
-              color: (_hovered || _dragging) ? palette.accent : palette.border,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -7,6 +7,8 @@ import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
+import '../widgets/library/library_toolbar.dart';
+import '../widgets/library/resizable_table_header.dart';
 import '../widgets/sort_menu_panel.dart';
 
 part '../widgets/tracks/track_list_tile.dart';
@@ -189,34 +191,12 @@ class _TracksViewState extends ConsumerState<TracksView> {
                   // Row 1: Tappable Sort Indicator (left) + Track Count (right)
                   Row(
                     children: [
-                      GestureDetector(
-                        key: const Key('mobile_sort_indicator_button'),
-                        behavior: HitTestBehavior.opaque,
+                      LibrarySortTriggerButton(
+                        triggerKey: const Key('mobile_sort_indicator_button'),
+                        label: _sortFieldLabel(lib.sortField),
+                        ascending: lib.sortAscending,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         onTap: () => _showMobileSortSheet(context),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                lib.sortAscending
-                                    ? Icons.arrow_upward_rounded
-                                    : Icons.arrow_downward_rounded,
-                                size: 16,
-                                color: palette.accent,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                _sortFieldLabel(lib.sortField),
-                                style: TextStyle(
-                                  color: palette.accent,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                       const Spacer(),
                       Text(
@@ -421,17 +401,20 @@ class _TracksViewState extends ConsumerState<TracksView> {
         final durW = rawW[3];
 
         void resizeAdjacent(int leftIdx, double dx) {
-          final pairTotal = rawW[leftIdx] + rawW[leftIdx + 1];
-          final minL = _minColWidths[leftIdx];
-          final minR = _minColWidths[leftIdx + 1];
-          final maxL = (pairTotal - minR).clamp(minL, pairTotal);
-          final newLeft = (rawW[leftIdx] + dx).clamp(minL, maxL);
-          final actualDelta = newLeft - rawW[leftIdx];
-          if (actualDelta == 0.0) return;
+          final next = computeBidirectionalAdjacentResize(
+            currentWidths: rawW,
+            minWidths: _minColWidths,
+            maxWidths: const [
+              double.infinity,
+              double.infinity,
+              double.infinity,
+              double.infinity,
+            ],
+            leftIndex: leftIdx,
+            deltaX: dx,
+          );
+          if (next == null) return;
           setState(() {
-            final next = List<double>.of(rawW);
-            next[leftIdx] = newLeft;
-            next[leftIdx + 1] = rawW[leftIdx + 1] - actualDelta;
             _colFlex = next.map((w) => w / usableW).toList();
           });
         }
@@ -449,76 +432,59 @@ class _TracksViewState extends ConsumerState<TracksView> {
               child: Opacity(
                 opacity: isMultiSelect ? 0.45 : 1.0,
                 child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: horizontalPad,
-                vertical: 8,
-              ),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: palette.border)),
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: titleW,
-                    child: _CleanSortHeader(
-                      key: const Key('header_sort_title_artist'),
-                      label: firstHeaderLabel,
-                      active: firstHeaderActive,
-                      ascending: lib.sortAscending,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleSort(TrackSortField.title),
-                    ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: horizontalPad,
                   ),
-                  _ColumnResizeDivider(
-                    key: const Key('divider_title_album'),
-                    onDragDelta: (dx) => resizeAdjacent(0, dx),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: palette.border)),
                   ),
-                  SizedBox(
-                    width: albumW,
-                    child: _CleanSortHeader(
-                      label: 'Album',
-                      active: lib.sortField == TrackSortField.album,
-                      ascending: lib.sortAscending,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleSort(TrackSortField.album),
-                    ),
+                  child: ResizableTableHeaderRow(
+                    onResizeAdjacent: resizeAdjacent,
+                    columns: [
+                      ResizableTableColumn(
+                        headerKey: const Key('header_sort_title_artist'),
+                        dividerKey: const Key('divider_title_album'),
+                        label: firstHeaderLabel,
+                        width: titleW,
+                        isActive: firstHeaderActive,
+                        ascending: lib.sortAscending,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleSort(TrackSortField.title),
+                      ),
+                      ResizableTableColumn(
+                        dividerKey: const Key('divider_album_genre'),
+                        label: 'Album',
+                        width: albumW,
+                        isActive: lib.sortField == TrackSortField.album,
+                        ascending: lib.sortAscending,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleSort(TrackSortField.album),
+                      ),
+                      ResizableTableColumn(
+                        dividerKey: const Key('divider_genre_duration'),
+                        label: 'Genre',
+                        width: genreW,
+                        isActive: lib.sortField == TrackSortField.genre,
+                        ascending: lib.sortAscending,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleSort(TrackSortField.genre),
+                      ),
+                      ResizableTableColumn(
+                        label: 'Duration',
+                        width: durW,
+                        isActive: lib.sortField == TrackSortField.duration,
+                        ascending: lib.sortAscending,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleSort(TrackSortField.duration),
+                      ),
+                    ],
+                    trailing: const SizedBox(width: actionsWidth),
                   ),
-                  _ColumnResizeDivider(
-                    key: const Key('divider_album_genre'),
-                    onDragDelta: (dx) => resizeAdjacent(1, dx),
-                  ),
-                  SizedBox(
-                    width: genreW,
-                    child: _CleanSortHeader(
-                      label: 'Genre',
-                      active: lib.sortField == TrackSortField.genre,
-                      ascending: lib.sortAscending,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleSort(TrackSortField.genre),
-                    ),
-                  ),
-                  _ColumnResizeDivider(
-                    key: const Key('divider_genre_duration'),
-                    onDragDelta: (dx) => resizeAdjacent(2, dx),
-                  ),
-                  SizedBox(
-                    width: durW,
-                    child: _CleanSortHeader(
-                      label: 'Duration',
-                      active: lib.sortField == TrackSortField.duration,
-                      ascending: lib.sortAscending,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleSort(TrackSortField.duration),
-                    ),
-                  ),
-                  const SizedBox(width: actionsWidth),
-                ],
-              ),
-            ),
+                ),
               ),
             ),
 

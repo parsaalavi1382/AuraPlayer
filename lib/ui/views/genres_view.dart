@@ -8,7 +8,8 @@ import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
-import '../widgets/sort_menu_panel.dart';
+import '../widgets/library/library_toolbar.dart';
+import '../widgets/library/resizable_table_header.dart';
 
 /// Circular multi-album genre avatar collage:
 /// - `N == 0`: capitalized first letter of the genre's name centered in a circle.
@@ -166,230 +167,6 @@ class _GenresViewState extends ConsumerState<GenresView> {
     final paths = genre.tracks.map((t) => t.path).toList();
     if (paths.isEmpty) return;
     ref.read(playbackControllerProvider).playAll(paths);
-  }
-
-  void _openSortMenu(BuildContext context, bool isDesktop) {
-    final settings = ref.read(libraryProvider).settings;
-    void onApply(GenreSortField field, bool ascending) {
-      ref.read(libraryProvider.notifier).setGenreSort(field, ascending);
-    }
-
-    if (isDesktop) {
-      showAnchoredSortPopover<GenreSortField>(
-        context: context,
-        anchorKey: _sortButtonKey,
-        fields: GenreSortField.values,
-        labelBuilder: _sortFieldLabel,
-        initialField: settings.genreSortField,
-        initialAscending: settings.genreSortAscending,
-        onApply: onApply,
-      );
-    } else {
-      showSortBottomSheet<GenreSortField>(
-        context: context,
-        fields: GenreSortField.values,
-        labelBuilder: _sortFieldLabel,
-        initialField: settings.genreSortField,
-        initialAscending: settings.genreSortAscending,
-        onApply: onApply,
-      );
-    }
-  }
-
-  Widget _buildViewModeToggleButton(
-    AuraPalette palette,
-    GenreViewMode viewMode,
-  ) {
-    final isGrid = viewMode == GenreViewMode.grid;
-    return IconButton(
-      key: const Key('genres_view_mode_toggle'),
-      tooltip: isGrid ? 'Switch to List view' : 'Switch to Grid view',
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(
-        minWidth: 36,
-        minHeight: 36,
-        maxWidth: 36,
-        maxHeight: 36,
-      ),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        enabledMouseCursor: SystemMouseCursors.click,
-      ),
-      icon: Icon(
-        isGrid
-            ? Icons.format_list_bulleted_rounded
-            : Icons.view_module_rounded,
-        size: 21,
-        color: palette.textSecondary,
-      ),
-      onPressed: () =>
-          ref.read(libraryProvider.notifier).toggleGenreViewMode(),
-    );
-  }
-
-  Widget _buildSortTriggerButton(
-    BuildContext context,
-    AuraPalette palette,
-    GenreSortField sortField,
-    bool sortAscending,
-    bool isDesktop,
-  ) {
-    return InkWell(
-      key: _sortButtonKey,
-      borderRadius: BorderRadius.circular(8),
-      onTap: () => _openSortMenu(context, isDesktop),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              sortAscending
-                  ? Icons.arrow_upward_rounded
-                  : Icons.arrow_downward_rounded,
-              size: 16,
-              color: palette.accent,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              _sortFieldLabel(sortField),
-              style: TextStyle(
-                color: palette.accent,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopControlRow({
-    required BuildContext context,
-    required AuraPalette palette,
-    required bool isDesktop,
-    required GenreViewMode viewMode,
-    required GenreSortField sortField,
-    required bool sortAscending,
-    required double genreNameW,
-    required double trackCountW,
-    required double durationW,
-  }) {
-    final notifier = ref.read(libraryProvider.notifier);
-    final isDesktopList = isDesktop && viewMode == GenreViewMode.list;
-
-    void resizeAdjacent(int leftIdx, double dx) {
-      final rawW = <double>[genreNameW, trackCountW, durationW];
-      const minW = <double>[140.0, 88.0, 64.0];
-      const maxW = <double>[double.infinity, 240.0, 180.0];
-
-      final minDeltaL = minW[leftIdx] - rawW[leftIdx];
-      final maxDeltaL = maxW[leftIdx] - rawW[leftIdx];
-      final minDeltaR = rawW[leftIdx + 1] - maxW[leftIdx + 1];
-      final maxDeltaR = rawW[leftIdx + 1] - minW[leftIdx + 1];
-
-      final minDelta = minDeltaL > minDeltaR ? minDeltaL : minDeltaR;
-      final maxDelta = maxDeltaL < maxDeltaR ? maxDeltaL : maxDeltaR;
-      if (minDelta > maxDelta) return;
-
-      final actualDelta = dx.clamp(minDelta, maxDelta);
-      if (actualDelta == 0.0) return;
-
-      setState(() {
-        if (leftIdx == 0) {
-          _dragTrackCountWidth = rawW[1] - actualDelta;
-        } else {
-          _dragTrackCountWidth = rawW[1] + actualDelta;
-          _dragDurationWidth = rawW[2] - actualDelta;
-        }
-      });
-    }
-
-    void commitColumnWidths() {
-      final tc = _dragTrackCountWidth ?? trackCountW;
-      final dur = _dragDurationWidth ?? durationW;
-      _dragTrackCountWidth = null;
-      _dragDurationWidth = null;
-      notifier.setGenreColumnWidths(tc, dur);
-    }
-
-    return Container(
-      height: 44,
-      padding: EdgeInsets.fromLTRB(
-        isDesktop ? 20 : 16,
-        0,
-        isDesktop ? 16 : 12,
-        0,
-      ),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: isDesktopList ? palette.border : Colors.transparent,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          if (isDesktopList) ...[
-            SizedBox(
-              width: genreNameW,
-              child: _GenreTableSortHeader(
-                label: 'Genre',
-                isActive: sortField == GenreSortField.name,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleGenreColumnSort(
-                  GenreSortField.name,
-                ),
-              ),
-            ),
-            _GenreColumnResizeDivider(
-              key: const Key('genres_divider_name_count'),
-              onDragDelta: (dx) => resizeAdjacent(0, dx),
-              onDragEnd: commitColumnWidths,
-            ),
-            SizedBox(
-              width: trackCountW,
-              child: _GenreTableSortHeader(
-                label: 'Track Count',
-                isActive: sortField == GenreSortField.trackCount,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleGenreColumnSort(
-                  GenreSortField.trackCount,
-                ),
-              ),
-            ),
-            _GenreColumnResizeDivider(
-              key: const Key('genres_divider_count_duration'),
-              onDragDelta: (dx) => resizeAdjacent(1, dx),
-              onDragEnd: commitColumnWidths,
-            ),
-            SizedBox(
-              width: durationW,
-              child: _GenreTableSortHeader(
-                label: 'Duration',
-                isActive: sortField == GenreSortField.duration,
-                ascending: sortAscending,
-                onTap: () => notifier.toggleGenreColumnSort(
-                  GenreSortField.duration,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ] else ...[
-            _buildSortTriggerButton(
-              context,
-              palette,
-              sortField,
-              sortAscending,
-              isDesktop,
-            ),
-            const Spacer(),
-          ],
-          _buildViewModeToggleButton(palette, viewMode),
-        ],
-      ),
-    );
   }
 
   Widget _buildGridView(AuraPalette palette, List<GenreGroup> genres) {
@@ -597,7 +374,8 @@ class _GenresViewState extends ConsumerState<GenresView> {
   Widget build(BuildContext context) {
     final palette = context.auraColors;
     final genres = ref.watch(genreGroupsProvider);
-    final settings = ref.watch(libraryProvider.select((s) => s.settings));
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(libraryProvider.notifier);
     final viewMode = settings.genreViewMode;
     final sortField = settings.genreSortField;
     final sortAscending = settings.genreSortAscending;
@@ -648,18 +426,75 @@ class _GenresViewState extends ConsumerState<GenresView> {
         final genreNameW =
             (usableW - effTrackCountW - effDurW).clamp(140.0, usableW);
 
+        void resizeAdjacent(int leftIdx, double dx) {
+          final next = computeBidirectionalAdjacentResize(
+            currentWidths: [genreNameW, effTrackCountW, effDurW],
+            minWidths: const [140.0, 88.0, 64.0],
+            maxWidths: const [double.infinity, 240.0, 180.0],
+            leftIndex: leftIdx,
+            deltaX: dx,
+          );
+          if (next == null) return;
+          setState(() {
+            _dragTrackCountWidth = next[1];
+            _dragDurationWidth = next[2];
+          });
+        }
+
+        void commitColumnWidths() {
+          final tc = _dragTrackCountWidth ?? effTrackCountW;
+          final dur = _dragDurationWidth ?? effDurW;
+          _dragTrackCountWidth = null;
+          _dragDurationWidth = null;
+          notifier.setGenreColumnWidths(tc, dur);
+        }
+
         return Column(
           children: [
-            _buildTopControlRow(
-              context: context,
-              palette: palette,
+            LibraryControlBar<GenreSortField>(
               isDesktop: isDesktop,
-              viewMode: viewMode,
-              sortField: sortField,
+              isGrid: viewMode == GenreViewMode.grid,
+              sortAnchorKey: _sortButtonKey,
+              sortFields: GenreSortField.values,
+              sortLabelBuilder: _sortFieldLabel,
+              activeSortField: sortField,
               sortAscending: sortAscending,
-              genreNameW: genreNameW,
-              trackCountW: effTrackCountW,
-              durationW: effDurW,
+              onApplySort: notifier.setGenreSort,
+              viewToggleKey: const Key('genres_view_mode_toggle'),
+              onToggleViewMode: notifier.toggleGenreViewMode,
+              onResizeAdjacent: resizeAdjacent,
+              onResizeEnd: commitColumnWidths,
+              desktopColumns: [
+                ResizableTableColumn(
+                  dividerKey: const Key('genres_divider_name_count'),
+                  label: 'Genre',
+                  width: genreNameW,
+                  isActive: sortField == GenreSortField.name,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleGenreColumnSort(
+                    GenreSortField.name,
+                  ),
+                ),
+                ResizableTableColumn(
+                  dividerKey: const Key('genres_divider_count_duration'),
+                  label: 'Track Count',
+                  width: effTrackCountW,
+                  isActive: sortField == GenreSortField.trackCount,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleGenreColumnSort(
+                    GenreSortField.trackCount,
+                  ),
+                ),
+                ResizableTableColumn(
+                  label: 'Duration',
+                  width: effDurW,
+                  isActive: sortField == GenreSortField.duration,
+                  ascending: sortAscending,
+                  onTap: () => notifier.toggleGenreColumnSort(
+                    GenreSortField.duration,
+                  ),
+                ),
+              ],
             ),
             Expanded(
               child: AuraFastScrollBar(
@@ -682,132 +517,6 @@ class _GenresViewState extends ConsumerState<GenresView> {
           ],
         );
       },
-    );
-  }
-}
-
-class _GenreTableSortHeader extends StatefulWidget {
-  final String label;
-  final bool isActive;
-  final bool ascending;
-  final VoidCallback onTap;
-
-  const _GenreTableSortHeader({
-    required this.label,
-    required this.isActive,
-    required this.ascending,
-    required this.onTap,
-  });
-
-  @override
-  State<_GenreTableSortHeader> createState() => _GenreTableSortHeaderState();
-}
-
-class _GenreTableSortHeaderState extends State<_GenreTableSortHeader> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    final textColor = widget.isActive
-        ? palette.accent
-        : (_hovered ? palette.textPrimary : palette.textSecondary);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              if (widget.isActive) ...[
-                Icon(
-                  widget.ascending
-                      ? Icons.arrow_upward_rounded
-                      : Icons.arrow_downward_rounded,
-                  size: 13,
-                  color: palette.accent,
-                ),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Draggable vertical column divider handle between desktop Genres table
-/// headers, matching the Desktop Tracks, Albums, and Artists divider behavior.
-class _GenreColumnResizeDivider extends StatefulWidget {
-  final ValueChanged<double> onDragDelta;
-  final VoidCallback onDragEnd;
-
-  const _GenreColumnResizeDivider({
-    super.key,
-    required this.onDragDelta,
-    required this.onDragEnd,
-  });
-
-  @override
-  State<_GenreColumnResizeDivider> createState() =>
-      _GenreColumnResizeDividerState();
-}
-
-class _GenreColumnResizeDividerState extends State<_GenreColumnResizeDivider> {
-  bool _hovered = false;
-  bool _dragging = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => setState(() => _dragging = true),
-        onHorizontalDragUpdate: (details) =>
-            widget.onDragDelta(details.delta.dx),
-        onHorizontalDragEnd: (_) {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
-        },
-        onHorizontalDragCancel: () {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
-        },
-        child: SizedBox(
-          width: 12,
-          height: 20,
-          child: Center(
-            child: Container(
-              width: (_hovered || _dragging) ? 2 : 1,
-              height: 14,
-              color: (_hovered || _dragging) ? palette.accent : palette.border,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
