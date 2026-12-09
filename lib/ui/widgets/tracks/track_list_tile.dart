@@ -65,6 +65,7 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
         const PopupMenuItem(value: 'play', child: Text('Play')),
         const PopupMenuItem(value: 'play_next', child: Text('Play Next')),
         const PopupMenuItem(value: 'add_queue', child: Text('Add to Queue')),
+        const PopupMenuItem(value: 'go_to_album', child: Text('Go to Album')),
         PopupMenuItem(
           value: 'favorite',
           child: Text(
@@ -89,6 +90,10 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
         ctrl.playNext(widget.track.path);
       case 'add_queue':
         ctrl.addToQueue(widget.track.path);
+      case 'go_to_album':
+        ref
+            .read(detailNavigationProvider.notifier)
+            .openAlbum(widget.track.albumKey);
       case 'favorite':
         ref.read(libraryProvider.notifier).toggleFavorite(widget.track.path);
       case 'details':
@@ -219,11 +224,14 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
               SizedBox(width: widget.dividerWidth),
               SizedBox(
                 width: widget.albumWidth,
-                child: Text(
-                  widget.track.album,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: HoverableLinkText(
+                  text: widget.track.album,
                   style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                  onTap: widget.isMultiSelectMode
+                      ? null
+                      : () => ref
+                          .read(detailNavigationProvider.notifier)
+                          .openAlbum(widget.track.albumKey),
                 ),
               ),
               SizedBox(width: widget.dividerWidth),
@@ -351,7 +359,7 @@ class _MobileTrackRowTile extends ConsumerWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${track.artistsDisplay} • ${track.album}',
+                      '${track.artistsDisplay} • ${formatTrackDuration(track.duration)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

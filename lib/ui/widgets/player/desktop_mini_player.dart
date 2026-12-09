@@ -61,15 +61,18 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            currentTrack?.title ?? 'No track playing',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          HoverableLinkText(
+                            text: currentTrack?.title ?? 'No track playing',
                             style: TextStyle(
                               color: palette.textPrimary,
                               fontWeight: FontWeight.w600,
                               fontSize: 14,
                             ),
+                            onTap: currentTrack != null
+                                ? () => ref
+                                    .read(detailNavigationProvider.notifier)
+                                    .openAlbum(currentTrack.albumKey)
+                                : null,
                           ),
                           const SizedBox(height: 2),
                           Text(

@@ -12,6 +12,7 @@ import '../../models/player_state_model.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import 'artwork_widget.dart';
+import 'common/hoverable_link_text.dart';
 import 'lottie_icon_button.dart';
 import 'side_panel.dart';
 

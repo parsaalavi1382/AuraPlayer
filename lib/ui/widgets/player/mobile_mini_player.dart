@@ -18,11 +18,12 @@ class MobileMiniPlayerBar extends ConsumerWidget {
     return GestureDetector(
       onTap: () => openFullScreenPlayerModal(context),
       child: Container(
-        margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+        margin: EdgeInsets.zero,
         decoration: BoxDecoration(
           color: palette.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: palette.border),
+          border: Border(
+            top: BorderSide(color: palette.border),
+          ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

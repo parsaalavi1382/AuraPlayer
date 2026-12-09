@@ -92,7 +92,7 @@ class ArtworkWidget extends ConsumerWidget {
               ColoredBox(
                 color: Colors.black.withValues(alpha: 0.48),
                 child: Center(
-                  child: _PlayingEqualizerBars(
+                  child: PlayingEqualizerBars(
                     color: palette.accent,
                     size: (size * 0.42).clamp(14.0, 26.0),
                   ),
@@ -191,20 +191,21 @@ class _VinylDiscPainter extends CustomPainter {
   }
 }
 
-class _PlayingEqualizerBars extends StatefulWidget {
+class PlayingEqualizerBars extends StatefulWidget {
   final Color color;
   final double size;
 
-  const _PlayingEqualizerBars({
+  const PlayingEqualizerBars({
+    super.key,
     required this.color,
     required this.size,
   });
 
   @override
-  State<_PlayingEqualizerBars> createState() => _PlayingEqualizerBarsState();
+  State<PlayingEqualizerBars> createState() => _PlayingEqualizerBarsState();
 }
 
-class _PlayingEqualizerBarsState extends State<_PlayingEqualizerBars>
+class _PlayingEqualizerBarsState extends State<PlayingEqualizerBars>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,

@@ -226,6 +226,8 @@ Future<void> showSortBottomSheet<T>({
   final palette = context.auraColors;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
     backgroundColor: palette.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
@@ -259,8 +261,9 @@ Future<void> showAnchoredSortPopover<T>({
 }) {
   final palette = context.auraColors;
   final renderBox = anchorKey.currentContext?.findRenderObject() as RenderBox?;
-  final overlayBox =
-      Overlay.of(context).context.findRenderObject() as RenderBox?;
+  final overlayBox = Overlay.of(context, rootOverlay: true)
+      .context
+      .findRenderObject() as RenderBox?;
 
   double left = 20.0;
   double top = 120.0;

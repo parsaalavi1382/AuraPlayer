@@ -187,17 +187,32 @@ class LibraryControlBar<T> extends StatelessWidget {
         ),
       ),
       child: isDesktopList
-          ? ResizableTableHeaderRow(
-              columns: desktopColumns,
-              onResizeAdjacent: onResizeAdjacent,
-              onResizeEnd: onResizeEnd,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(width: 8),
-                  toggleButton,
-                ],
-              ),
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                const toggleSlotW = 48.0;
+                final tableAvailableWidth =
+                    (constraints.maxWidth - toggleSlotW)
+                        .clamp(0.0, double.infinity);
+                return Row(
+                  children: [
+                    SizedBox(
+                      width: tableAvailableWidth,
+                      child: ClipRect(
+                        child: ResizableTableHeaderRow(
+                          columns: desktopColumns,
+                          onResizeAdjacent: onResizeAdjacent,
+                          onResizeEnd: onResizeEnd,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      key: const Key('library_header_view_toggle_slot'),
+                      width: toggleSlotW,
+                      child: Center(child: toggleButton),
+                    ),
+                  ],
+                );
+              },
             )
           : Row(
               children: [
@@ -208,7 +223,11 @@ class LibraryControlBar<T> extends StatelessWidget {
                   onTap: () => _openSortMenu(context),
                 ),
                 const Spacer(),
-                toggleButton,
+                SizedBox(
+                  key: const Key('library_header_view_toggle_slot'),
+                  width: 48,
+                  child: Center(child: toggleButton),
+                ),
               ],
             ),
     );

@@ -19,6 +19,10 @@ class _TrackContextMenuButton extends ConsumerWidget {
             ctrl.playNext(track.path);
           case 'add_queue':
             ctrl.addToQueue(track.path);
+          case 'go_to_album':
+            ref
+                .read(detailNavigationProvider.notifier)
+                .openAlbum(track.albumKey);
           case 'remove':
             ref
                 .read(libraryProvider.notifier)
@@ -28,6 +32,7 @@ class _TrackContextMenuButton extends ConsumerWidget {
       itemBuilder: (_) => const [
         PopupMenuItem(value: 'play_next', child: Text('Play Next')),
         PopupMenuItem(value: 'add_queue', child: Text('Add to Queue')),
+        PopupMenuItem(value: 'go_to_album', child: Text('Go to Album')),
         PopupMenuDivider(),
         PopupMenuItem(value: 'remove', child: Text('Remove from Library')),
       ],

@@ -7,6 +7,7 @@ import '../../core/providers/app_providers.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import 'artwork_widget.dart';
+import 'common/hoverable_link_text.dart';
 import 'synced_lyrics_view.dart';
 
 enum SidePanelTab { queue, lyrics }
@@ -244,6 +245,11 @@ class QueueAndLyricsPanel extends ConsumerStatefulWidget {
   /// queue auto-scroll when switching tabs inside persistent Stacks).
   final bool isVisible;
 
+  /// Optional callback invoked when navigating to a queue track's album
+  /// (e.g. from inside the Full-Screen Player). When null, opens the album
+  /// directly via [activeAlbumTargetProvider].
+  final ValueChanged<Track>? onNavigateToAlbum;
+
   const QueueAndLyricsPanel({
     super.key,
     this.initialTab = SidePanelTab.queue,
@@ -252,6 +258,7 @@ class QueueAndLyricsPanel extends ConsumerStatefulWidget {
     this.transparentBackground = false,
     this.showHeader = true,
     this.isVisible = true,
+    this.onNavigateToAlbum,
   });
 
   @override
@@ -360,7 +367,10 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
               child: _activeTab == SidePanelTab.queue
                   ? KeyedSubtree(
                       key: const ValueKey<SidePanelTab>(SidePanelTab.queue),
-                      child: _QueueListContent(isVisible: widget.isVisible),
+                      child: _QueueListContent(
+                        isVisible: widget.isVisible,
+                        onNavigateToAlbum: widget.onNavigateToAlbum,
+                      ),
                     )
                   : KeyedSubtree(
                       key: const ValueKey<SidePanelTab>(SidePanelTab.lyrics),
@@ -511,8 +521,12 @@ class _SlidingSidePanelTabSwitcher extends StatelessWidget {
 
 class _QueueListContent extends ConsumerStatefulWidget {
   final bool isVisible;
+  final ValueChanged<Track>? onNavigateToAlbum;
 
-  const _QueueListContent({this.isVisible = true});
+  const _QueueListContent({
+    this.isVisible = true,
+    this.onNavigateToAlbum,
+  });
 
   @override
   ConsumerState<_QueueListContent> createState() => _QueueListContentState();
@@ -621,6 +635,11 @@ class _QueueListContentState extends ConsumerState<_QueueListContent> {
                 ref.read(playbackControllerProvider).playQueueIndex(index),
             onRemove: () =>
                 ref.read(playbackControllerProvider).removeFromQueue(path),
+            onNavigateToAlbum: widget.onNavigateToAlbum ??
+                (t) => ref
+                    .read(detailNavigationProvider.notifier)
+                    .openAlbum(t.albumKey),
+            showMobileAlbumMenu: widget.onNavigateToAlbum != null,
           );
         },
       ),
@@ -635,6 +654,8 @@ class _QueueRowTile extends StatefulWidget {
   final bool isPlaying;
   final VoidCallback onPlay;
   final VoidCallback onRemove;
+  final ValueChanged<Track> onNavigateToAlbum;
+  final bool showMobileAlbumMenu;
 
   const _QueueRowTile({
     super.key,
@@ -644,6 +665,8 @@ class _QueueRowTile extends StatefulWidget {
     required this.isPlaying,
     required this.onPlay,
     required this.onRemove,
+    required this.onNavigateToAlbum,
+    this.showMobileAlbumMenu = false,
   });
 
   @override
@@ -701,10 +724,12 @@ class _QueueRowTileState extends State<_QueueRowTile> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  widget.track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                HoverableLinkText(
+                  text: widget.track.title,
+                  enableHover: _isDesktop,
+                  onTap: _isDesktop
+                      ? () => widget.onNavigateToAlbum(widget.track)
+                      : null,
                   style: TextStyle(
                     color:
                         widget.isCurrent ? palette.accent : palette.textPrimary,
@@ -725,18 +750,45 @@ class _QueueRowTileState extends State<_QueueRowTile> {
               ],
             ),
           ),
-          IconButton(
-            style: IconButton.styleFrom(
-              enabledMouseCursor: SystemMouseCursors.click,
+          if (!_isDesktop && widget.showMobileAlbumMenu)
+            PopupMenuButton<String>(
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+              icon: Icon(
+                Icons.more_vert_rounded,
+                color: palette.textSecondary,
+              ),
+              onSelected: (action) {
+                if (action == 'go_to_album') {
+                  widget.onNavigateToAlbum(widget.track);
+                } else if (action == 'remove') {
+                  widget.onRemove();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'go_to_album',
+                  child: Text('Go to Album'),
+                ),
+                PopupMenuItem(
+                  value: 'remove',
+                  child: Text('Remove from Queue'),
+                ),
+              ],
+            )
+          else
+            IconButton(
+              style: IconButton.styleFrom(
+                enabledMouseCursor: SystemMouseCursors.click,
+              ),
+              icon: Icon(
+                Icons.close_rounded,
+                size: 16,
+                color: palette.textSecondary,
+              ),
+              tooltip: 'Remove from queue',
+              onPressed: widget.onRemove,
             ),
-            icon: Icon(
-              Icons.close_rounded,
-              size: 16,
-              color: palette.textSecondary,
-            ),
-            tooltip: 'Remove from queue',
-            onPressed: widget.onRemove,
-          ),
         ],
       ),
     );

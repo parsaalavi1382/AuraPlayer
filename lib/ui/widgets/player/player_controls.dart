@@ -181,17 +181,23 @@ class _MobileMiniProgressBar extends ConsumerWidget {
 
 /// Opens the full-screen AuraPlayer overlay (with blurred album-art
 /// backdrop, large cover art, transport controls, synced lyrics, and queue).
-void openFullScreenPlayerModal(BuildContext context) {
+void openFullScreenPlayerModal(
+  BuildContext context, {
+  SidePanelTab? initialPanel,
+}) {
   final isDesktop = MediaQuery.sizeOf(context).width >= 700.0;
+  final rootNav = Navigator.of(context, rootNavigator: true);
   if (isDesktop) {
-    Navigator.of(context).push(
+    rootNav.push(
       PageRouteBuilder<void>(
         opaque: false,
         barrierDismissible: false,
         transitionDuration: const Duration(milliseconds: 280),
         reverseTransitionDuration: const Duration(milliseconds: 220),
         pageBuilder: (context, animation, secondaryAnimation) {
-          return const SizedBox.expand(child: FullScreenPlayerSheet());
+          return SizedBox.expand(
+            child: FullScreenPlayerSheet(initialPanel: initialPanel),
+          );
         },
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           final slide = Tween<Offset>(
@@ -211,7 +217,7 @@ void openFullScreenPlayerModal(BuildContext context) {
     return;
   }
 
-  Navigator.of(context).push(
+  rootNav.push(
     PageRouteBuilder<void>(
       opaque: false,
       barrierDismissible: false,
@@ -225,7 +231,9 @@ void openFullScreenPlayerModal(BuildContext context) {
               Navigator.of(context).pop();
             }
           },
-          child: const SafeArea(child: FullScreenPlayerSheet()),
+          child: SafeArea(
+            child: FullScreenPlayerSheet(initialPanel: initialPanel),
+          ),
         );
       },
       transitionsBuilder: (context, animation, secondaryAnimation, child) {

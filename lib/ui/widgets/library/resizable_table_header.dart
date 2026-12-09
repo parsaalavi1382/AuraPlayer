@@ -49,6 +49,7 @@ class ResizableTableColumn {
   final bool isActive;
   final bool ascending;
   final VoidCallback onTap;
+  final MainAxisAlignment alignment;
 
   const ResizableTableColumn({
     this.headerKey,
@@ -58,6 +59,7 @@ class ResizableTableColumn {
     required this.isActive,
     required this.ascending,
     required this.onTap,
+    this.alignment = MainAxisAlignment.start,
   });
 }
 
@@ -69,6 +71,7 @@ class LibraryTableSortHeader extends StatefulWidget {
   final bool isActive;
   final bool ascending;
   final VoidCallback onTap;
+  final MainAxisAlignment alignment;
 
   const LibraryTableSortHeader({
     super.key,
@@ -76,6 +79,7 @@ class LibraryTableSortHeader extends StatefulWidget {
     required this.isActive,
     required this.ascending,
     required this.onTap,
+    this.alignment = MainAxisAlignment.start,
   });
 
   @override
@@ -102,7 +106,7 @@ class _LibraryTableSortHeaderState extends State<LibraryTableSortHeader> {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
+            mainAxisAlignment: widget.alignment,
             children: [
               if (widget.isActive) ...[
                 Icon(
@@ -119,6 +123,9 @@ class _LibraryTableSortHeaderState extends State<LibraryTableSortHeader> {
                   widget.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  textAlign: widget.alignment == MainAxisAlignment.center
+                      ? TextAlign.center
+                      : TextAlign.start,
                   style: TextStyle(
                     color: textColor,
                     fontSize: 12,
@@ -227,6 +234,7 @@ class ResizableTableHeaderRow extends StatelessWidget {
               isActive: columns[i].isActive,
               ascending: columns[i].ascending,
               onTap: columns[i].onTap,
+              alignment: columns[i].alignment,
             ),
           ),
         ],

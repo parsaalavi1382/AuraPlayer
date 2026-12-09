@@ -6,6 +6,7 @@ import '../../core/providers/app_providers.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
+import '../widgets/common/hoverable_link_text.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
@@ -385,13 +386,13 @@ class _TracksViewState extends ConsumerState<TracksView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         const horizontalPad = 20.0;
-        const actionsWidth = 44.0;
+        const actionsWidth = 48.0;
         const dividerW = 12.0;
-        final usableW = (constraints.maxWidth -
-                horizontalPad * 2 -
-                actionsWidth -
-                dividerW * 3)
-            .clamp(360.0, double.infinity);
+        final rawUsableW = constraints.maxWidth -
+            horizontalPad * 2 -
+            actionsWidth -
+            dividerW * 3;
+        final usableW = rawUsableW > 0 ? rawUsableW : 0.0;
 
         final totalFlex = _colFlex.fold<double>(0.0, (s, v) => s + v);
         final rawW = _colFlex.map((f) => usableW * (f / totalFlex)).toList();

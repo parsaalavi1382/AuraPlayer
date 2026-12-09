@@ -30,8 +30,13 @@ enum _SelectionMenuAction {
 /// Mobile (replacing the AppBar) and Desktop (replacing the top Search Bar).
 class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
   final double height;
+  final List<String>? availablePaths;
 
-  const TrackSelectionBar({super.key, this.height = kToolbarHeight});
+  const TrackSelectionBar({
+    super.key,
+    this.height = kToolbarHeight,
+    this.availablePaths,
+  });
 
   @override
   Size get preferredSize => Size.fromHeight(height);
@@ -41,7 +46,7 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
     WidgetRef ref,
     _SelectionMenuAction action,
   ) async {
-    final visiblePaths =
+    final visiblePaths = availablePaths ??
         ref.read(filteredTracksProvider).map((t) => t.path).toList();
     final selection = ref.read(trackSelectionProvider);
     final selNotifier = ref.read(trackSelectionProvider.notifier);

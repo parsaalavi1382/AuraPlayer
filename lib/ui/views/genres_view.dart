@@ -308,8 +308,8 @@ class _GenresViewState extends ConsumerState<GenresView> {
                     ),
                   ),
                 ),
-                // Matches the 8px gap + 36px toggle button in the top header row.
-                const SizedBox(width: 44),
+                // Matches the 48px trailing toggle slot in the top header row.
+                const SizedBox(width: 48),
               ],
             ),
           ),
@@ -408,26 +408,25 @@ class _GenresViewState extends ConsumerState<GenresView> {
       builder: (context, constraints) {
         const leftPad = 20.0;
         const rightPad = 16.0;
-        const toggleGap = 8.0;
-        const toggleW = 36.0;
+        const toggleSlotW = 48.0;
         const dividerW = 12.0;
-        final usableW = (constraints.maxWidth -
-                leftPad -
-                rightPad -
-                toggleGap -
-                toggleW -
-                dividerW * 2)
-            .clamp(300.0, double.infinity);
+        final rawUsableW =
+            constraints.maxWidth - leftPad - rightPad - toggleSlotW - dividerW * 2;
+        final usableW = rawUsableW > 0 ? rawUsableW : 0.0;
 
-        final maxSideW = (usableW - 140.0).clamp(152.0, usableW);
-        final effTrackCountW =
-            trackCountW.clamp(88.0, (maxSideW - 64.0).clamp(88.0, maxSideW));
+        final maxSideW = (usableW - 140.0).clamp(0.0, usableW);
+        final minDur = maxSideW >= 64.0 ? 64.0 : 0.0;
+        final minCount = maxSideW >= 152.0 ? 88.0 : 0.0;
+        final effTrackCountW = trackCountW.clamp(
+          minCount,
+          (maxSideW - minDur).clamp(minCount, maxSideW),
+        );
         final effDurW = durationW.clamp(
-          64.0,
-          (maxSideW - effTrackCountW).clamp(64.0, maxSideW),
+          minDur,
+          (maxSideW - effTrackCountW).clamp(minDur, maxSideW),
         );
         final genreNameW =
-            (usableW - effTrackCountW - effDurW).clamp(140.0, usableW);
+            (usableW - effTrackCountW - effDurW).clamp(0.0, usableW);
 
         void resizeAdjacent(int leftIdx, double dx) {
           final next = computeBidirectionalAdjacentResize(

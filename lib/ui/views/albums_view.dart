@@ -5,6 +5,7 @@ import '../../core/providers/app_providers.dart';
 import '../../models/library_groups.dart';
 import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
+import '../widgets/album/album_detail_header.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/animated_library_view_switcher.dart';
@@ -39,11 +40,11 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
   }
 
   static String _sortFieldLabel(AlbumSortField field) => switch (field) {
-        AlbumSortField.title => 'Album Name',
-        AlbumSortField.artist => 'Artist',
-        AlbumSortField.releaseDate => 'Release Date',
-        AlbumSortField.duration => 'Duration',
-      };
+    AlbumSortField.title => 'Album Name',
+    AlbumSortField.artist => 'Artist',
+    AlbumSortField.releaseDate => 'Release Date',
+    AlbumSortField.duration => 'Duration',
+  };
 
   static String _formatAlbumDuration(double totalSeconds) {
     final secs = totalSeconds.round().clamp(0, 86400 * 10);
@@ -56,12 +57,13 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
-  /// Temporary album click action: directly plays the album's tracks in order.
-  /// Kept isolated so it can be replaced with Album Detail navigation later.
+  /// Opens the dedicated Album Detail page inside `MainShell` with Hero cover flight.
   void _onAlbumTap(AlbumGroup album) {
-    final paths = album.tracks.map((t) => t.path).toList();
-    if (paths.isEmpty) return;
-    ref.read(playbackControllerProvider).playAll(paths);
+    ref.read(detailNavigationProvider.notifier).openAlbum(
+          album.albumKey,
+          originTab: DetailOriginTab.albums,
+          enableHeroTransition: true,
+        );
   }
 
   Widget _buildGridView(AuraPalette palette, List<AlbumGroup> albums) {
@@ -94,10 +96,13 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
               children: [
                 Expanded(
                   child: LayoutBuilder(
-                    builder: (context, box) => ArtworkWidget(
-                      track: artTrack,
-                      size: box.biggest.shortestSide,
-                      borderRadius: 8,
+                    builder: (context, box) => Hero(
+                      tag: albumCoverHeroTag(album.albumKey),
+                      child: ArtworkWidget(
+                        track: artTrack,
+                        size: box.biggest.shortestSide,
+                        borderRadius: 8,
+                      ),
                     ),
                   ),
                 ),
@@ -117,10 +122,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                   '${album.albumArtists.join(', ')} • ${album.tracks.length} tracks',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                  ),
+                  style: TextStyle(color: palette.textSecondary, fontSize: 11),
                 ),
               ],
             ),
@@ -145,8 +147,9 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
       itemBuilder: (context, index) {
         final album = albums[index];
         final artTrack = album.representativeArtworkTrack;
-        final releaseText =
-            album.year.trim().isNotEmpty ? album.year.trim() : '—';
+        final releaseText = album.year.trim().isNotEmpty
+            ? album.year.trim()
+            : '—';
 
         return InkWell(
           onTap: () => _onAlbumTap(album),
@@ -159,10 +162,13 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                   width: albumNameW,
                   child: Row(
                     children: [
-                      ArtworkWidget(
-                        track: artTrack,
-                        size: 44,
-                        borderRadius: 6,
+                      Hero(
+                        tag: albumCoverHeroTag(album.albumKey),
+                        child: ArtworkWidget(
+                          track: artTrack,
+                          size: 44,
+                          borderRadius: 6,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -223,8 +229,8 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                     ),
                   ),
                 ),
-                // Matches the 8px gap + 36px toggle button in the top header row.
-                const SizedBox(width: 44),
+                // Matches the 48px trailing toggle slot in the top header row.
+                const SizedBox(width: 48),
               ],
             ),
           ),
@@ -251,10 +257,13 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(
                 children: [
-                  ArtworkWidget(
-                    track: artTrack,
-                    size: 46,
-                    borderRadius: 6,
+                  Hero(
+                    tag: albumCoverHeroTag(album.albumKey),
+                    child: ArtworkWidget(
+                      track: artTrack,
+                      size: 46,
+                      borderRadius: 6,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -304,11 +313,12 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
     final sortField = settings.albumSortField;
     final sortAscending = settings.albumSortAscending;
     final releaseDateW =
-        (_dragReleaseDateWidth ?? settings.albumReleaseDateColWidth)
-            .clamp(88.0, 240.0);
-    final durationW =
-        (_dragDurationWidth ?? settings.albumDurationColWidth)
-            .clamp(64.0, 180.0);
+        (_dragReleaseDateWidth ?? settings.albumReleaseDateColWidth).clamp(
+          88.0,
+          240.0,
+        );
+    final durationW = (_dragDurationWidth ?? settings.albumDurationColWidth)
+        .clamp(64.0, 180.0);
     final isDesktop = MediaQuery.sizeOf(context).width >= 700.0;
 
     if (albums.isEmpty) {
@@ -324,32 +334,35 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
     if (sortField == AlbumSortField.title) {
       labelBuilder = (i) => fastScrollInitial(albums[i].albumName);
     } else if (sortField == AlbumSortField.artist) {
-      labelBuilder =
-          (i) => fastScrollInitial(albums[i].albumArtists.join(', '));
+      labelBuilder = (i) =>
+          fastScrollInitial(albums[i].albumArtists.join(', '));
     }
 
     return LayoutBuilder(
       builder: (context, constraints) {
         const leftPad = 20.0;
         const rightPad = 16.0;
-        const toggleGap = 8.0;
-        const toggleW = 36.0;
+        const toggleSlotW = 48.0;
         const dividerW = 12.0;
-        final usableW = (constraints.maxWidth -
-                leftPad -
-                rightPad -
-                toggleGap -
-                toggleW -
-                dividerW * 2)
-            .clamp(300.0, double.infinity);
+        final rawUsableW =
+            constraints.maxWidth - leftPad - rightPad - toggleSlotW - dividerW * 2;
+        final usableW = rawUsableW > 0 ? rawUsableW : 0.0;
 
-        final maxSideW = (usableW - 140.0).clamp(152.0, usableW);
-        final effReleaseW =
-            releaseDateW.clamp(88.0, (maxSideW - 64.0).clamp(88.0, maxSideW));
-        final effDurW =
-            durationW.clamp(64.0, (maxSideW - effReleaseW).clamp(64.0, maxSideW));
-        final albumNameW =
-            (usableW - effReleaseW - effDurW).clamp(140.0, usableW);
+        final maxSideW = (usableW - 140.0).clamp(0.0, usableW);
+        final minDur = maxSideW >= 64.0 ? 64.0 : 0.0;
+        final minRel = maxSideW >= 152.0 ? 88.0 : 0.0;
+        final effReleaseW = releaseDateW.clamp(
+          minRel,
+          (maxSideW - minDur).clamp(minRel, maxSideW),
+        );
+        final effDurW = durationW.clamp(
+          minDur,
+          (maxSideW - effReleaseW).clamp(minDur, maxSideW),
+        );
+        final albumNameW = (usableW - effReleaseW - effDurW).clamp(
+          0.0,
+          usableW,
+        );
 
         void resizeAdjacent(int leftIdx, double dx) {
           final next = computeBidirectionalAdjacentResize(
@@ -396,12 +409,12 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                       ? 'Artist'
                       : 'Album Name',
                   width: albumNameW,
-                  isActive: sortField == AlbumSortField.title ||
+                  isActive:
+                      sortField == AlbumSortField.title ||
                       sortField == AlbumSortField.artist,
                   ascending: sortAscending,
-                  onTap: () => notifier.toggleAlbumColumnSort(
-                    AlbumSortField.title,
-                  ),
+                  onTap: () =>
+                      notifier.toggleAlbumColumnSort(AlbumSortField.title),
                 ),
                 ResizableTableColumn(
                   dividerKey: const Key('albums_divider_release_duration'),
@@ -418,9 +431,8 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                   width: effDurW,
                   isActive: sortField == AlbumSortField.duration,
                   ascending: sortAscending,
-                  onTap: () => notifier.toggleAlbumColumnSort(
-                    AlbumSortField.duration,
-                  ),
+                  onTap: () =>
+                      notifier.toggleAlbumColumnSort(AlbumSortField.duration),
                 ),
               ],
             ),

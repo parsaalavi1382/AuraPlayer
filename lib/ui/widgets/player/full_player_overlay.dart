@@ -1,7 +1,9 @@
 part of '../player_bars.dart';
 
 class FullScreenPlayerSheet extends ConsumerStatefulWidget {
-  const FullScreenPlayerSheet({super.key});
+  final SidePanelTab? initialPanel;
+
+  const FullScreenPlayerSheet({super.key, this.initialPanel});
 
   @override
   ConsumerState<FullScreenPlayerSheet> createState() =>
@@ -9,8 +11,8 @@ class FullScreenPlayerSheet extends ConsumerStatefulWidget {
 }
 
 class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
-  SidePanelTab? _activePanel;
-  SidePanelTab _lastPanel = SidePanelTab.lyrics;
+  late SidePanelTab? _activePanel = widget.initialPanel;
+  late SidePanelTab _lastPanel = widget.initialPanel ?? SidePanelTab.lyrics;
 
   void _togglePanel(SidePanelTab tab) {
     setState(() {
@@ -23,19 +25,37 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
     });
   }
 
+  void _navigateToAlbumFromPlayer(Track track) {
+    ref.read(detailNavigationProvider.notifier).openAlbum(
+          track.albumKey,
+          enableHeroTransition: false,
+          skipEntranceAnimation: true,
+        );
+    Navigator.of(context).pop();
+  }
+
   Widget _buildTitleAndArtist(AuraPalette palette, Track? track) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          track?.title ?? 'No track playing',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: track != null ? () => _navigateToAlbumFromPlayer(track) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: HoverableLinkText(
+              key: const Key('fs_track_title_link'),
+              text: track?.title ?? 'No track playing',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+              ),
+              onTap: track != null
+                  ? () => _navigateToAlbumFromPlayer(track)
+                  : null,
+            ),
           ),
         ),
         const SizedBox(height: 4),
@@ -424,6 +444,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                             seekBar: seekBar,
                             transportRow: transportRow,
                             utilityActionRow: utilityActionRow,
+                            onNavigateToAlbum: _navigateToAlbumFromPlayer,
                           );
                         }
 
@@ -434,6 +455,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                           seekBar: seekBar,
                           transportRow: transportRow,
                           utilityActionRow: utilityActionRow,
+                          onNavigateToAlbum: _navigateToAlbumFromPlayer,
                         );
                       },
                     ),

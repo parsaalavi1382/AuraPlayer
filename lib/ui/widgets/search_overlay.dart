@@ -6,8 +6,11 @@ import '../../models/library_groups.dart';
 import '../../models/playlist.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
+import '../views/album_detail_view.dart';
 import '../views/artists_view.dart';
 import 'artwork_widget.dart';
+import 'search/search_track_tile.dart';
+import 'selection_action_bar.dart';
 
 /// Ranks [items] matching `python/ui/views/search_view.py` `rank_items`:
 /// 1. Case-insensitive prefix match (`startsWith`)
@@ -127,41 +130,65 @@ class _MobileSearchPageState extends ConsumerState<MobileSearchPage> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    return Scaffold(
-      backgroundColor: palette.bg,
-      appBar: AppBar(
-        backgroundColor: palette.surface,
-        titleSpacing: 0,
-        title: TextField(
-          key: const Key('mobile_search_text_field'),
-          controller: _controller,
-          focusNode: _focusNode,
-          autofocus: true,
-          style: TextStyle(color: palette.textPrimary, fontSize: 15),
-          decoration: InputDecoration(
-            hintText: 'Search tracks, artists, albums, genres...',
-            hintStyle: TextStyle(color: palette.textSecondary, fontSize: 14),
-            border: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          ),
-          onChanged: (val) => setState(() => _query = val),
+    final isMultiSelect = ref.watch(
+      trackSelectionProvider.select((s) => s.isActive),
+    );
+    final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
+    final matchedTrackPaths = rankSearchItems<Track>(
+      tracks,
+      _query,
+      (t) => t.title,
+    ).map((t) => t.path).toList(growable: false);
+
+    return PopScope(
+      canPop: !isMultiSelect,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && isMultiSelect) {
+          ref.read(trackSelectionProvider.notifier).clear();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: palette.bg,
+        appBar: isMultiSelect
+            ? TrackSelectionBar(availablePaths: matchedTrackPaths)
+            : AppBar(
+                backgroundColor: palette.surface,
+                titleSpacing: 0,
+                title: TextField(
+                  key: const Key('mobile_search_text_field'),
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  autofocus: true,
+                  style: TextStyle(color: palette.textPrimary, fontSize: 15),
+                  decoration: InputDecoration(
+                    hintText: 'Search tracks, artists, albums, genres...',
+                    hintStyle:
+                        TextStyle(color: palette.textSecondary, fontSize: 14),
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onChanged: (val) => setState(() => _query = val),
+                ),
+                actions: [
+                  if (_query.isNotEmpty)
+                    IconButton(
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: palette.textSecondary,
+                      ),
+                      onPressed: () {
+                        _controller.clear();
+                        setState(() => _query = '');
+                        _focusNode.requestFocus();
+                      },
+                    ),
+                ],
+              ),
+        body: _CategorizedSearchResults(
+          query: _query,
+          isDesktop: false,
+          onItemSelected: () => Navigator.of(context).pop(),
         ),
-        actions: [
-          if (_query.isNotEmpty)
-            IconButton(
-              icon: Icon(Icons.close_rounded, color: palette.textSecondary),
-              onPressed: () {
-                _controller.clear();
-                setState(() => _query = '');
-                _focusNode.requestFocus();
-              },
-            ),
-        ],
-      ),
-      body: _CategorizedSearchResults(
-        query: _query,
-        isDesktop: false,
-        onItemSelected: () => Navigator.of(context).pop(),
       ),
     );
   }
@@ -192,6 +219,58 @@ class _CategorizedSearchResultsState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.query != widget.query) {
       _expandedSections.clear();
+    }
+  }
+
+  void _openDetailFromSearch(BuildContext context, AlbumGroup album) {
+    if (widget.isDesktop) {
+      widget.onItemSelected();
+      ref.read(detailNavigationProvider.notifier).openAlbum(
+            album.albumKey,
+            enableHeroTransition: false,
+          );
+    } else {
+      final palette = context.auraColors;
+      Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 320),
+          reverseTransitionDuration: const Duration(milliseconds: 260),
+          pageBuilder: (routeCtx, _, _) => Scaffold(
+            backgroundColor: palette.bg,
+            body: AlbumDetailView(
+              albumKey: album.albumKey,
+              enableHeroTransition: false,
+              skipEntranceAnimation: false,
+              onBack: () => Navigator.of(routeCtx).pop(),
+              onNavigateToAlbums: () {
+                Navigator.of(routeCtx).popUntil((route) => route.isFirst);
+                ref.read(detailNavigationProvider.notifier).openAlbum(
+                      album.albumKey,
+                      enableHeroTransition: false,
+                      skipEntranceAnimation: true,
+                    );
+              },
+            ),
+          ),
+          transitionsBuilder: (_, animation, _, child) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            );
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(-0.08, 0.0),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        ),
+      );
     }
   }
 
@@ -249,8 +328,18 @@ class _CategorizedSearchResultsState
       );
     }
 
+    final matchedTrackPaths =
+        matchedTracks.map((t) => t.path).toList(growable: false);
+    final selection = ref.watch(trackSelectionProvider);
+
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        widget.isDesktop ? 16 : 92.0 + bottomSafe,
+      ),
       shrinkWrap: widget.isDesktop,
       children: [
         if (matchedTracks.isNotEmpty)
@@ -259,19 +348,39 @@ class _CategorizedSearchResultsState
             items: matchedTracks,
             itemBuilder: (track) {
               final isCurrent = playback.currentTrackPath == track.path;
-              return _SearchTrackRow(
+              return SearchTrackTile(
                 track: track,
                 query: q,
                 isDesktop: widget.isDesktop,
                 isCurrent: isCurrent,
                 isPlaying: isCurrent && playback.isPlaying,
+                isFavorited: lib.favoritePaths.contains(track.path),
+                isMultiSelectMode: selection.isActive,
+                isMultiSelected: selection.isSelected(track.path),
+                visibleTrackPaths: matchedTrackPaths,
                 onPlay: () {
-                  final paths = matchedTracks.map((t) => t.path).toList();
                   ref.read(playbackControllerProvider).playAll(
-                        paths,
+                        matchedTrackPaths,
                         shuffle: playback.shuffle,
                         startTrackPath: track.path,
                       );
+                },
+                onOpenAlbum: () {
+                  final album = albums.cast<AlbumGroup?>().firstWhere(
+                        (a) => a?.albumKey == track.albumKey,
+                        orElse: () => null,
+                      );
+                  if (album != null) {
+                    _openDetailFromSearch(context, album);
+                  } else {
+                    if (widget.isDesktop) {
+                      widget.onItemSelected();
+                    }
+                    ref.read(detailNavigationProvider.notifier).openAlbum(
+                          track.albumKey,
+                          enableHeroTransition: false,
+                        );
+                  }
                 },
               );
             },
@@ -284,7 +393,7 @@ class _CategorizedSearchResultsState
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
               leading: ArtistAvatarCollage(artist: artist, size: 40),
-              title: _HighlightedText(
+              title: SearchHighlightedText(
                 text: artist.name,
                 query: q,
                 baseStyle: TextStyle(
@@ -318,7 +427,7 @@ class _CategorizedSearchResultsState
                 size: 40,
                 borderRadius: 6,
               ),
-              title: _HighlightedText(
+              title: SearchHighlightedText(
                 text: album.albumName,
                 query: q,
                 baseStyle: TextStyle(
@@ -334,12 +443,7 @@ class _CategorizedSearchResultsState
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: palette.textSecondary, fontSize: 12),
               ),
-              onTap: () {
-                ref.read(playbackControllerProvider).playAll(
-                      album.tracks.map((t) => t.path).toList(),
-                    );
-                widget.onItemSelected();
-              },
+              onTap: () => _openDetailFromSearch(context, album),
             ),
           ),
         if (matchedGenres.isNotEmpty)
@@ -358,7 +462,7 @@ class _CategorizedSearchResultsState
                   color: palette.accent,
                 ),
               ),
-              title: _HighlightedText(
+              title: SearchHighlightedText(
                 text: genre.name,
                 query: q,
                 baseStyle: TextStyle(
@@ -396,7 +500,7 @@ class _CategorizedSearchResultsState
                   color: palette.accent,
                 ),
               ),
-              title: _HighlightedText(
+              title: SearchHighlightedText(
                 text: pl.name,
                 query: q,
                 baseStyle: TextStyle(
@@ -472,169 +576,6 @@ class _CategorizedSearchResultsState
             ),
         ],
       ),
-    );
-  }
-}
-
-class _SearchTrackRow extends StatefulWidget {
-  final Track track;
-  final String query;
-  final bool isDesktop;
-  final bool isCurrent;
-  final bool isPlaying;
-  final VoidCallback onPlay;
-
-  const _SearchTrackRow({
-    required this.track,
-    required this.query,
-    required this.isDesktop,
-    required this.isCurrent,
-    required this.isPlaying,
-    required this.onPlay,
-  });
-
-  @override
-  State<_SearchTrackRow> createState() => _SearchTrackRowState();
-}
-
-class _SearchTrackRowState extends State<_SearchTrackRow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.isDesktop ? null : widget.onPlay,
-        onDoubleTap: widget.isDesktop ? widget.onPlay : null,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: widget.isCurrent
-                ? palette.surfaceSelected
-                : (_hovered ? palette.surfaceHover : Colors.transparent),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            children: [
-              MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  onTap: widget.onPlay,
-                  child: ArtworkWidget(
-                    track: widget.track,
-                    size: 42,
-                    borderRadius: 6,
-                    isPlayingOverlay: widget.isPlaying,
-                    isHoverPlayOverlay:
-                        widget.isDesktop && _hovered && !widget.isPlaying,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _HighlightedText(
-                      text: widget.track.title,
-                      query: widget.query,
-                      baseStyle: TextStyle(
-                        color: widget.isCurrent
-                            ? palette.accent
-                            : palette.textPrimary,
-                        fontWeight: widget.isCurrent
-                            ? FontWeight.w700
-                            : FontWeight.w600,
-                        fontSize: 13.5,
-                      ),
-                      accentColor: palette.accent,
-                    ),
-                    const SizedBox(height: 2),
-                    _HighlightedText(
-                      text: widget.track.artistsDisplay,
-                      query: widget.query,
-                      baseStyle: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 12,
-                      ),
-                      accentColor: palette.accent,
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                formatTrackDuration(widget.track.duration),
-                style: TextStyle(color: palette.textSecondary, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HighlightedText extends StatelessWidget {
-  final String text;
-  final String query;
-  final TextStyle baseStyle;
-  final Color accentColor;
-
-  const _HighlightedText({
-    required this.text,
-    required this.query,
-    required this.baseStyle,
-    required this.accentColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final q = query.trim();
-    if (q.isEmpty) {
-      return Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: baseStyle,
-      );
-    }
-
-    final lowerText = text.toLowerCase();
-    final lowerQ = q.toLowerCase();
-    final spans = <TextSpan>[];
-    var start = 0;
-
-    while (true) {
-      final idx = lowerText.indexOf(lowerQ, start);
-      if (idx < 0) {
-        if (start < text.length) {
-          spans.add(TextSpan(text: text.substring(start), style: baseStyle));
-        }
-        break;
-      }
-      if (idx > start) {
-        spans.add(TextSpan(text: text.substring(start, idx), style: baseStyle));
-      }
-      spans.add(
-        TextSpan(
-          text: text.substring(idx, idx + q.length),
-          style: baseStyle.copyWith(
-            color: accentColor,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-      start = idx + q.length;
-    }
-
-    return RichText(
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      text: TextSpan(children: spans),
     );
   }
 }

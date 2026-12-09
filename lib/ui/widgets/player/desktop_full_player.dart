@@ -12,6 +12,7 @@ class _DesktopFullPlayerLayout extends StatelessWidget {
   final Widget seekBar;
   final Widget transportRow;
   final Widget utilityActionRow;
+  final ValueChanged<Track> onNavigateToAlbum;
 
   const _DesktopFullPlayerLayout({
     required this.constraints,
@@ -22,6 +23,7 @@ class _DesktopFullPlayerLayout extends StatelessWidget {
     required this.seekBar,
     required this.transportRow,
     required this.utilityActionRow,
+    required this.onNavigateToAlbum,
   });
 
   @override
@@ -71,6 +73,7 @@ class _DesktopFullPlayerLayout extends StatelessWidget {
                         transparentBackground: true,
                         showHeader: false,
                         isVisible: activePanel == SidePanelTab.queue,
+                        onNavigateToAlbum: onNavigateToAlbum,
                       ),
                     ),
                   ),
