@@ -1,0 +1,345 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/providers/app_providers.dart';
+import '../../models/player_state_model.dart';
+import '../theme/aura_theme.dart';
+
+/// Settings view: Music Folders, Theme Selector (4 palettes), and Artist Separators.
+class SettingsView extends ConsumerStatefulWidget {
+  const SettingsView({super.key});
+
+  @override
+  ConsumerState<SettingsView> createState() => _SettingsViewState();
+}
+
+class _SettingsViewState extends ConsumerState<SettingsView> {
+  late List<String> _draftSeparators;
+  late List<String> _draftDisabled;
+  bool _draftDirty = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final settings = ref.read(libraryProvider).settings;
+    _draftSeparators = List<String>.of(settings.artistSeparators);
+    _draftDisabled = List<String>.of(settings.disabledSeparators);
+  }
+
+  void _syncDraftIfClean(AppSettings settings) {
+    if (_draftDirty) return;
+    _draftSeparators = List<String>.of(settings.artistSeparators);
+    _draftDisabled = List<String>.of(settings.disabledSeparators);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.auraColors;
+    final lib = ref.watch(libraryProvider);
+    final notifier = ref.read(libraryProvider.notifier);
+    _syncDraftIfClean(lib.settings);
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          'MUSIC FOLDERS',
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.accent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed:
+                  lib.isScanning ? null : notifier.selectAndScanMusicFolder,
+              icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+              label: const Text('Select Music Folder'),
+            ),
+            if (lib.settings.musicFolders.isNotEmpty) ...[
+              OutlinedButton.icon(
+                key: const Key('settings_sync_now_button'),
+                onPressed: lib.isScanning
+                    ? null
+                    : () async {
+                        final summary = await notifier.rescanAllFolders();
+                        if (!context.mounted || summary == null) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Sync complete: ${summary.totalFound} tracks checked (${summary.added} added, ${summary.updated} updated).',
+                            ),
+                          ),
+                        );
+                      },
+                icon: const Icon(Icons.sync_rounded, size: 18),
+                label: const Text('Sync Now'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('settings_full_rescan_button'),
+                onPressed: lib.isScanning
+                    ? null
+                    : () async {
+                        final summary = await notifier.fullRescanAllFolders();
+                        if (!context.mounted || summary == null) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Full rescan complete: ${summary.totalFound} tracks scanned (${summary.updated} updated, ${summary.added} added).',
+                            ),
+                          ),
+                        );
+                      },
+                icon: const Icon(Icons.manage_search_rounded, size: 18),
+                label: const Text('Full Rescan'),
+              ),
+            ],
+          ],
+        ),
+        if (lib.isScanning) ...[
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            value: lib.scanTotal > 0 ? lib.scanCurrent / lib.scanTotal : null,
+            minHeight: 3,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            lib.scanTotal > 0
+                ? 'Scanning ${lib.scanCurrent}/${lib.scanTotal}: ${lib.scanCurrentFile}'
+                : 'Scanning folders...',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: palette.textSecondary, fontSize: 12),
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (lib.settings.musicFolders.isEmpty)
+          Text(
+            'No folders added yet.',
+            style: TextStyle(color: palette.textSecondary, fontSize: 13),
+          )
+        else
+          ...lib.settings.musicFolders.map(
+            (folder) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(Icons.folder_rounded, color: palette.accent),
+                title: Text(
+                  folder,
+                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                ),
+                trailing: IconButton(
+                  icon: Icon(Icons.delete_outline, color: palette.danger),
+                  tooltip: 'Remove folder from library',
+                  onPressed: () => notifier.removeMusicFolder(folder),
+                ),
+              ),
+            ),
+          ),
+
+        const SizedBox(height: 28),
+        Text(
+          'VISUAL THEME',
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: AuraPalette.all.map((p) {
+            final selected = lib.settings.theme == p.key;
+            return ChoiceChip(
+              label: Text(p.label),
+              selected: selected,
+              onSelected: (_) => notifier.setTheme(p.key),
+            );
+          }).toList(),
+        ),
+
+        const SizedBox(height: 28),
+        Text(
+          'MULTI-ARTIST SEPARATORS',
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Active separators automatically split collaborating artists during folder scans.',
+          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ..._draftSeparators.map((sep) {
+              final enabled = !_draftDisabled.contains(sep);
+              final canDelete = _draftSeparators.length > 1;
+              return InputChip(
+                label: Text(sep),
+                selected: enabled,
+                onSelected: (_) {
+                  setState(() {
+                    _draftDirty = true;
+                    if (_draftDisabled.contains(sep)) {
+                      _draftDisabled.remove(sep);
+                    } else {
+                      _draftDisabled.add(sep);
+                    }
+                  });
+                },
+                deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                deleteButtonTooltipMessage: canDelete
+                    ? 'Remove separator'
+                    : 'At least one separator is required',
+                onDeleted: canDelete
+                    ? () {
+                        setState(() {
+                          _draftDirty = true;
+                          _draftSeparators.remove(sep);
+                          _draftDisabled.remove(sep);
+                        });
+                      }
+                    : null,
+              );
+            }),
+            ActionChip(
+              key: const Key('settings_add_separator_button'),
+              avatar: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('Add'),
+              tooltip: 'Add artist separator',
+              onPressed: () => _showAddSeparatorDialog(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            FilledButton.icon(
+              key: const Key('settings_save_separators_button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.accent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: (!_draftDirty || lib.isScanning)
+                  ? null
+                  : () async {
+                      final summary = await notifier.applyArtistSeparators(
+                        separators: _draftSeparators,
+                        disabled: _draftDisabled,
+                      );
+                      if (!context.mounted) return;
+                      setState(() => _draftDirty = false);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            summary != null
+                                ? 'Separators saved & ${summary.totalFound} tracks rescanned.'
+                                : 'Artist separators saved.',
+                          ),
+                        ),
+                      );
+                    },
+              icon: const Icon(Icons.save_rounded, size: 18),
+              label: const Text('Save'),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              key: const Key('settings_reset_separators_button'),
+              onPressed: lib.isScanning
+                  ? null
+                  : () {
+                      setState(() {
+                        _draftSeparators = List<String>.of(
+                          kDefaultArtistSeparators,
+                        );
+                        _draftDisabled = <String>[];
+                        _draftDirty = true;
+                      });
+                    },
+              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+              label: const Text('Reset'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showAddSeparatorDialog(BuildContext context) async {
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => const _AddSeparatorDialog(),
+    );
+    if (value != null &&
+        value.trim().isNotEmpty &&
+        !_draftSeparators.contains(value)) {
+      setState(() {
+        _draftDirty = true;
+        _draftSeparators.add(value);
+      });
+    }
+  }
+}
+
+class _AddSeparatorDialog extends StatefulWidget {
+  const _AddSeparatorDialog();
+
+  @override
+  State<_AddSeparatorDialog> createState() => _AddSeparatorDialogState();
+}
+
+class _AddSeparatorDialogState extends State<_AddSeparatorDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Artist Separator'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: 'e.g. ft., feat., ;, &',
+          border: OutlineInputBorder(),
+        ),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          child: const Text('Add'),
+        ),
+      ],
+    );
+  }
+}

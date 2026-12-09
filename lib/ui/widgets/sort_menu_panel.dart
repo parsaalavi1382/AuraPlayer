@@ -80,16 +80,20 @@ class _SortMenuContentState<T> extends State<SortMenuContent<T>> {
                         : palette.textSecondary,
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    widget.labelBuilder(field),
-                    style: TextStyle(
-                      color: _draftField == field
-                          ? palette.accent
-                          : palette.textPrimary,
-                      fontSize: widget.compact ? 13.5 : 14,
-                      fontWeight: _draftField == field
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+                  Expanded(
+                    child: Text(
+                      widget.labelBuilder(field),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _draftField == field
+                            ? palette.accent
+                            : palette.textPrimary,
+                        fontSize: widget.compact ? 13.5 : 14,
+                        fontWeight: _draftField == field
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
                     ),
                   ),
                 ],
@@ -122,16 +126,20 @@ class _SortMenuContentState<T> extends State<SortMenuContent<T>> {
                             : palette.textSecondary,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        'Ascending',
-                        style: TextStyle(
-                          color: _draftAscending
-                              ? palette.accent
-                              : palette.textPrimary,
-                          fontSize: 13.5,
-                          fontWeight: _draftAscending
-                              ? FontWeight.w600
-                              : FontWeight.w400,
+                      Flexible(
+                        child: Text(
+                          'Ascending',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _draftAscending
+                                ? palette.accent
+                                : palette.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: _draftAscending
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
                         ),
                       ),
                     ],
@@ -163,16 +171,20 @@ class _SortMenuContentState<T> extends State<SortMenuContent<T>> {
                             : palette.textSecondary,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        'Descending',
-                        style: TextStyle(
-                          color: !_draftAscending
-                              ? palette.accent
-                              : palette.textPrimary,
-                          fontSize: 13.5,
-                          fontWeight: !_draftAscending
-                              ? FontWeight.w600
-                              : FontWeight.w400,
+                      Flexible(
+                        child: Text(
+                          'Descending',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: !_draftAscending
+                                ? palette.accent
+                                : palette.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: !_draftAscending
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
                         ),
                       ),
                     ],

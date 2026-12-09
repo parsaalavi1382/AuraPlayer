@@ -264,6 +264,19 @@ extension LibrarySettingsPreferences on LibraryNotifier {
     );
   }
 
+  Future<void> setPlaylistSort(PlaylistSortField field, bool ascending) async {
+    if (currentState.settings.playlistSortField == field &&
+        currentState.settings.playlistSortAscending == ascending) {
+      return;
+    }
+    await persistSettings(
+      currentState.settings.copyWith(
+        playlistSortField: field,
+        playlistSortAscending: ascending,
+      ),
+    );
+  }
+
   Future<void> setSidePanelWidth(double width) {
     final clamped = width.clamp(kMinSidePanelWidth, kMaxSidePanelWidth);
     if ((currentState.settings.sidePanelWidth - clamped).abs() < 0.5) {

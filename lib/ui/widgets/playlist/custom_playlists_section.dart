@@ -1,0 +1,391 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/providers/app_providers.dart';
+import '../../../models/player_state_model.dart';
+import '../../../models/playlist.dart';
+import '../../../models/track.dart';
+import '../../theme/aura_theme.dart';
+import '../library/library_toolbar.dart';
+import '../sort_menu_panel.dart';
+import 'playlist_cover_artwork.dart';
+
+/// Sliver-based `CUSTOM PLAYLISTS` section:
+/// - Header row with `CUSTOM PLAYLISTS`, muted count (`N playlists`), and a
+///   compact Apply-gated sort trigger (`Name`, `Recently Created`, `Track Count`).
+/// - Polished full-width dashed-border empty state with `+ Create Playlist` CTA.
+/// - Responsive `SliverGrid` matching `Albums` / `Genres` / `Artists` card
+///   breakpoints (`maxCrossAxisExtent: 190`, `16px` spacing) with `1:1` square
+///   cover artwork / initial placeholder, bold title, and muted track count.
+class CustomPlaylistsSection extends StatelessWidget {
+  final List<Playlist> playlists;
+  final bool isDesktop;
+  final GlobalKey sortButtonKey;
+  final PlaylistSortField sortField;
+  final bool sortAscending;
+  final void Function(PlaylistSortField field, bool ascending) onApplySort;
+  final VoidCallback onCreatePlaylist;
+  final Track? Function(String path) trackByPath;
+
+  const CustomPlaylistsSection({
+    super.key,
+    required this.playlists,
+    required this.isDesktop,
+    required this.sortButtonKey,
+    required this.sortField,
+    required this.sortAscending,
+    required this.onApplySort,
+    required this.onCreatePlaylist,
+    required this.trackByPath,
+  });
+
+  static String sortFieldLabel(PlaylistSortField field) => switch (field) {
+        PlaylistSortField.name => 'Name',
+        PlaylistSortField.recentlyCreated => 'Recently Created',
+        PlaylistSortField.trackCount => 'Track Count',
+      };
+
+  void _openSortMenu(BuildContext context) {
+    if (isDesktop) {
+      showAnchoredSortPopover<PlaylistSortField>(
+        context: context,
+        anchorKey: sortButtonKey,
+        fields: PlaylistSortField.values,
+        labelBuilder: sortFieldLabel,
+        initialField: sortField,
+        initialAscending: sortAscending,
+        onApply: onApplySort,
+      );
+    } else {
+      showSortBottomSheet<PlaylistSortField>(
+        context: context,
+        fields: PlaylistSortField.values,
+        labelBuilder: sortFieldLabel,
+        initialField: sortField,
+        initialAscending: sortAscending,
+        onApply: onApplySort,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.auraColors;
+    final count = playlists.length;
+    final countLabel = '$count ${count == 1 ? 'playlist' : 'playlists'}';
+
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'CUSTOM PLAYLISTS',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        countLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textSecondary.withValues(alpha: 0.75),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                LibrarySortTriggerButton(
+                  triggerKey: sortButtonKey,
+                  label: sortFieldLabel(sortField),
+                  ascending: sortAscending,
+                  onTap: () => _openSortMenu(context),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (playlists.isEmpty)
+          SliverToBoxAdapter(
+            child: _EmptyCustomPlaylistsCard(onCreatePlaylist: onCreatePlaylist),
+          )
+        else
+          SliverGrid(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 190,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 0.76,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final playlist = playlists[index];
+                final coverTracks =
+                    resolvePlaylistCoverTracks(playlist, trackByPath);
+                return _CustomPlaylistGridCard(
+                  playlist: playlist,
+                  coverTracks: coverTracks,
+                );
+              },
+              childCount: playlists.length,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _EmptyCustomPlaylistsCard extends StatelessWidget {
+  final VoidCallback onCreatePlaylist;
+
+  const _EmptyCustomPlaylistsCard({required this.onCreatePlaylist});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.auraColors;
+    return CustomPaint(
+      key: const Key('custom_playlists_empty_state'),
+      painter: _DashedRoundedBorderPainter(
+        color: palette.border.withValues(alpha: 0.9),
+        radius: 12.0,
+      ),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+        decoration: BoxDecoration(
+          color: palette.surface.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.queue_music_rounded,
+              size: 38,
+              color: palette.textSecondary.withValues(alpha: 0.65),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'No custom playlists yet',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Create a playlist to organize your favorite tracks',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12.5,
+              ),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              key: const Key('empty_create_playlist_button'),
+              style: OutlinedButton.styleFrom(
+                shape: const StadiumBorder(),
+                side: BorderSide(color: palette.border),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+              ),
+              onPressed: onCreatePlaylist,
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: const Text(
+                'Create Playlist',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomPlaylistGridCard extends ConsumerStatefulWidget {
+  final Playlist playlist;
+  final List<Track> coverTracks;
+
+  const _CustomPlaylistGridCard({
+    required this.playlist,
+    required this.coverTracks,
+  });
+
+  @override
+  ConsumerState<_CustomPlaylistGridCard> createState() =>
+      _CustomPlaylistGridCardState();
+}
+
+class _CustomPlaylistGridCardState
+    extends ConsumerState<_CustomPlaylistGridCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.auraColors;
+    final pl = widget.playlist;
+    final count = pl.trackPaths.length;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: InkWell(
+        key: Key('custom_playlist_card_${pl.id}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: pl.trackPaths.isNotEmpty
+            ? () => ref
+                .read(playbackControllerProvider)
+                .playAll(pl.trackPaths)
+            : null,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _hovered
+                  ? palette.accent.withValues(alpha: 0.45)
+                  : palette.border,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Center(
+                  child: Stack(
+                    children: [
+                      PlaylistCoverArtwork(
+                        playlist: pl,
+                        coverTracks: widget.coverTracks,
+                        borderRadius: 8,
+                      ),
+                      if (_hovered)
+                        Positioned(
+                          top: 6,
+                          right: 6,
+                          child: Material(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                              tooltip: 'Delete playlist',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 28,
+                                height: 28,
+                              ),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
+                              onPressed: () => ref
+                                  .read(libraryProvider.notifier)
+                                  .deletePlaylist(pl.id),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                pl.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13.5,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '$count ${count == 1 ? 'track' : 'tracks'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 11.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedRoundedBorderPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+
+  const _DashedRoundedBorderPainter({
+    required this.color,
+    required this.radius,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
+    const dashLen = 6.0;
+    const gapLen = 5.0;
+
+    for (final ui.PathMetric metric in path.computeMetrics()) {
+      double distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dashLen).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dashLen + gapLen;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRoundedBorderPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
+}

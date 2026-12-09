@@ -163,6 +163,21 @@ enum GenreViewMode {
   }
 }
 
+/// Sort fields supported by the Custom Playlists section.
+enum PlaylistSortField {
+  name,
+  recentlyCreated,
+  trackCount;
+
+  static PlaylistSortField fromName(String? raw) {
+    return switch (raw) {
+      'recentlyCreated' => PlaylistSortField.recentlyCreated,
+      'trackCount' => PlaylistSortField.trackCount,
+      _ => PlaylistSortField.name,
+    };
+  }
+}
+
 /// Default, minimum, and maximum widths for the Desktop side panel.
 const double kDefaultSidePanelWidth = 320.0;
 const double kMinSidePanelWidth = 280.0;
@@ -189,6 +204,8 @@ class AppSettings {
   final bool genreSortAscending;
   final double genreTrackCountColWidth;
   final double genreDurationColWidth;
+  final PlaylistSortField playlistSortField;
+  final bool playlistSortAscending;
   final double sidePanelWidth;
 
   const AppSettings({
@@ -211,6 +228,8 @@ class AppSettings {
     this.genreSortAscending = true,
     this.genreTrackCountColWidth = 120.0,
     this.genreDurationColWidth = 96.0,
+    this.playlistSortField = PlaylistSortField.name,
+    this.playlistSortAscending = true,
     this.sidePanelWidth = kDefaultSidePanelWidth,
   });
 
@@ -239,6 +258,8 @@ class AppSettings {
     bool? genreSortAscending,
     double? genreTrackCountColWidth,
     double? genreDurationColWidth,
+    PlaylistSortField? playlistSortField,
+    bool? playlistSortAscending,
     double? sidePanelWidth,
   }) {
     return AppSettings(
@@ -267,6 +288,9 @@ class AppSettings {
           genreTrackCountColWidth ?? this.genreTrackCountColWidth,
       genreDurationColWidth:
           genreDurationColWidth ?? this.genreDurationColWidth,
+      playlistSortField: playlistSortField ?? this.playlistSortField,
+      playlistSortAscending:
+          playlistSortAscending ?? this.playlistSortAscending,
       sidePanelWidth: sidePanelWidth ?? this.sidePanelWidth,
     );
   }

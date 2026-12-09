@@ -367,6 +367,11 @@ class AppDatabase {
         genreDurationColWidth:
             ((map['genre_duration_col_width'] as num?)?.toDouble() ?? 96.0)
                 .clamp(64.0, 180.0),
+        playlistSortField: PlaylistSortField.fromName(
+          map['playlist_sort_field'] as String?,
+        ),
+        playlistSortAscending:
+            (map['playlist_sort_ascending'] as bool?) ?? true,
         sidePanelWidth: ((map['side_panel_width'] as num?)?.toDouble() ??
                 kDefaultSidePanelWidth)
             .clamp(kMinSidePanelWidth, kMaxSidePanelWidth),
@@ -399,6 +404,8 @@ class AppDatabase {
         'genre_sort_ascending': settings.genreSortAscending,
         'genre_track_count_col_width': settings.genreTrackCountColWidth,
         'genre_duration_col_width': settings.genreDurationColWidth,
+        'playlist_sort_field': settings.playlistSortField.name,
+        'playlist_sort_ascending': settings.playlistSortAscending,
         'side_panel_width': settings.sidePanelWidth,
       }),
     );
