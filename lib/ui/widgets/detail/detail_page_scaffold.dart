@@ -26,7 +26,8 @@ class DetailPageScaffold extends ConsumerStatefulWidget {
   final Widget largeHeader;
   final Widget? stickyTableHeader;
   final double stickyTableHeaderHeight;
-  final Widget bodySliverOrList;
+  final Widget? bodySliverOrList;
+  final List<Widget>? bodySlivers;
   final bool bodyIsSliver;
   final List<Widget> desktopStickyActions;
   final bool isMultiSelectActive;
@@ -53,7 +54,8 @@ class DetailPageScaffold extends ConsumerStatefulWidget {
     required this.largeHeader,
     this.stickyTableHeader,
     this.stickyTableHeaderHeight = 36.0,
-    required this.bodySliverOrList,
+    this.bodySliverOrList,
+    this.bodySlivers,
     this.bodyIsSliver = false,
     this.desktopStickyActions = const [],
     required this.isMultiSelectActive,
@@ -172,10 +174,14 @@ class _DetailPageScaffoldState extends ConsumerState<DetailPageScaffold> {
               child: widget.stickyTableHeader!,
             ),
           ),
-        if (widget.bodyIsSliver)
-          widget.bodySliverOrList
-        else
-          SliverToBoxAdapter(child: widget.bodySliverOrList),
+        if (widget.bodySlivers != null)
+          ...widget.bodySlivers!
+        else if (widget.bodySliverOrList != null) ...[
+          if (widget.bodyIsSliver)
+            widget.bodySliverOrList!
+          else
+            SliverToBoxAdapter(child: widget.bodySliverOrList!),
+        ],
       ],
     );
 

@@ -5,6 +5,7 @@ import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
 import '../common/artist_links_text.dart';
+import '../common/genre_links_text.dart';
 import '../common/hoverable_link_text.dart';
 import '../tracks/desktop_track_context_menu.dart';
 import '../tracks/mobile_track_action_sheet.dart';
@@ -174,13 +175,16 @@ class _DesktopArtistTrackRowState extends ConsumerState<DesktopArtistTrackRow> {
               SizedBox(width: widget.dividerWidth),
               SizedBox(
                 width: widget.genreWidth,
-                child: Text(
-                  widget.track.genre.isNotEmpty ? widget.track.genre : '—',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 12.5,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: GenreLinksText(
+                    genre: widget.track.genre,
+                    interactive: !widget.isMultiSelectMode,
+                    enableHover: !widget.isMultiSelectMode,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
               ),

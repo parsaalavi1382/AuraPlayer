@@ -36,12 +36,18 @@ class SidePanelHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          SlidingSidePanelTabSwitcher(
-            queueCount: queueCount,
-            activeTab: activeTab,
-            onTabSelected: onTabSelected,
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: SlidingSidePanelTabSwitcher(
+                queueCount: queueCount,
+                activeTab: activeTab,
+                onTabSelected: onTabSelected,
+              ),
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 4),
           if (showClear)
             TextButton(
               style: TextButton.styleFrom(

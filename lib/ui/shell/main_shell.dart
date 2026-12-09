@@ -5,6 +5,7 @@ import '../../core/providers/app_providers.dart';
 import '../theme/aura_theme.dart';
 import '../views/album_detail_view.dart';
 import '../views/artist_detail_view.dart';
+import '../views/genre_detail_view.dart';
 import '../views/library_secondary_views.dart';
 import '../views/tracks_view.dart';
 import '../widgets/navigation/sliding_pill_nav_bar.dart';
@@ -236,6 +237,33 @@ class _MainShellState extends ConsumerState<MainShell> {
                         body: ArtistDetailView(
                           key: ValueKey<int>(entry.id),
                           artistName: artistName,
+                          topInset: 0.0,
+                          enableHeroTransition: enableHeroTransition,
+                          onBack: _popDetail,
+                        ),
+                      );
+                    },
+                  ),
+          GenreDetailRouteEntry(
+            :final genreName,
+            :final enableHeroTransition,
+          ) =>
+            isDesktop
+                ? GenreDetailView(
+                    key: ValueKey<int>(entry.id),
+                    genreName: genreName,
+                    topInset: 64.0,
+                    enableHeroTransition: enableHeroTransition,
+                    onBack: _popDetail,
+                  )
+                : Builder(
+                    builder: (ctx) {
+                      final palette = ctx.auraColors;
+                      return Scaffold(
+                        backgroundColor: palette.bg,
+                        body: GenreDetailView(
+                          key: ValueKey<int>(entry.id),
+                          genreName: genreName,
                           topInset: 0.0,
                           enableHeroTransition: enableHeroTransition,
                           onBack: _popDetail,

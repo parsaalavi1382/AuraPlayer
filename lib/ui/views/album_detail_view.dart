@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
-import '../../models/library_groups.dart';
 import '../../models/track.dart';
 import '../shell/main_shell.dart';
 import '../theme/aura_theme.dart';
@@ -89,15 +88,7 @@ class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final albums = ref.watch(albumGroupsProvider);
-
-    AlbumGroup? album;
-    for (final candidate in albums) {
-      if (candidate.albumKey == widget.albumKey) {
-        album = candidate;
-        break;
-      }
-    }
+    final album = ref.watch(albumGroupByKeyProvider(widget.albumKey));
 
     if (album == null) {
       return ColoredBox(
@@ -205,6 +196,7 @@ class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
               },
             )
           : null,
+      bodyIsSliver: true,
       bodySliverOrList: AlbumTrackTable(
         sortedTracks: sortedTracks,
         isDesktop: isDesktop,

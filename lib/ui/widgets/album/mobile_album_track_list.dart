@@ -24,43 +24,53 @@ class MobileAlbumTrackList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackStateProvider);
+    final currentTrackPath = ref.watch(
+      playbackStateProvider.select((s) => s.currentTrackPath),
+    );
+    final isPlaying = ref.watch(
+      playbackStateProvider.select((s) => s.isPlaying),
+    );
     final favorites = ref.watch(libraryProvider.select((s) => s.favoritePaths));
     final selection = ref.watch(trackSelectionProvider);
     final selNotifier = ref.read(trackSelectionProvider.notifier);
     final isMultiSelect = selection.isActive;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final entry in entries)
-          switch (entry) {
-            DiscHeaderEntry(:final discNumber) => DiscSectionDivider(
-                discNumber: discNumber,
-                isDesktop: false,
-              ),
-            TrackRowEntry(:final track) => _MobileAlbumTrackRow(
-                track: track,
-                isCurrent: playback.currentTrackPath == track.path,
-                isPlaying: playback.currentTrackPath == track.path &&
-                    playback.isPlaying,
-                isFavorited: favorites.contains(track.path),
-                isMultiSelectMode: isMultiSelect,
-                isMultiSelected: selection.isSelected(track.path),
-                onTap: () {
-                  if (isMultiSelect) {
-                    selNotifier.toggle(track.path);
-                  } else {
-                    onPlayTrack(track);
-                  }
-                },
-                onLongPress: () => selNotifier.toggle(track.path),
-                onToggleFavorite: () => ref
-                    .read(libraryProvider.notifier)
-                    .toggleFavorite(track.path),
-              ),
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverList.builder(
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
+            final entry = entries[index];
+            return switch (entry) {
+              DiscHeaderEntry(:final discNumber) => DiscSectionDivider(
+                  discNumber: discNumber,
+                  isDesktop: false,
+                ),
+              TrackRowEntry(:final track) => _MobileAlbumTrackRow(
+                  track: track,
+                  isCurrent: currentTrackPath == track.path,
+                  isPlaying: currentTrackPath == track.path && isPlaying,
+                  isFavorited: favorites.contains(track.path),
+                  isMultiSelectMode: isMultiSelect,
+                  isMultiSelected: selection.isSelected(track.path),
+                  onTap: () {
+                    if (isMultiSelect) {
+                      selNotifier.toggle(track.path);
+                    } else {
+                      onPlayTrack(track);
+                    }
+                  },
+                  onLongPress: () => selNotifier.toggle(track.path),
+                  onToggleFavorite: () => ref
+                      .read(libraryProvider.notifier)
+                      .toggleFavorite(track.path),
+                ),
+            };
           },
-        SizedBox(height: MediaQuery.viewPaddingOf(context).bottom + 92.0),
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(height: MediaQuery.viewPaddingOf(context).bottom + 92.0),
+        ),
       ],
     );
   }

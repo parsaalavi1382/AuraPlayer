@@ -10,6 +10,7 @@ import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artist/choose_artist_sheet.dart';
 import '../artwork_widget.dart';
+import '../genre/choose_genre_sheet.dart';
 import '../selection_action_bar.dart';
 import 'desktop_properties_window.dart';
 
@@ -219,6 +220,20 @@ Future<void> showMobileTrackActionSheet({
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
                   handleMobileGoToArtist(
+                    context: context,
+                    ref: ref,
+                    track: track,
+                    beforeNavigate: beforeNavigate,
+                    skipEntranceAnimation: skipEntranceAnimation,
+                  );
+                },
+              ),
+              _SheetActionTile(
+                icon: Icons.category_outlined,
+                label: 'Go to genre',
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  handleMobileGoToGenre(
                     context: context,
                     ref: ref,
                     track: track,

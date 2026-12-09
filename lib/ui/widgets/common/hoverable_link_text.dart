@@ -1,15 +1,17 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/aura_theme.dart';
 
 /// Desktop-friendly interactive text link:
 /// - On Desktop mouse hover (when [onTap] is non-null and [enableHover] is
-///   true), highlights text in [palette.accent], shows a dashed underline, and
+///   true), highlights text in [palette.accent], shows a solid underline, and
 ///   switches the cursor to [SystemMouseCursors.click].
-/// - On Mobile or when [onTap] is null, renders clean plain text (still
-///   tappable if [onTap] is provided).
+/// - Triggers immediately on primary pointer-up (with `< 10px` drag tolerance)
+///   while absorbing the tap from parent `InkWell`/`GestureDetector` rows so
+///   clicks never wait on a parent row's `onDoubleTap` timeout.
 class HoverableLinkText extends StatefulWidget {
   final String text;
   final TextStyle style;
@@ -36,6 +38,7 @@ class HoverableLinkText extends StatefulWidget {
 
 class _HoverableLinkTextState extends State<HoverableLinkText> {
   bool _hovered = false;
+  Offset? _downPosition;
 
   bool get _isDesktopPlatform =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -66,10 +69,26 @@ class _HoverableLinkTextState extends State<HoverableLinkText> {
 
     if (!interactive) return textWidget;
 
-    final tappable = GestureDetector(
+    final tappable = Listener(
       behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: textWidget,
+      onPointerDown: (event) {
+        if (event.buttons == kPrimaryButton || event.buttons == 0) {
+          _downPosition = event.position;
+        }
+      },
+      onPointerUp: (event) {
+        final start = _downPosition;
+        _downPosition = null;
+        if (start != null && (event.position - start).distance < 10.0) {
+          widget.onTap?.call();
+        }
+      },
+      onPointerCancel: (_) => _downPosition = null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: textWidget,
+      ),
     );
 
     if (!showHover) return tappable;

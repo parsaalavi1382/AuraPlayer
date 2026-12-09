@@ -2,6 +2,11 @@ import '../core/artist_splitter.dart';
 import 'player_state_model.dart';
 import 'track.dart';
 
+final Expando<double> _albumDurationCache = Expando<double>();
+final Expando<double> _artistDurationCache = Expando<double>();
+final Expando<double> _genreDurationCache = Expando<double>();
+final Expando<List<Track>> _genreCollageCache = Expando<List<Track>>();
+
 /// Derived grouping of tracks belonging to the same album (`album::primaryArtist`).
 /// Mirrors `AlbumGroup` from `python/ui/models/library_group_models.py`.
 class AlbumGroup {
@@ -19,8 +24,8 @@ class AlbumGroup {
     required this.tracks,
   });
 
-  double get totalDuration =>
-      tracks.fold(0.0, (sum, track) => sum + track.duration);
+  double get totalDuration => _albumDurationCache[this] ??=
+      tracks.fold<double>(0.0, (sum, track) => sum + track.duration);
 
   bool get hasArt =>
       tracks.any((t) => t.artworkPath != null || t.hasEmbeddedArt);
@@ -47,12 +52,9 @@ class AlbumGroup {
     final seen = <String>{};
     final result = <String>[];
     for (final t in tracks) {
-      if (t.genre.isNotEmpty) {
-        for (final raw in t.genre.split(',')) {
-          final trimmed = raw.trim();
-          if (trimmed.isNotEmpty && seen.add(trimmed.toLowerCase())) {
-            result.add(trimmed);
-          }
+      for (final g in splitGenres(t.genre)) {
+        if (seen.add(g.toLowerCase())) {
+          result.add(g);
         }
       }
     }
@@ -79,8 +81,8 @@ class ArtistGroup {
 
   int get trackCount => tracks.length;
 
-  double get totalDuration =>
-      tracks.fold(0.0, (sum, track) => sum + track.duration);
+  double get totalDuration => _artistDurationCache[this] ??=
+      tracks.fold<double>(0.0, (sum, track) => sum + track.duration);
 
   String? get representativeArtworkPath {
     for (final track in tracks) {
@@ -104,13 +106,16 @@ class GenreGroup {
 
   int get trackCount => tracks.length;
 
-  double get totalDuration =>
-      tracks.fold(0.0, (sum, track) => sum + track.duration);
+  double get totalDuration => _genreDurationCache[this] ??=
+      tracks.fold<double>(0.0, (sum, track) => sum + track.duration);
 
   /// Up to 4 representative artwork tracks from distinct albums in this genre
   /// that have valid cover artwork, ordered by each album's earliest library
   /// addition timestamp (`min(track.fileMtimeMs)` ascending).
-  List<Track> get collageArtworkTracks {
+  List<Track> get collageArtworkTracks =>
+      _genreCollageCache[this] ??= _computeCollageArtworkTracks();
+
+  List<Track> _computeCollageArtworkTracks() {
     // Group all tracks in this genre by distinct album name (case-insensitive).
     final byAlbum = <String, List<Track>>{};
     for (final t in tracks) {
@@ -201,6 +206,11 @@ List<AlbumGroup> buildAlbumGroups(List<Track> tracks) {
 
 /// Computes sorted `ArtistGroup` entries across all contributing artists.
 ///
+/// Indexes individual artist names parsed via `splitArtists` from **both**
+/// `track.artists` and `track.albumArtists` (ignoring empty and
+/// `'Unknown Artist'` placeholders), deduplicating each artist's track list by
+/// `track.path`.
+///
 /// Each artist's `collageArtworkTracks` is derived strictly from distinct
 /// albums where that artist is credited in `albumArtist` (split using
 /// [activeSeparators]), excluding coverless albums and ordered by each album's
@@ -210,22 +220,32 @@ List<ArtistGroup> buildArtistGroups(
   List<String> activeSeparators = kDefaultArtistSeparators,
 }) {
   final grouped = <String, List<Track>>{};
+  final seenPathsByArtist = <String, Set<String>>{};
   final canonicalNames = <String, String>{};
 
-  // Pre-group all library tracks by albumKey to compute each album's
-  // albumArtists, earliest library addition timestamp, and representative art.
-  final tracksByAlbum = <String, List<Track>>{};
-  for (final track in tracks) {
-    tracksByAlbum.putIfAbsent(track.albumKey, () => <Track>[]).add(track);
-    for (final artist in track.artists) {
-      final key = artist.trim().toLowerCase();
-      if (key.isEmpty) continue;
-      canonicalNames.putIfAbsent(key, () => artist.trim());
+  void addTrackForArtist(String rawName, Track track) {
+    final trimmed = rawName.trim();
+    final key = trimmed.toLowerCase();
+    if (key.isEmpty || key == 'unknown artist') return;
+    canonicalNames.putIfAbsent(key, () => trimmed);
+    final seen = seenPathsByArtist.putIfAbsent(key, () => <String>{});
+    if (seen.add(track.path)) {
       grouped.putIfAbsent(key, () => <Track>[]).add(track);
     }
   }
 
-  // Index eligible cover-bearing albums by normalized albumArtist key.
+  // Pre-group all library tracks by albumKey and index track.artists.
+  final tracksByAlbum = <String, List<Track>>{};
+  for (final track in tracks) {
+    tracksByAlbum.putIfAbsent(track.albumKey, () => <Track>[]).add(track);
+    if (track.artists.isNotEmpty) {
+      for (final artist in splitArtists(track.artists, activeSeparators)) {
+        addTrackForArtist(artist, track);
+      }
+    }
+  }
+
+  // Index album tracks & eligible cover-bearing albums by normalized albumArtist.
   final albumsByAlbumArtist = <String, List<(String, int, Track)>>{};
   for (final entry in tracksByAlbum.entries) {
     final albumTracks = entry.value;
@@ -246,10 +266,23 @@ List<ArtistGroup> buildArtistGroups(
       if (t.albumArtists.isNotEmpty) {
         final split = splitArtists(t.albumArtists, activeSeparators);
         for (final aa in split) {
-          final norm = aa.trim().toLowerCase();
+          final trimmed = aa.trim();
+          final norm = trimmed.toLowerCase();
           if (norm.isNotEmpty && norm != 'unknown artist') {
+            canonicalNames.putIfAbsent(norm, () => trimmed);
             albumArtistKeys.add(norm);
           }
+        }
+      }
+    }
+
+    // Union every track belonging to this album into each albumArtist's tracks.
+    for (final aaKey in albumArtistKeys) {
+      final seen = seenPathsByArtist.putIfAbsent(aaKey, () => <String>{});
+      final list = grouped.putIfAbsent(aaKey, () => <Track>[]);
+      for (final t in albumTracks) {
+        if (seen.add(t.path)) {
+          list.add(t);
         }
       }
     }
@@ -294,34 +327,48 @@ List<ArtistGroup> buildArtistGroups(
   return artists;
 }
 
+/// Normalizes a single genre token to Title Case to match `GenreGroup.name`.
+String normalizeGenreName(String input) {
+  return input
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
+      .join(' ');
+}
+
+/// Splits a raw comma-separated genre string into trimmed, deduplicated genre
+/// names (case-insensitive deduplication, preserving first-seen order).
+///
+/// Set [normalizeTitleCase] to `true` to match canonical `GenreGroup.name`
+/// values produced by [buildGenreGroups].
+List<String> splitGenres(
+  String rawGenre, {
+  bool normalizeTitleCase = false,
+}) {
+  if (rawGenre.trim().isEmpty) return const [];
+  final seen = <String>{};
+  final result = <String>[];
+  for (final raw in rawGenre.split(',')) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    if (seen.add(trimmed.toLowerCase())) {
+      result.add(normalizeTitleCase ? normalizeGenreName(trimmed) : trimmed);
+    }
+  }
+  return result;
+}
+
 /// Computes sorted `GenreGroup` entries with Title-Case normalization.
 List<GenreGroup> buildGenreGroups(List<Track> tracks) {
   final grouped = <String, List<Track>>{};
 
-  String toTitleCase(String input) {
-    return input
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
-        .join(' ');
-  }
-
   for (final track in tracks) {
-    if (track.genre.trim().isEmpty) {
+    final parts = splitGenres(track.genre, normalizeTitleCase: true);
+    if (parts.isEmpty) {
       grouped.putIfAbsent('Unknown Genre', () => <Track>[]).add(track);
     } else {
-      final parts = track.genre
-          .split(',')
-          .map((g) => g.trim())
-          .where((g) => g.isNotEmpty);
-      var added = false;
-      for (final g in parts) {
-        final normalized = toTitleCase(g);
+      for (final normalized in parts) {
         grouped.putIfAbsent(normalized, () => <Track>[]).add(track);
-        added = true;
-      }
-      if (!added) {
-        grouped.putIfAbsent('Unknown Genre', () => <Track>[]).add(track);
       }
     }
   }

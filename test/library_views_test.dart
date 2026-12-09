@@ -4,6 +4,7 @@ import 'package:auraplayer/core/providers/app_providers.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/widgets/navigation/sliding_pill_nav_bar.dart';
 import 'package:auraplayer/ui/widgets/player_bars.dart';
+import 'package:auraplayer/ui/widgets/search_overlay.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -397,10 +398,6 @@ void main() {
       expect(find.text('Collab Tape'), findsAtLeastNWidgets(1));
       // Album cards display album artist name(s) underneath each album title
       expect(find.text('Other Headliner'), findsAtLeastNWidgets(1));
-      expect(
-        find.byKey(const Key('artist_desktop_tracks_header')),
-        findsOneWidget,
-      );
 
       // Open nested AlbumDetailView from ArtistDetailView -> Back returns to ArtistDetailView
       await tester.tap(find.text('Star LP').first);
@@ -409,6 +406,22 @@ void main() {
       await tester.tap(find.byKey(const Key('album_detail_back_button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+
+      // Scroll down to verify the lazily virtualized Tracks table header
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('artist_desktop_tracks_header')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('artist_detail_scroll_view')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        find.byKey(const Key('artist_desktop_tracks_header')),
+        findsOneWidget,
+      );
 
       // Clicking matching origin tab ("Artists") returns to ArtistsView
       await tester.tap(
@@ -496,6 +509,256 @@ void main() {
       await tester.tap(find.byKey(const Key('artist_mobile_sort_button')));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Sort by'), findsOneWidget);
+    });
+
+    testWidgets(
+        'opens GenreDetailView (Desktop & Mobile) with track-only metadata, Genre cell links, and sidebar Hero return',
+        (tester) async {
+      setTestViewport(tester, const Size(1200, 800));
+      final db = await openTestDatabase(
+        tracks: const [
+          Track(
+            path: '/music/g1.mp3',
+            title: 'Synth Wave',
+            artists: ['Wave Maker'],
+            album: 'Neon Nights',
+            albumArtists: ['Wave Maker'],
+            genre: 'Synthpop',
+            duration: 210,
+          ),
+          Track(
+            path: '/music/g2.mp3',
+            title: 'Pulse Beat',
+            artists: ['Beat Maker'],
+            album: 'Midnight Drive',
+            albumArtists: ['Beat Maker'],
+            genre: 'Synthpop',
+            duration: 190,
+          ),
+        ],
+      );
+      await pumpAuraPlayerApp(tester, db);
+
+      // Click Genre cell directly in TracksView -> opens GenreDetailView
+      await tester.tap(find.text('Synthpop').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('genre_detail_play_button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('genre_detail_shuffle_button')),
+        findsOneWidget,
+      );
+      expect(find.text('2 Tracks • Total: 06:40'), findsOneWidget);
+      expect(find.text('Synth Wave'), findsOneWidget);
+      expect(find.text('Pulse Beat'), findsOneWidget);
+
+      // Switch to Genres tab in sidebar, open Synthpop with Hero, then click Genres sidebar tab to return
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DesktopSlidingPillSidebar),
+          matching: find.text('Genres'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Synthpop').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('genre_detail_play_button')), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DesktopSlidingPillSidebar),
+          matching: find.text('Genres'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('genre_detail_play_button')), findsNothing);
+    });
+
+    testWidgets(
+        'multi-genre Desktop GenreLinksText clicks individual genre and opens its GenreDetailView',
+        (tester) async {
+      setTestViewport(tester, const Size(1200, 800));
+      final db = await openTestDatabase(
+        tracks: const [
+          Track(
+            path: '/music/mg1.mp3',
+            title: 'Hybrid Anthem',
+            artists: ['Dual Artist'],
+            album: 'Crossover LP',
+            albumArtists: ['Dual Artist'],
+            genre: 'Pop, Synthpop',
+            duration: 210,
+          ),
+        ],
+      );
+      await pumpAuraPlayerApp(tester, db);
+
+      // Both individual genres are rendered separately; tapping Synthpop opens its GenreDetailView
+      expect(find.text('Pop'), findsOneWidget);
+      expect(find.text('Synthpop'), findsOneWidget);
+      await tester.tap(find.text('Synthpop'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('genre_detail_play_button')), findsOneWidget);
+      expect(find.text('1 Track • Total: 03:30'), findsOneWidget);
+      expect(find.text('Hybrid Anthem'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Mobile Go to genre opens Choose genre sheet for multi-genre tracks',
+        (tester) async {
+      setTestViewport(tester, const Size(430, 860));
+      final db = await openTestDatabase(
+        tracks: const [
+          Track(
+            path: '/music/mg_mob.mp3',
+            title: 'Mobile Hybrid',
+            artists: ['Dual Artist'],
+            album: 'Crossover LP',
+            albumArtists: ['Dual Artist'],
+            genre: 'Pop, Synthpop',
+            duration: 185,
+          ),
+        ],
+      );
+      await pumpAuraPlayerApp(tester, db);
+
+      // Open track '...' menu -> tap 'Go to genre' -> Choose genre sheet appears
+      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go to genre'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Choose genre'), findsOneWidget);
+      expect(find.text('Pop'), findsOneWidget);
+      expect(find.text('Synthpop'), findsOneWidget);
+
+      // Selecting 'Synthpop' opens GenreDetailView for Synthpop
+      await tester.tap(find.text('Synthpop'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('genre_detail_play_button')), findsOneWidget);
+      expect(find.text('Mobile Hybrid'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Mobile GenreDetailView lazily virtualizes 600+ tracks via SliverFixedExtentList',
+        (tester) async {
+      setTestViewport(tester, const Size(430, 860));
+      final largeTracks = List<Track>.generate(
+        600,
+        (i) => Track(
+          path: '/music/large_$i.mp3',
+          title: 'Track ${i.toString().padLeft(3, '0')}',
+          artists: ['Artist ${i % 10}'],
+          album: 'Album ${i % 20}',
+          albumArtists: ['Artist ${i % 10}'],
+          genre: 'Electronic',
+          duration: 180 + (i % 60),
+        ),
+      );
+      final db = await openTestDatabase(tracks: largeTracks);
+      await pumpAuraPlayerApp(tester, db);
+
+      // Open Track 000's '...' menu -> Go to genre -> Electronic
+      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go to genre'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('genre_detail_play_button')), findsOneWidget);
+      expect(find.text('Track 000'), findsOneWidget);
+      // Offscreen item #599 must NOT be eagerly built in the widget tree
+      expect(find.text('Track 599'), findsNothing);
+    });
+
+    testWidgets(
+        'indexes albumArtist-only artists in ArtistsView, SearchOverlay, and ArtistDetailView',
+        (tester) async {
+      setTestViewport(tester, const Size(1200, 800));
+      final db = await openTestDatabase(
+        tracks: const [
+          Track(
+            path: '/music/prod_1.mp3',
+            title: 'Producer Track One',
+            artists: ['Vocalist A'],
+            album: 'Curated LP',
+            albumArtists: ['Curator Producer'],
+            year: '2024',
+            genre: 'Electronic',
+            duration: 180,
+          ),
+          Track(
+            path: '/music/prod_2.mp3',
+            title: 'Producer Track Two',
+            artists: ['Vocalist B'],
+            album: 'Curated LP',
+            albumArtists: ['Curator Producer'],
+            year: '2024',
+            genre: 'Electronic',
+            duration: 120,
+          ),
+        ],
+      );
+      await pumpAuraPlayerApp(tester, db);
+
+      // 1. Verify Curator Producer appears in ArtistsView
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DesktopSlidingPillSidebar),
+          matching: find.text('Artists'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Curator Producer'), findsOneWidget);
+
+      // 2. Verify Curator Producer appears in Desktop SearchOverlay
+      await tester.enterText(
+        find.byType(TextField).first,
+        'Curator Producer',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(DesktopSearchOverlay),
+          matching: find.text('Curator Producer'),
+        ),
+        findsAtLeastNWidgets(1),
+      );
+
+      // 3. Tap Curator Producer from SearchOverlay -> opens ArtistDetailView
+      await tester
+          .tap(
+            find
+                .descendant(
+                  of: find.byType(DesktopSearchOverlay),
+                  matching: find.text('Curator Producer'),
+                )
+                .first,
+          )
+          .catchError((_) {});
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+      expect(find.text('2 Tracks • 1 Album • Total: 05:00'), findsOneWidget);
+      expect(find.text('Curated LP'), findsAtLeastNWidgets(1));
+      expect(find.text('Appears on'), findsNothing);
+
+      // 4. Play Artist plays both tracks from the curated album
+      await tester.tap(find.byKey(const Key('artist_detail_play_button')));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Producer Track One'), findsAtLeastNWidgets(2));
+
+      // Scroll down to verify both tracks are rendered in the Tracks section
+      await tester.scrollUntilVisible(
+        find.text('Producer Track Two'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('artist_detail_scroll_view')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(find.text('Producer Track Two'), findsOneWidget);
     });
   });
 }

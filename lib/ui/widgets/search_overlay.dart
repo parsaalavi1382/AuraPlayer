@@ -9,6 +9,7 @@ import '../theme/aura_theme.dart';
 import '../views/album_detail_view.dart';
 import '../views/artist_detail_view.dart';
 import '../views/artists_view.dart';
+import '../views/genre_detail_view.dart';
 import 'artwork_widget.dart';
 import 'common/artist_links_text.dart';
 import 'search/search_track_tile.dart';
@@ -531,10 +532,46 @@ class _CategorizedSearchResultsState
                 style: TextStyle(color: palette.textSecondary, fontSize: 12),
               ),
               onTap: () {
-                ref.read(playbackControllerProvider).playAll(
-                      genre.tracks.map((t) => t.path).toList(),
-                    );
-                widget.onItemSelected();
+                if (widget.isDesktop) {
+                  widget.onItemSelected();
+                  ref.read(detailNavigationProvider.notifier).openGenre(
+                        genre.name,
+                        enableHeroTransition: false,
+                      );
+                } else {
+                  Navigator.of(context).push(
+                    PageRouteBuilder<void>(
+                      transitionDuration: const Duration(milliseconds: 320),
+                      reverseTransitionDuration:
+                          const Duration(milliseconds: 260),
+                      pageBuilder: (routeCtx, _, _) => Scaffold(
+                        backgroundColor: palette.bg,
+                        body: GenreDetailView(
+                          genreName: genre.name,
+                          enableHeroTransition: false,
+                          onBack: () => Navigator.of(routeCtx).pop(),
+                        ),
+                      ),
+                      transitionsBuilder: (_, animation, _, child) {
+                        final curved = CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutCubic,
+                          reverseCurve: Curves.easeInCubic,
+                        );
+                        return FadeTransition(
+                          opacity: curved,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(-0.08, 0.0),
+                              end: Offset.zero,
+                            ).animate(curved),
+                            child: child,
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                }
               },
             ),
           ),

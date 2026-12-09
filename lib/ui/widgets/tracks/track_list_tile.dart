@@ -169,11 +169,16 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
               SizedBox(width: widget.dividerWidth),
               SizedBox(
                 width: widget.genreWidth,
-                child: Text(
-                  widget.track.genre.isEmpty ? '—' : widget.track.genre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: GenreLinksText(
+                    genre: widget.track.genre,
+                    interactive: !widget.isMultiSelectMode,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
                 ),
               ),
               SizedBox(width: widget.dividerWidth),

@@ -79,23 +79,6 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
     });
   }
 
-  List<Track> _sortTracks(List<Track> tracks) {
-    final sorted = List<Track>.of(tracks);
-    sorted.sort((a, b) {
-      final cmp = switch (_sortField) {
-        TrackSortField.title => compareLibraryStrings(a.title, b.title),
-        TrackSortField.artist =>
-          compareLibraryStrings(a.artistsDisplay, b.artistsDisplay),
-        TrackSortField.album => compareLibraryStrings(a.album, b.album),
-        TrackSortField.genre => compareLibraryStrings(a.genre, b.genre),
-        TrackSortField.duration => a.duration.compareTo(b.duration),
-      };
-      if (cmp == 0) return compareLibraryStrings(a.title, b.title);
-      return _sortAscending ? cmp : -cmp;
-    });
-    return sorted;
-  }
-
   void _playArtist(List<Track> tracks, {required bool shuffle}) {
     final paths = tracks.map((t) => t.path).toList(growable: false);
     if (paths.isEmpty) return;
@@ -128,17 +111,8 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final artists = ref.watch(artistGroupsProvider);
-    final allAlbums = ref.watch(albumGroupsProvider);
     final targetKey = widget.artistName.trim().toLowerCase();
-
-    ArtistGroup? artist;
-    for (final candidate in artists) {
-      if (candidate.name.trim().toLowerCase() == targetKey) {
-        artist = candidate;
-        break;
-      }
-    }
+    final artist = ref.watch(artistGroupByKeyProvider(targetKey));
 
     if (artist == null) {
       return ColoredBox(
@@ -174,30 +148,22 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
     }
 
     final resolvedArtist = artist;
-    final artistTrackPaths = resolvedArtist.tracks.map((t) => t.path).toSet();
-    final primaryAlbums = <AlbumGroup>[];
-    final appearsOnAlbums = <AlbumGroup>[];
-
-    for (final album in allAlbums) {
-      // Exclude un-albumed standalone tracks ("Unknown Album") from album shelves.
-      final normAlbumName = album.albumName.trim().toLowerCase();
-      if (normAlbumName.isEmpty || normAlbumName == 'unknown album') continue;
-
-      final isPrimary = album.albumArtists.any(
-        (a) => a.trim().toLowerCase() == targetKey,
-      );
-      if (isPrimary) {
-        primaryAlbums.add(album);
-      } else if (album.tracks.any((t) => artistTrackPaths.contains(t.path))) {
-        appearsOnAlbums.add(album);
-      }
-    }
+    final albumShelves = ref.watch(artistDetailAlbumsProvider(targetKey));
+    final primaryAlbums = albumShelves.primary;
+    final appearsOnAlbums = albumShelves.appearsOn;
 
     final AlbumGroup? firstAlbum = primaryAlbums.isNotEmpty
         ? primaryAlbums.first
         : (appearsOnAlbums.isNotEmpty ? appearsOnAlbums.first : null);
-    final sortedTracks = _sortTracks(resolvedArtist.tracks);
-    final sortedPaths = sortedTracks.map((t) => t.path).toList(growable: false);
+    final sortedResult = ref.watch(
+      sortedArtistTracksProvider((
+        entityKey: targetKey,
+        sortField: _sortField,
+        sortAscending: _sortAscending,
+      )),
+    );
+    final sortedTracks = sortedResult.tracks;
+    final sortedPaths = sortedResult.paths;
     final isMultiSelect = ref.watch(
       trackSelectionProvider.select((s) => s.isActive),
     );
@@ -259,45 +225,47 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
           }
         },
       ),
-      bodySliverOrList: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DetailAlbumCollection(
+      bodySlivers: [
+        SliverToBoxAdapter(
+          child: DetailAlbumCollection(
             key: const Key('artist_albums_section'),
             title: 'Albums',
             albums: primaryAlbums,
             isDesktop: isDesktop,
             onAlbumTap: _openAlbumFromArtist,
           ),
-          DetailAlbumCollection(
+        ),
+        SliverToBoxAdapter(
+          child: DetailAlbumCollection(
             key: const Key('artist_appears_on_section'),
             title: 'Appears on',
             albums: appearsOnAlbums,
             isDesktop: isDesktop,
             onAlbumTap: _openAlbumFromArtist,
           ),
-          ArtistTrackTable(
-            key: _tracksSectionKey,
-            sortedTracks: sortedTracks,
-            isDesktop: isDesktop,
-            sortField: _sortField,
-            sortAscending: _sortAscending,
-            onToggleColumnSort: _toggleColumnSort,
-            onApplySort: (field, asc) {
-              setState(() {
-                _sortField = field;
-                _sortAscending = asc;
-              });
-            },
-            onPlayTrack: (track) => _playTrack(track, sortedTracks),
-            onOpenTrackAlbum: (track) {
-              ref
-                  .read(detailNavigationProvider.notifier)
-                  .openAlbum(track.albumKey, enableHeroTransition: false);
-            },
-          ),
-        ],
-      ),
+        ),
+        ArtistTrackTable(
+          sectionHeaderKey: _tracksSectionKey,
+          sortedTracks: sortedTracks,
+          sortedPaths: sortedPaths,
+          isDesktop: isDesktop,
+          sortField: _sortField,
+          sortAscending: _sortAscending,
+          onToggleColumnSort: _toggleColumnSort,
+          onApplySort: (field, asc) {
+            setState(() {
+              _sortField = field;
+              _sortAscending = asc;
+            });
+          },
+          onPlayTrack: (track) => _playTrack(track, sortedTracks),
+          onOpenTrackAlbum: (track) {
+            ref
+                .read(detailNavigationProvider.notifier)
+                .openAlbum(track.albumKey, enableHeroTransition: false);
+          },
+        ),
+      ],
     );
   }
 }

@@ -7,6 +7,7 @@ import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/common/artist_links_text.dart';
+import '../widgets/common/genre_links_text.dart';
 import '../widgets/common/hoverable_link_text.dart';
 import '../widgets/tracks/desktop_track_context_menu.dart';
 import '../widgets/tracks/mobile_track_action_sheet.dart';

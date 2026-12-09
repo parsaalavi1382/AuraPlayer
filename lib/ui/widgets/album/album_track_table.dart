@@ -216,7 +216,12 @@ class _AlbumTrackTableState extends ConsumerState<AlbumTrackTable> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final playback = ref.watch(playbackStateProvider);
+    final currentTrackPath = ref.watch(
+      playbackStateProvider.select((s) => s.currentTrackPath),
+    );
+    final isPlaying = ref.watch(
+      playbackStateProvider.select((s) => s.isPlaying),
+    );
     final favorites = ref.watch(libraryProvider.select((s) => s.favoritePaths));
     final selection = ref.watch(trackSelectionProvider);
     final selNotifier = ref.read(trackSelectionProvider.notifier);
@@ -226,12 +231,14 @@ class _AlbumTrackTableState extends ConsumerState<AlbumTrackTable> {
     final entries = buildAlbumDisplayEntries(widget.sortedTracks);
 
     if (entries.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(32),
-        child: Center(
-          child: Text(
-            'No tracks in this album',
-            style: TextStyle(color: palette.textSecondary, fontSize: 13),
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Center(
+            child: Text(
+              'No tracks in this album',
+              style: TextStyle(color: palette.textSecondary, fontSize: 13),
+            ),
           ),
         ),
       );
@@ -245,10 +252,10 @@ class _AlbumTrackTableState extends ConsumerState<AlbumTrackTable> {
     }
 
     // Desktop table with optional ResizableTableHeaderRow
-    return LayoutBuilder(
+    return SliverLayoutBuilder(
       builder: (context, constraints) {
         final cols = computeAlbumTableColumns(
-          totalWidth: constraints.maxWidth,
+          totalWidth: constraints.crossAxisExtent,
           genreWidth: widget.genreWidth ?? _genreWidth,
           durationWidth: widget.durationWidth ?? _durationWidth,
         );
@@ -256,66 +263,72 @@ class _AlbumTrackTableState extends ConsumerState<AlbumTrackTable> {
         final effGenreW = cols.genreW;
         final effDurW = cols.durationW;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        return SliverMainAxisGroup(
+          slivers: [
             if (widget.showHeader)
-              DesktopAlbumTableHeaderBar(
-                genreWidth: effGenreW,
-                durationWidth: effDurW,
-                onColumnsResized: (g, d) {
-                  setState(() {
-                    _genreWidth = g;
-                    _durationWidth = d;
-                  });
-                },
+              SliverToBoxAdapter(
+                child: DesktopAlbumTableHeaderBar(
+                  genreWidth: effGenreW,
+                  durationWidth: effDurW,
+                  onColumnsResized: (g, d) {
+                    setState(() {
+                      _genreWidth = g;
+                      _durationWidth = d;
+                    });
+                  },
+                ),
               ),
-            for (final entry in entries)
-              switch (entry) {
-                DiscHeaderEntry(:final discNumber) => DiscSectionDivider(
-                    discNumber: discNumber,
-                    isDesktop: true,
-                  ),
-                TrackRowEntry(:final track) => DesktopAlbumTrackRow(
-                    track: track,
-                    numberWidth: _kNumberColW,
-                    titleWidth: titleW,
-                    genreWidth: effGenreW,
-                    durationWidth: effDurW,
-                    dividerWidth: _kDividerW,
-                    trailingWidth: _kTrailingHeartW,
-                    isCurrent: playback.currentTrackPath == track.path,
-                    isPlaying: playback.currentTrackPath == track.path &&
-                        playback.isPlaying,
-                    isFocused: _focusedTrackPath == track.path,
-                    isMultiSelectMode: isMultiSelect,
-                    isMultiSelected: selection.isSelected(track.path),
-                    isFavorited: favorites.contains(track.path),
-                    onSelect: () {
-                      final keys = HardwareKeyboard.instance.logicalKeysPressed;
-                      final isCtrl =
-                          keys.contains(LogicalKeyboardKey.controlLeft) ||
-                              keys.contains(LogicalKeyboardKey.controlRight) ||
-                              keys.contains(LogicalKeyboardKey.metaLeft) ||
-                              keys.contains(LogicalKeyboardKey.metaRight);
-                      final isShift =
-                          keys.contains(LogicalKeyboardKey.shiftLeft) ||
-                              keys.contains(LogicalKeyboardKey.shiftRight);
-                      if (isShift) {
-                        selNotifier.selectRange(track.path, visiblePaths);
-                      } else if (isCtrl || isMultiSelect) {
-                        selNotifier.toggle(track.path);
-                      } else {
-                        setState(() => _focusedTrackPath = track.path);
-                      }
-                    },
-                    onPlay: () => widget.onPlayTrack(track),
-                    onToggleFavorite: () => ref
-                        .read(libraryProvider.notifier)
-                        .toggleFavorite(track.path),
-                  ),
+            SliverList.builder(
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return switch (entry) {
+                  DiscHeaderEntry(:final discNumber) => DiscSectionDivider(
+                      discNumber: discNumber,
+                      isDesktop: true,
+                    ),
+                  TrackRowEntry(:final track) => DesktopAlbumTrackRow(
+                      track: track,
+                      numberWidth: _kNumberColW,
+                      titleWidth: titleW,
+                      genreWidth: effGenreW,
+                      durationWidth: effDurW,
+                      dividerWidth: _kDividerW,
+                      trailingWidth: _kTrailingHeartW,
+                      isCurrent: currentTrackPath == track.path,
+                      isPlaying: currentTrackPath == track.path && isPlaying,
+                      isFocused: _focusedTrackPath == track.path,
+                      isMultiSelectMode: isMultiSelect,
+                      isMultiSelected: selection.isSelected(track.path),
+                      isFavorited: favorites.contains(track.path),
+                      onSelect: () {
+                        final keys =
+                            HardwareKeyboard.instance.logicalKeysPressed;
+                        final isCtrl =
+                            keys.contains(LogicalKeyboardKey.controlLeft) ||
+                                keys.contains(LogicalKeyboardKey.controlRight) ||
+                                keys.contains(LogicalKeyboardKey.metaLeft) ||
+                                keys.contains(LogicalKeyboardKey.metaRight);
+                        final isShift =
+                            keys.contains(LogicalKeyboardKey.shiftLeft) ||
+                                keys.contains(LogicalKeyboardKey.shiftRight);
+                        if (isShift) {
+                          selNotifier.selectRange(track.path, visiblePaths);
+                        } else if (isCtrl || isMultiSelect) {
+                          selNotifier.toggle(track.path);
+                        } else {
+                          setState(() => _focusedTrackPath = track.path);
+                        }
+                      },
+                      onPlay: () => widget.onPlayTrack(track),
+                      onToggleFavorite: () => ref
+                          .read(libraryProvider.notifier)
+                          .toggleFavorite(track.path),
+                    ),
+                };
               },
-            const SizedBox(height: 24),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
         );
       },

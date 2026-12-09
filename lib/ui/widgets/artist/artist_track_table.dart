@@ -9,14 +9,19 @@ import '../library/resizable_table_header.dart';
 import '../sort_menu_panel.dart';
 import 'artist_track_table_row.dart';
 
-/// Sortable & resizable Tracks section for `ArtistDetailView`:
+/// Sortable & resizable Tracks sliver section for `ArtistDetailView` and
+/// `GenreDetailView`:
+/// - Uses true `SliverMainAxisGroup` + `SliverFixedExtentList.builder` so
+///   500–5,000+ track lists render only visible rows at 60/120fps.
 /// - **Desktop:** Title-Case sortable & resizable column header (`Title` with
 ///   4-state Title/Artist cycle, `Album`, `Genre`, `Duration`, plus trailing
 ///   Heart alignment slot) and multi-select row highlighting.
 /// - **Mobile:** Section header with full-blue Sort button opening
-///   [showSortBottomSheet] + mobile rows (`Album • Duration`, Heart, `...`).
+///   [showSortBottomSheet] + virtualized mobile rows (`Artist • Duration` or
+///   subtitle, Heart, `...`).
 class ArtistTrackTable extends ConsumerStatefulWidget {
   final List<Track> sortedTracks;
+  final List<String>? sortedPaths;
   final bool isDesktop;
   final TrackSortField sortField;
   final bool sortAscending;
@@ -24,10 +29,12 @@ class ArtistTrackTable extends ConsumerStatefulWidget {
   final void Function(TrackSortField field, bool ascending) onApplySort;
   final ValueChanged<Track> onPlayTrack;
   final ValueChanged<Track> onOpenTrackAlbum;
+  final GlobalKey? sectionHeaderKey;
 
   const ArtistTrackTable({
     super.key,
     required this.sortedTracks,
+    this.sortedPaths,
     required this.isDesktop,
     required this.sortField,
     required this.sortAscending,
@@ -35,6 +42,7 @@ class ArtistTrackTable extends ConsumerStatefulWidget {
     required this.onApplySort,
     required this.onPlayTrack,
     required this.onOpenTrackAlbum,
+    this.sectionHeaderKey,
   });
 
   @override
@@ -49,6 +57,8 @@ class _ArtistTrackTableState extends ConsumerState<ArtistTrackTable> {
 
   static const double _kTrailingHeartW = 48.0;
   static const double _kDividerW = 12.0;
+  static const double _kMobileRowExtent = 60.0;
+  static const double _kDesktopRowExtent = 56.0;
 
   static String _sortLabel(TrackSortField field) => switch (field) {
         TrackSortField.title => 'Title',
@@ -61,107 +71,124 @@ class _ArtistTrackTableState extends ConsumerState<ArtistTrackTable> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final playback = ref.watch(playbackStateProvider);
+    final currentTrackPath = ref.watch(
+      playbackStateProvider.select((s) => s.currentTrackPath),
+    );
+    final isPlaying = ref.watch(
+      playbackStateProvider.select((s) => s.isPlaying),
+    );
     final favorites = ref.watch(libraryProvider.select((s) => s.favoritePaths));
     final selection = ref.watch(trackSelectionProvider);
     final selNotifier = ref.read(trackSelectionProvider.notifier);
     final isMultiSelect = selection.isActive;
-    final visiblePaths =
-        widget.sortedTracks.map((t) => t.path).toList(growable: false);
 
     if (widget.sortedTracks.isEmpty) {
-      return const SizedBox.shrink();
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
+    final visiblePaths = widget.sortedPaths ??
+        widget.sortedTracks.map((t) => t.path).toList(growable: false);
+
     if (!widget.isDesktop) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 12, 6),
-            child: Row(
-              children: [
-                Text(
-                  'Tracks',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-                const Spacer(),
-                InkWell(
-                  key: const Key('artist_mobile_sort_button'),
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => showSortBottomSheet<TrackSortField>(
-                    context: context,
-                    fields: TrackSortField.values,
-                    labelBuilder: _sortLabel,
-                    initialField: widget.sortField,
-                    initialAscending: widget.sortAscending,
-                    onApply: widget.onApplySort,
-                  ),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          widget.sortAscending
-                              ? Icons.arrow_upward_rounded
-                              : Icons.arrow_downward_rounded,
-                          size: 15,
-                          color: palette.accent,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          _sortLabel(widget.sortField),
-                          style: TextStyle(
-                            color: palette.accent,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+      return SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              key: widget.sectionHeaderKey,
+              padding: const EdgeInsets.fromLTRB(16, 4, 12, 6),
+              child: Row(
+                children: [
+                  Text(
+                    'Tracks',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
                     ),
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  InkWell(
+                    key: const Key('artist_mobile_sort_button'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => showSortBottomSheet<TrackSortField>(
+                      context: context,
+                      fields: TrackSortField.values,
+                      labelBuilder: _sortLabel,
+                      initialField: widget.sortField,
+                      initialAscending: widget.sortAscending,
+                      onApply: widget.onApplySort,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            widget.sortAscending
+                                ? Icons.arrow_upward_rounded
+                                : Icons.arrow_downward_rounded,
+                            size: 15,
+                            color: palette.accent,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _sortLabel(widget.sortField),
+                            style: TextStyle(
+                              color: palette.accent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          for (final track in widget.sortedTracks)
-            MobileArtistTrackRow(
-              track: track,
-              isCurrent: playback.currentTrackPath == track.path,
-              isPlaying:
-                  playback.currentTrackPath == track.path && playback.isPlaying,
-              isMultiSelectMode: isMultiSelect,
-              isMultiSelected: selection.isSelected(track.path),
-              isFavorited: favorites.contains(track.path),
-              onTap: () {
-                if (isMultiSelect) {
-                  selNotifier.toggle(track.path);
-                } else {
-                  widget.onPlayTrack(track);
-                }
-              },
-              onLongPress: () => selNotifier.toggle(track.path),
-              onToggleFavorite: () => ref
-                  .read(libraryProvider.notifier)
-                  .toggleFavorite(track.path),
-              onAlbumTap: () => widget.onOpenTrackAlbum(track),
-            ),
-          const SizedBox(height: 24),
+          SliverFixedExtentList.builder(
+            itemExtent: _kMobileRowExtent,
+            itemCount: widget.sortedTracks.length,
+            itemBuilder: (context, index) {
+              final track = widget.sortedTracks[index];
+              return MobileArtistTrackRow(
+                track: track,
+                isCurrent: currentTrackPath == track.path,
+                isPlaying: currentTrackPath == track.path && isPlaying,
+                isMultiSelectMode: isMultiSelect,
+                isMultiSelected: selection.isSelected(track.path),
+                isFavorited: favorites.contains(track.path),
+                onTap: () {
+                  if (isMultiSelect) {
+                    selNotifier.toggle(track.path);
+                  } else {
+                    widget.onPlayTrack(track);
+                  }
+                },
+                onLongPress: () => selNotifier.toggle(track.path),
+                onToggleFavorite: () => ref
+                    .read(libraryProvider.notifier)
+                    .toggleFavorite(track.path),
+                onAlbumTap: () => widget.onOpenTrackAlbum(track),
+              );
+            },
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
       );
     }
 
-    return LayoutBuilder(
+    return SliverLayoutBuilder(
       builder: (context, constraints) {
-        final rawUsable =
-            constraints.maxWidth - 40.0 - (_kDividerW * 3) - _kTrailingHeartW;
+        final rawUsable = constraints.crossAxisExtent -
+            40.0 -
+            (_kDividerW * 3) -
+            _kTrailingHeartW;
         final usableW = rawUsable > 0 ? rawUsable : 0.0;
 
         final maxAlbum = (usableW - 180.0 - 90.0 - 64.0).clamp(0.0, 280.0);
@@ -202,113 +229,127 @@ class _ArtistTrackTableState extends ConsumerState<ArtistTrackTable> {
         final titleColLabel =
             widget.sortField == TrackSortField.artist ? 'Artist' : 'Title';
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
-              child: Text(
-                'Tracks',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
+        return SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                key: widget.sectionHeaderKey,
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                child: Text(
+                  'Tracks',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
                 ),
               ),
             ),
-            Container(
-              key: const Key('artist_desktop_tracks_header'),
-              height: 36,
-              padding: const EdgeInsets.fromLTRB(24, 0, 16, 0),
-              decoration: BoxDecoration(
-                color: palette.bg,
-                border: Border(
-                  top: BorderSide(color: palette.border.withValues(alpha: 0.6)),
-                  bottom: BorderSide(color: palette.border),
+            SliverToBoxAdapter(
+              child: Container(
+                key: const Key('artist_desktop_tracks_header'),
+                height: 36,
+                padding: const EdgeInsets.fromLTRB(24, 0, 16, 0),
+                decoration: BoxDecoration(
+                  color: palette.bg,
+                  border: Border(
+                    top: BorderSide(color: palette.border.withValues(alpha: 0.6)),
+                    bottom: BorderSide(color: palette.border),
+                  ),
+                ),
+                child: ResizableTableHeaderRow(
+                  onResizeAdjacent: resizeAdjacent,
+                  trailing: const SizedBox(width: _kTrailingHeartW),
+                  columns: [
+                    ResizableTableColumn(
+                      dividerKey:
+                          const Key('artist_tracks_divider_title_album'),
+                      label: titleColLabel,
+                      width: titleW,
+                      isActive: isTitleOrArtist,
+                      ascending: widget.sortAscending,
+                      onTap: () =>
+                          widget.onToggleColumnSort(TrackSortField.title),
+                    ),
+                    ResizableTableColumn(
+                      dividerKey:
+                          const Key('artist_tracks_divider_album_genre'),
+                      label: 'Album',
+                      width: effAlbumW,
+                      isActive: widget.sortField == TrackSortField.album,
+                      ascending: widget.sortAscending,
+                      onTap: () =>
+                          widget.onToggleColumnSort(TrackSortField.album),
+                    ),
+                    ResizableTableColumn(
+                      dividerKey:
+                          const Key('artist_tracks_divider_genre_duration'),
+                      label: 'Genre',
+                      width: effGenreW,
+                      isActive: widget.sortField == TrackSortField.genre,
+                      ascending: widget.sortAscending,
+                      onTap: () =>
+                          widget.onToggleColumnSort(TrackSortField.genre),
+                    ),
+                    ResizableTableColumn(
+                      label: 'Duration',
+                      width: effDurW,
+                      isActive: widget.sortField == TrackSortField.duration,
+                      ascending: widget.sortAscending,
+                      onTap: () =>
+                          widget.onToggleColumnSort(TrackSortField.duration),
+                    ),
+                  ],
                 ),
               ),
-              child: ResizableTableHeaderRow(
-                onResizeAdjacent: resizeAdjacent,
-                trailing: const SizedBox(width: _kTrailingHeartW),
-                columns: [
-                  ResizableTableColumn(
-                    dividerKey: const Key('artist_tracks_divider_title_album'),
-                    label: titleColLabel,
-                    width: titleW,
-                    isActive: isTitleOrArtist,
-                    ascending: widget.sortAscending,
-                    onTap: () => widget.onToggleColumnSort(TrackSortField.title),
-                  ),
-                  ResizableTableColumn(
-                    dividerKey: const Key('artist_tracks_divider_album_genre'),
-                    label: 'Album',
-                    width: effAlbumW,
-                    isActive: widget.sortField == TrackSortField.album,
-                    ascending: widget.sortAscending,
-                    onTap: () => widget.onToggleColumnSort(TrackSortField.album),
-                  ),
-                  ResizableTableColumn(
-                    dividerKey:
-                        const Key('artist_tracks_divider_genre_duration'),
-                    label: 'Genre',
-                    width: effGenreW,
-                    isActive: widget.sortField == TrackSortField.genre,
-                    ascending: widget.sortAscending,
-                    onTap: () => widget.onToggleColumnSort(TrackSortField.genre),
-                  ),
-                  ResizableTableColumn(
-                    label: 'Duration',
-                    width: effDurW,
-                    isActive: widget.sortField == TrackSortField.duration,
-                    ascending: widget.sortAscending,
-                    onTap: () =>
-                        widget.onToggleColumnSort(TrackSortField.duration),
-                  ),
-                ],
-              ),
             ),
-            for (final track in widget.sortedTracks)
-              DesktopArtistTrackRow(
-                track: track,
-                titleWidth: titleW,
-                albumWidth: effAlbumW,
-                genreWidth: effGenreW,
-                durationWidth: effDurW,
-                dividerWidth: _kDividerW,
-                trailingWidth: _kTrailingHeartW,
-                isCurrent: playback.currentTrackPath == track.path,
-                isPlaying: playback.currentTrackPath == track.path &&
-                    playback.isPlaying,
-                isFocused: _focusedTrackPath == track.path,
-                isMultiSelectMode: isMultiSelect,
-                isMultiSelected: selection.isSelected(track.path),
-                isFavorited: favorites.contains(track.path),
-                onSelect: () {
-                  final keys = HardwareKeyboard.instance.logicalKeysPressed;
-                  final isCtrl =
-                      keys.contains(LogicalKeyboardKey.controlLeft) ||
-                          keys.contains(LogicalKeyboardKey.controlRight) ||
-                          keys.contains(LogicalKeyboardKey.metaLeft) ||
-                          keys.contains(LogicalKeyboardKey.metaRight);
-                  final isShift =
-                      keys.contains(LogicalKeyboardKey.shiftLeft) ||
-                          keys.contains(LogicalKeyboardKey.shiftRight);
-                  if (isShift) {
-                    selNotifier.selectRange(track.path, visiblePaths);
-                  } else if (isCtrl || isMultiSelect) {
-                    selNotifier.toggle(track.path);
-                  } else {
-                    setState(() => _focusedTrackPath = track.path);
-                  }
-                },
-                onPlay: () => widget.onPlayTrack(track),
-                onAlbumTap: () => widget.onOpenTrackAlbum(track),
-                onToggleFavorite: () => ref
-                    .read(libraryProvider.notifier)
-                    .toggleFavorite(track.path),
-              ),
-            const SizedBox(height: 24),
+            SliverFixedExtentList.builder(
+              itemExtent: _kDesktopRowExtent,
+              itemCount: widget.sortedTracks.length,
+              itemBuilder: (context, index) {
+                final track = widget.sortedTracks[index];
+                return DesktopArtistTrackRow(
+                  track: track,
+                  titleWidth: titleW,
+                  albumWidth: effAlbumW,
+                  genreWidth: effGenreW,
+                  durationWidth: effDurW,
+                  dividerWidth: _kDividerW,
+                  trailingWidth: _kTrailingHeartW,
+                  isCurrent: currentTrackPath == track.path,
+                  isPlaying: currentTrackPath == track.path && isPlaying,
+                  isFocused: _focusedTrackPath == track.path,
+                  isMultiSelectMode: isMultiSelect,
+                  isMultiSelected: selection.isSelected(track.path),
+                  isFavorited: favorites.contains(track.path),
+                  onSelect: () {
+                    final keys = HardwareKeyboard.instance.logicalKeysPressed;
+                    final isCtrl =
+                        keys.contains(LogicalKeyboardKey.controlLeft) ||
+                            keys.contains(LogicalKeyboardKey.controlRight) ||
+                            keys.contains(LogicalKeyboardKey.metaLeft) ||
+                            keys.contains(LogicalKeyboardKey.metaRight);
+                    final isShift =
+                        keys.contains(LogicalKeyboardKey.shiftLeft) ||
+                            keys.contains(LogicalKeyboardKey.shiftRight);
+                    if (isShift) {
+                      selNotifier.selectRange(track.path, visiblePaths);
+                    } else if (isCtrl || isMultiSelect) {
+                      selNotifier.toggle(track.path);
+                    } else {
+                      setState(() => _focusedTrackPath = track.path);
+                    }
+                  },
+                  onPlay: () => widget.onPlayTrack(track),
+                  onAlbumTap: () => widget.onOpenTrackAlbum(track),
+                  onToggleFavorite: () => ref
+                      .read(libraryProvider.notifier)
+                      .toggleFavorite(track.path),
+                );
+              },
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
         );
       },

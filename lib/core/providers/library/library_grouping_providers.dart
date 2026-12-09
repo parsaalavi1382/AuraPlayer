@@ -1,24 +1,57 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/artist_splitter.dart';
 import '../../../models/library_groups.dart';
 import '../../../models/playlist.dart';
+import '../../../models/track.dart';
 import 'library_sort_filter_providers.dart';
 import 'library_tracks_provider.dart';
+
+/// Cache key for memoized detail-page track sorting.
+typedef DetailTrackSortKey = ({
+  String entityKey,
+  TrackSortField sortField,
+  bool sortAscending,
+});
+
+/// Cached sorted tracks + pre-extracted paths list for a detail view.
+typedef SortedTracksResult = ({List<Track> tracks, List<String> paths});
+
+List<Track> _sortTracksForDetail(
+  List<Track> tracks,
+  TrackSortField sortField,
+  bool sortAscending,
+) {
+  final sorted = List<Track>.of(tracks);
+  sorted.sort((a, b) {
+    final cmp = switch (sortField) {
+      TrackSortField.title => compareLibraryStrings(a.title, b.title),
+      TrackSortField.artist => compareLibraryStrings(
+        a.artistsDisplay,
+        b.artistsDisplay,
+      ),
+      TrackSortField.album => compareLibraryStrings(a.album, b.album),
+      TrackSortField.genre => compareLibraryStrings(a.genre, b.genre),
+      TrackSortField.duration => a.duration.compareTo(b.duration),
+    };
+    if (cmp == 0) return compareLibraryStrings(a.title, b.title);
+    return sortAscending ? cmp : -cmp;
+  });
+  return sorted;
+}
 
 /// Derived album groupings (`album::primaryArtist`), sorted by persistent
 /// Albums tab sort field & direction.
 final albumGroupsProvider = Provider<List<AlbumGroup>>((ref) {
   final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
-  final sortField =
-      ref.watch(libraryProvider.select((s) => s.settings.albumSortField));
-  final sortAscending =
-      ref.watch(libraryProvider.select((s) => s.settings.albumSortAscending));
-  final albums = buildAlbumGroups(tracks);
-  sortAlbumGroups(
-    albums,
-    sortField: sortField,
-    sortAscending: sortAscending,
+  final sortField = ref.watch(
+    libraryProvider.select((s) => s.settings.albumSortField),
   );
+  final sortAscending = ref.watch(
+    libraryProvider.select((s) => s.settings.albumSortAscending),
+  );
+  final albums = buildAlbumGroups(tracks);
+  sortAlbumGroups(albums, sortField: sortField, sortAscending: sortAscending);
   return albums;
 });
 
@@ -26,37 +59,31 @@ final albumGroupsProvider = Provider<List<AlbumGroup>>((ref) {
 /// persistent Artists tab sort field & direction.
 final artistGroupsProvider = Provider<List<ArtistGroup>>((ref) {
   final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
-  final activeSeparators =
-      ref.watch(libraryProvider.select((s) => s.settings.activeSeparators));
-  final sortField =
-      ref.watch(libraryProvider.select((s) => s.settings.artistSortField));
-  final sortAscending =
-      ref.watch(libraryProvider.select((s) => s.settings.artistSortAscending));
-  final artists = buildArtistGroups(
-    tracks,
-    activeSeparators: activeSeparators,
+  final activeSeparators = ref.watch(
+    libraryProvider.select((s) => s.settings.activeSeparators),
   );
-  sortArtistGroups(
-    artists,
-    sortField: sortField,
-    sortAscending: sortAscending,
+  final sortField = ref.watch(
+    libraryProvider.select((s) => s.settings.artistSortField),
   );
+  final sortAscending = ref.watch(
+    libraryProvider.select((s) => s.settings.artistSortAscending),
+  );
+  final artists = buildArtistGroups(tracks, activeSeparators: activeSeparators);
+  sortArtistGroups(artists, sortField: sortField, sortAscending: sortAscending);
   return artists;
 });
 
 /// Derived genre groupings, sorted by persistent Genres tab sort field & direction.
 final genreGroupsProvider = Provider<List<GenreGroup>>((ref) {
   final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
-  final sortField =
-      ref.watch(libraryProvider.select((s) => s.settings.genreSortField));
-  final sortAscending =
-      ref.watch(libraryProvider.select((s) => s.settings.genreSortAscending));
-  final genres = buildGenreGroups(tracks);
-  sortGenreGroups(
-    genres,
-    sortField: sortField,
-    sortAscending: sortAscending,
+  final sortField = ref.watch(
+    libraryProvider.select((s) => s.settings.genreSortField),
   );
+  final sortAscending = ref.watch(
+    libraryProvider.select((s) => s.settings.genreSortAscending),
+  );
+  final genres = buildGenreGroups(tracks);
+  sortGenreGroups(genres, sortField: sortField, sortAscending: sortAscending);
   return genres;
 });
 
@@ -64,3 +91,114 @@ final genreGroupsProvider = Provider<List<GenreGroup>>((ref) {
 final playlistsProvider = Provider<List<Playlist>>((ref) {
   return ref.watch(libraryProvider.select((s) => s.playlists));
 });
+
+/// Memoized lookup for a single [AlbumGroup] by `albumKey`.
+final albumGroupByKeyProvider = Provider.family<AlbumGroup?, String>((
+  ref,
+  albumKey,
+) {
+  final albums = ref.watch(albumGroupsProvider);
+  for (final candidate in albums) {
+    if (candidate.albumKey == albumKey) return candidate;
+  }
+  return null;
+});
+
+/// Memoized lookup for a single [ArtistGroup] by normalized artist name.
+final artistGroupByKeyProvider = Provider.family<ArtistGroup?, String>((
+  ref,
+  targetKey,
+) {
+  final artists = ref.watch(artistGroupsProvider);
+  for (final candidate in artists) {
+    if (candidate.name.trim().toLowerCase() == targetKey) return candidate;
+  }
+  return null;
+});
+
+/// Memoized primary and "Appears on" album shelves for `ArtistDetailView`.
+final artistDetailAlbumsProvider =
+    Provider.family<
+      ({List<AlbumGroup> primary, List<AlbumGroup> appearsOn}),
+      String
+    >((ref, targetKey) {
+      final artist = ref.watch(artistGroupByKeyProvider(targetKey));
+      if (artist == null) {
+        return (primary: const <AlbumGroup>[], appearsOn: const <AlbumGroup>[]);
+      }
+      final allAlbums = ref.watch(albumGroupsProvider);
+      final activeSeparators = ref.watch(
+        libraryProvider.select((s) => s.settings.activeSeparators),
+      );
+      final primaryAlbums = <AlbumGroup>[];
+      final appearsOnAlbums = <AlbumGroup>[];
+
+      for (final album in allAlbums) {
+        final normAlbumName = album.albumName.trim().toLowerCase();
+        if (normAlbumName.isEmpty || normAlbumName == 'unknown album') continue;
+
+        final isPrimary =
+            album.albumArtists.isNotEmpty &&
+            splitArtists(
+              album.albumArtists,
+              activeSeparators,
+            ).any((a) => a.trim().toLowerCase() == targetKey);
+        if (isPrimary) {
+          primaryAlbums.add(album);
+        } else if (album.tracks.any(
+          (t) =>
+              t.artists.isNotEmpty &&
+              splitArtists(
+                t.artists,
+                activeSeparators,
+              ).any((a) => a.trim().toLowerCase() == targetKey),
+        )) {
+          appearsOnAlbums.add(album);
+        }
+      }
+      return (primary: primaryAlbums, appearsOn: appearsOnAlbums);
+    });
+
+/// Memoized sorted tracks + paths for `ArtistDetailView`.
+final sortedArtistTracksProvider =
+    Provider.family<SortedTracksResult, DetailTrackSortKey>((ref, key) {
+      final artist = ref.watch(artistGroupByKeyProvider(key.entityKey));
+      if (artist == null) {
+        return (tracks: const <Track>[], paths: const <String>[]);
+      }
+      final sorted = _sortTracksForDetail(
+        artist.tracks,
+        key.sortField,
+        key.sortAscending,
+      );
+      final paths = sorted.map((t) => t.path).toList(growable: false);
+      return (tracks: sorted, paths: paths);
+    });
+
+/// Memoized lookup for a single [GenreGroup] by normalized genre name.
+final genreGroupByKeyProvider = Provider.family<GenreGroup?, String>((
+  ref,
+  targetKey,
+) {
+  final genres = ref.watch(genreGroupsProvider);
+  for (final candidate in genres) {
+    if (candidate.name.trim().toLowerCase() == targetKey) return candidate;
+  }
+  return null;
+});
+
+/// Memoized sorted tracks + paths for `GenreDetailView`.
+final sortedGenreTracksProvider =
+    Provider.family<SortedTracksResult, DetailTrackSortKey>((ref, key) {
+      final genre = ref.watch(genreGroupByKeyProvider(key.entityKey));
+      if (genre == null) {
+        return (tracks: const <Track>[], paths: const <String>[]);
+      }
+      final sorted = _sortTracksForDetail(
+        genre.tracks,
+        key.sortField,
+        key.sortAscending,
+      );
+      final paths = sorted.map((t) => t.path).toList(growable: false);
+      return (tracks: sorted, paths: paths);
+    });
