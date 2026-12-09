@@ -145,7 +145,7 @@ class DesktopAlbumTableHeaderBar extends StatelessWidget {
               ),
               ResizableTableColumn(
                 dividerKey: const Key('album_table_divider_title_genre'),
-                label: 'TITLE',
+                label: 'Title',
                 width: cols.titleW,
                 isActive: false,
                 ascending: true,
@@ -153,14 +153,14 @@ class DesktopAlbumTableHeaderBar extends StatelessWidget {
               ),
               ResizableTableColumn(
                 dividerKey: const Key('album_table_divider_genre_duration'),
-                label: 'GENRE',
+                label: 'Genre',
                 width: cols.genreW,
                 isActive: false,
                 ascending: true,
                 onTap: () {},
               ),
               ResizableTableColumn(
-                label: 'DURATION',
+                label: 'Duration',
                 width: cols.durationW,
                 isActive: false,
                 ascending: true,

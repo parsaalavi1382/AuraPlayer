@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/providers/app_providers.dart';
 import '../theme/aura_theme.dart';
+import 'tracks/mobile_track_action_sheet.dart';
 
 String resolveAudioMimeType(String filePath) {
   return switch (p.extension(filePath).toLowerCase()) {
@@ -182,7 +183,33 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
                       ),
                     ),
                     const Spacer(),
-                    PopupMenuButton<_SelectionMenuAction>(
+                    if (MediaQuery.sizeOf(context).width < 700.0)
+                      IconButton(
+                        key: const Key('selection_overflow_menu'),
+                        tooltip: 'Selection actions',
+                        icon: Icon(
+                          Icons.more_vert_rounded,
+                          color: palette.textPrimary,
+                        ),
+                        onPressed: () {
+                          final visiblePaths = availablePaths ??
+                              ref
+                                  .read(filteredTracksProvider)
+                                  .map((t) => t.path)
+                                  .toList();
+                          final selectedPaths = ref
+                              .read(trackSelectionProvider)
+                              .orderedPaths(visiblePaths);
+                          if (selectedPaths.isEmpty) return;
+                          showMobileMultiSelectActionSheet(
+                            context: context,
+                            ref: ref,
+                            selectedPaths: selectedPaths,
+                          );
+                        },
+                      )
+                    else
+                      PopupMenuButton<_SelectionMenuAction>(
                       key: const Key('selection_overflow_menu'),
                       tooltip: 'Selection actions',
                       icon: Icon(

@@ -8,34 +8,20 @@ class _TrackContextMenuButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.auraColors;
-    return PopupMenuButton<String>(
+    return IconButton(
       padding: EdgeInsets.zero,
-      iconSize: 18,
-      icon: Icon(Icons.more_vert_rounded, color: palette.textSecondary),
-      onSelected: (action) {
-        final ctrl = ref.read(playbackControllerProvider);
-        switch (action) {
-          case 'play_next':
-            ctrl.playNext(track.path);
-          case 'add_queue':
-            ctrl.addToQueue(track.path);
-          case 'go_to_album':
-            ref
-                .read(detailNavigationProvider.notifier)
-                .openAlbum(track.albumKey);
-          case 'remove':
-            ref
-                .read(libraryProvider.notifier)
-                .removeTrackFromLibrary(track.path);
-        }
-      },
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'play_next', child: Text('Play Next')),
-        PopupMenuItem(value: 'add_queue', child: Text('Add to Queue')),
-        PopupMenuItem(value: 'go_to_album', child: Text('Go to Album')),
-        PopupMenuDivider(),
-        PopupMenuItem(value: 'remove', child: Text('Remove from Library')),
-      ],
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      icon: Icon(
+        Icons.more_vert_rounded,
+        size: 19,
+        color: palette.textSecondary,
+      ),
+      onPressed: () => showMobileTrackActionSheet(
+        context: context,
+        ref: ref,
+        track: track,
+        showGoToAlbum: true,
+      ),
     );
   }
 }

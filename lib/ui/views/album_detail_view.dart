@@ -80,12 +80,10 @@ class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
   }
 
   void _onArtistTap(BuildContext context, String artistName) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Artist page for "$artistName" coming soon'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ref.read(detailNavigationProvider.notifier).openArtist(
+          artistName,
+          enableHeroTransition: false,
+        );
   }
 
   @override
@@ -158,6 +156,9 @@ class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
       ),
       onBack: widget.onBack,
       enableHeroTransition: widget.enableHeroTransition,
+      enableFastScroll: true,
+      showFastScrollBubble: false,
+      fastScrollItemCount: sortedTracks.length,
       desktopStickyActions: [
         AlbumPlayPillButton(
           key: const Key('desktop_sticky_play_button'),

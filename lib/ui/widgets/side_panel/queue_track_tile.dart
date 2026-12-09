@@ -1,14 +1,17 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
+import '../common/artist_links_text.dart';
 import '../common/hoverable_link_text.dart';
+import '../tracks/mobile_track_action_sheet.dart';
 
 /// Individual reorderable track row inside [QueuePanelTab].
-class QueueTrackTile extends StatefulWidget {
+class QueueTrackTile extends ConsumerStatefulWidget {
   final int index;
   final Track track;
   final bool isCurrent;
@@ -16,6 +19,7 @@ class QueueTrackTile extends StatefulWidget {
   final VoidCallback onPlay;
   final VoidCallback onRemove;
   final ValueChanged<Track> onNavigateToAlbum;
+  final ValueChanged<String>? onNavigateToArtist;
   final bool showMobileAlbumMenu;
 
   const QueueTrackTile({
@@ -27,14 +31,15 @@ class QueueTrackTile extends StatefulWidget {
     required this.onPlay,
     required this.onRemove,
     required this.onNavigateToAlbum,
+    this.onNavigateToArtist,
     this.showMobileAlbumMenu = false,
   });
 
   @override
-  State<QueueTrackTile> createState() => _QueueTrackTileState();
+  ConsumerState<QueueTrackTile> createState() => _QueueTrackTileState();
 }
 
-class _QueueTrackTileState extends State<QueueTrackTile> {
+class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
   bool _hovered = false;
 
   bool get _isDesktop =>
@@ -99,10 +104,10 @@ class _QueueTrackTileState extends State<QueueTrackTile> {
                     fontSize: 13,
                   ),
                 ),
-                Text(
-                  widget.track.artistsDisplay,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                ArtistLinksText(
+                  artists: widget.track.artists,
+                  interactive: _isDesktop,
+                  onArtistTap: widget.onNavigateToArtist,
                   style: TextStyle(
                     color: palette.textSecondary,
                     fontSize: 11,
@@ -112,30 +117,25 @@ class _QueueTrackTileState extends State<QueueTrackTile> {
             ),
           ),
           if (!_isDesktop && widget.showMobileAlbumMenu)
-            PopupMenuButton<String>(
+            IconButton(
               padding: EdgeInsets.zero,
-              iconSize: 18,
+              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
               icon: Icon(
                 Icons.more_vert_rounded,
+                size: 19,
                 color: palette.textSecondary,
               ),
-              onSelected: (action) {
-                if (action == 'go_to_album') {
-                  widget.onNavigateToAlbum(widget.track);
-                } else if (action == 'remove') {
-                  widget.onRemove();
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'go_to_album',
-                  child: Text('Go to Album'),
-                ),
-                PopupMenuItem(
-                  value: 'remove',
-                  child: Text('Remove from Queue'),
-                ),
-              ],
+              onPressed: () => showMobileTrackActionSheet(
+                context: context,
+                ref: ref,
+                track: widget.track,
+                showGoToAlbum: true,
+                onOpenAlbum: () => widget.onNavigateToAlbum(widget.track),
+                beforeNavigate: widget.onNavigateToArtist != null
+                    ? () => Navigator.of(context).pop()
+                    : null,
+                skipEntranceAnimation: widget.onNavigateToArtist != null,
+              ),
             )
           else
             IconButton(

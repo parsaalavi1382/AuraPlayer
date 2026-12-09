@@ -12,11 +12,13 @@ import 'queue_track_tile.dart';
 class QueuePanelTab extends ConsumerStatefulWidget {
   final bool isVisible;
   final ValueChanged<Track>? onNavigateToAlbum;
+  final ValueChanged<String>? onNavigateToArtist;
 
   const QueuePanelTab({
     super.key,
     this.isVisible = true,
     this.onNavigateToAlbum,
+    this.onNavigateToArtist,
   });
 
   @override
@@ -130,6 +132,7 @@ class _QueuePanelTabState extends ConsumerState<QueuePanelTab> {
                 (t) => ref
                     .read(detailNavigationProvider.notifier)
                     .openAlbum(t.albumKey),
+            onNavigateToArtist: widget.onNavigateToArtist,
             showMobileAlbumMenu: widget.onNavigateToAlbum != null,
           );
         },

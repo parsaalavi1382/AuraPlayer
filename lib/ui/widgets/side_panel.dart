@@ -249,6 +249,11 @@ class QueueAndLyricsPanel extends ConsumerStatefulWidget {
   /// directly via [detailNavigationProvider].
   final ValueChanged<Track>? onNavigateToAlbum;
 
+  /// Optional callback invoked when navigating to a queue track's artist
+  /// (e.g. from inside the Full-Screen Player). When null, opens the artist
+  /// directly via [detailNavigationProvider].
+  final ValueChanged<String>? onNavigateToArtist;
+
   const QueueAndLyricsPanel({
     super.key,
     this.initialTab = SidePanelTab.queue,
@@ -258,6 +263,7 @@ class QueueAndLyricsPanel extends ConsumerStatefulWidget {
     this.showHeader = true,
     this.isVisible = true,
     this.onNavigateToAlbum,
+    this.onNavigateToArtist,
   });
 
   @override
@@ -318,6 +324,7 @@ class _QueueAndLyricsPanelState extends ConsumerState<QueueAndLyricsPanel> {
                       child: QueuePanelTab(
                         isVisible: widget.isVisible,
                         onNavigateToAlbum: widget.onNavigateToAlbum,
+                        onNavigateToArtist: widget.onNavigateToArtist,
                       ),
                     )
                   : KeyedSubtree(

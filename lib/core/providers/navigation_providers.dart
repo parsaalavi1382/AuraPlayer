@@ -42,6 +42,19 @@ class AlbumDetailRouteEntry extends DetailRouteEntry {
   });
 }
 
+/// Route entry representing an open `ArtistDetailView`.
+class ArtistDetailRouteEntry extends DetailRouteEntry {
+  final String artistName;
+
+  const ArtistDetailRouteEntry({
+    required super.id,
+    required this.artistName,
+    super.originTab,
+    super.enableHeroTransition = false,
+    super.skipEntranceAnimation = false,
+  });
+}
+
 /// Stateful multi-level detail navigation stack (`List<DetailRouteEntry>`).
 ///
 /// Supports pushing multiple detail levels (`Artist -> Album`, `Album A -> B`,
@@ -81,6 +94,33 @@ class DetailNavigationNotifier extends Notifier<List<DetailRouteEntry>> {
       AlbumDetailRouteEntry(
         id: _nextId++,
         albumKey: albumKey,
+        originTab: originTab,
+        enableHeroTransition: enableHeroTransition,
+        skipEntranceAnimation: skipEntranceAnimation,
+      ),
+    ];
+  }
+
+  void openArtist(
+    String artistName, {
+    DetailOriginTab? originTab,
+    bool enableHeroTransition = false,
+    bool skipEntranceAnimation = false,
+  }) {
+    final trimmed = artistName.trim();
+    if (trimmed.isEmpty) return;
+    if (state.isNotEmpty) {
+      final top = state.last;
+      if (top is ArtistDetailRouteEntry &&
+          top.artistName.trim().toLowerCase() == trimmed.toLowerCase()) {
+        return;
+      }
+    }
+    state = [
+      ...state,
+      ArtistDetailRouteEntry(
+        id: _nextId++,
+        artistName: trimmed,
         originTab: originTab,
         enableHeroTransition: enableHeroTransition,
         skipEntranceAnimation: skipEntranceAnimation,

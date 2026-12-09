@@ -7,6 +7,7 @@ import '../../models/player_state_model.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/artwork_widget.dart';
+import '../widgets/detail/entity_hero_artwork.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/animated_library_view_switcher.dart';
 import '../widgets/library/library_toolbar.dart';
@@ -54,67 +55,82 @@ class ArtistAvatarCollage extends StatelessWidget {
     final covers = artist.collageArtworkTracks;
     final count = covers.length;
 
-    Widget inner;
-    if (count == 0) {
-      final trimmed = artist.name.trim();
-      final initial =
-          trimmed.isNotEmpty ? trimmed.characters.first.toUpperCase() : '?';
-      inner = Container(
-        width: size,
-        height: size,
-        color: palette.surfaceSelected,
-        alignment: Alignment.center,
-        child: Text(
-          initial,
-          style: TextStyle(
-            color: palette.accent,
-            fontWeight: FontWeight.w700,
-            fontSize: (size * 0.42).clamp(16.0, 52.0),
-          ),
-        ),
-      );
-    } else if (count == 1) {
-      inner = ArtworkWidget(
-        track: covers[0],
-        size: size,
-        borderRadius: 0,
-      );
-    } else if (count == 2 || count == 3) {
-      final halfW = size / 2.0;
-      inner = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildCroppedTile(covers[0], halfW, size),
-          _buildCroppedTile(covers[1], halfW, size),
-        ],
-      );
-    } else {
-      final half = size / 2.0;
-      inner = Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildCroppedTile(covers[0], half, half),
-              _buildCroppedTile(covers[1], half, half),
-            ],
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildCroppedTile(covers[2], half, half),
-              _buildCroppedTile(covers[3], half, half),
-            ],
-          ),
-        ],
-      );
-    }
-
     return SizedBox(
       width: size,
       height: size,
-      child: ClipOval(child: inner),
+      child: ClipOval(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final side = constraints.biggest.shortestSide.isFinite &&
+                    constraints.biggest.shortestSide > 0
+                ? constraints.biggest.shortestSide
+                : size;
+            if (count == 0) {
+              final trimmed = artist.name.trim();
+              final initial = trimmed.isNotEmpty
+                  ? trimmed.characters.first.toUpperCase()
+                  : '?';
+              return EntityGeneratedFallback(
+                backgroundColor: palette.surfaceSelected,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    palette.accent.withValues(alpha: 0.24),
+                    palette.surfaceSelected,
+                  ],
+                ),
+                child: Text(
+                  initial,
+                  style: TextStyle(
+                    color: palette.accent,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 64,
+                    height: 1.0,
+                  ),
+                ),
+              );
+            }
+            if (count == 1) {
+              return ArtworkWidget(
+                track: covers[0],
+                size: side,
+                borderRadius: 0,
+              );
+            }
+            if (count == 2 || count == 3) {
+              final halfW = side / 2.0;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildCroppedTile(covers[0], halfW, side),
+                  _buildCroppedTile(covers[1], halfW, side),
+                ],
+              );
+            }
+            final half = side / 2.0;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildCroppedTile(covers[0], half, half),
+                    _buildCroppedTile(covers[1], half, half),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildCroppedTile(covers[2], half, half),
+                    _buildCroppedTile(covers[3], half, half),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }
@@ -163,13 +179,13 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
-  /// Temporary artist click action: directly plays all of the artist's tracks
-  /// in order. Kept isolated so it can be replaced with Artist Detail
-  /// navigation later.
+  /// Opens `ArtistDetailView` inside `MainShell` with circular avatar Hero flight.
   void _onArtistTap(ArtistGroup artist) {
-    final paths = artist.tracks.map((t) => t.path).toList();
-    if (paths.isEmpty) return;
-    ref.read(playbackControllerProvider).playAll(paths);
+    ref.read(detailNavigationProvider.notifier).openArtist(
+          artist.name,
+          originTab: DetailOriginTab.artists,
+          enableHeroTransition: true,
+        );
   }
 
   Widget _buildGridView(AuraPalette palette, List<ArtistGroup> artists) {
@@ -201,10 +217,19 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
                 Expanded(
                   child: Center(
                     child: LayoutBuilder(
-                      builder: (context, box) => ArtistAvatarCollage(
-                        artist: artist,
-                        size: box.biggest.shortestSide,
-                      ),
+                      builder: (context, box) {
+                        final side = box.biggest.shortestSide;
+                        return EntityHeroArtwork(
+                          entityType: EntityHeroType.artist,
+                          entityId: artist.name,
+                          size: side,
+                          shape: BoxShape.circle,
+                          child: ArtistAvatarCollage(
+                            artist: artist,
+                            size: side,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -264,7 +289,13 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
                   width: artistNameW,
                   child: Row(
                     children: [
-                      ArtistAvatarCollage(artist: artist, size: 42),
+                      EntityHeroArtwork(
+                        entityType: EntityHeroType.artist,
+                        entityId: artist.name,
+                        size: 42,
+                        shape: BoxShape.circle,
+                        child: ArtistAvatarCollage(artist: artist, size: 42),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
@@ -334,7 +365,13 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(
                 children: [
-                  ArtistAvatarCollage(artist: artist, size: 46),
+                  EntityHeroArtwork(
+                    entityType: EntityHeroType.artist,
+                    entityId: artist.name,
+                    size: 46,
+                    shape: BoxShape.circle,
+                    child: ArtistAvatarCollage(artist: artist, size: 46),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

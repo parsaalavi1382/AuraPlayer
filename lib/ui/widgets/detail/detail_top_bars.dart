@@ -21,27 +21,30 @@ class DetailDesktopTopBand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
+    final hasTint = ambientColor.a > 0;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
       height: height,
       decoration: BoxDecoration(
         color: isCollapsed
-            ? Color.alphaBlend(
-                ambientColor.withValues(alpha: 0.22),
-                palette.surface,
-              )
-            : null,
-        gradient: isCollapsed
-            ? null
-            : LinearGradient(
+            ? (hasTint
+                ? Color.alphaBlend(
+                    ambientColor.withValues(alpha: 0.22),
+                    palette.surface,
+                  )
+                : palette.surface)
+            : (hasTint ? null : palette.bg),
+        gradient: (!isCollapsed && hasTint)
+            ? LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
                   ambientColor.withValues(alpha: 0.30),
                   ambientColor.withValues(alpha: 0.24),
                 ],
-              ),
+              )
+            : null,
         border: Border(
           bottom: BorderSide(
             color: isCollapsed ? palette.border : Colors.transparent,
@@ -78,19 +81,24 @@ class DetailMobileStickyTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
+    final hasTint = ambientColor.a > 0;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: isCollapsed
-            ? Color.alphaBlend(
-                ambientColor.withValues(alpha: 0.22),
-                palette.surface,
-              )
-            : Color.alphaBlend(
-                ambientColor.withValues(alpha: 0.26),
-                palette.bg,
-              ),
+            ? (hasTint
+                ? Color.alphaBlend(
+                    ambientColor.withValues(alpha: 0.22),
+                    palette.surface,
+                  )
+                : palette.surface)
+            : (hasTint
+                ? Color.alphaBlend(
+                    ambientColor.withValues(alpha: 0.26),
+                    palette.bg,
+                  )
+                : palette.bg),
         border: Border(
           bottom: BorderSide(
             color: isCollapsed ? palette.border : Colors.transparent,

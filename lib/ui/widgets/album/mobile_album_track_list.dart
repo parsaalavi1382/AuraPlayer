@@ -5,6 +5,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
+import '../tracks/mobile_track_action_sheet.dart';
 import 'album_track_table.dart';
 
 /// Mobile track list for `AlbumDetailView`:
@@ -180,41 +181,23 @@ class _MobileAlbumTrackRow extends ConsumerWidget {
                   ),
                   onPressed: onToggleFavorite,
                 ),
-                PopupMenuButton<String>(
+                IconButton(
                   padding: EdgeInsets.zero,
-                  iconSize: 18,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 34,
+                    height: 34,
+                  ),
                   icon: Icon(
                     Icons.more_vert_rounded,
+                    size: 19,
                     color: palette.textSecondary,
                   ),
-                  onSelected: (action) {
-                    final ctrl = ref.read(playbackControllerProvider);
-                    switch (action) {
-                      case 'play_next':
-                        ctrl.playNext(track.path);
-                      case 'add_queue':
-                        ctrl.addToQueue(track.path);
-                      case 'remove':
-                        ref
-                            .read(libraryProvider.notifier)
-                            .removeTrackFromLibrary(track.path);
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'play_next',
-                      child: Text('Play Next'),
-                    ),
-                    PopupMenuItem(
-                      value: 'add_queue',
-                      child: Text('Add to Queue'),
-                    ),
-                    PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: 'remove',
-                      child: Text('Remove from Library'),
-                    ),
-                  ],
+                  onPressed: () => showMobileTrackActionSheet(
+                    context: context,
+                    ref: ref,
+                    track: track,
+                    showGoToAlbum: false,
+                  ),
                 ),
               ],
             ],

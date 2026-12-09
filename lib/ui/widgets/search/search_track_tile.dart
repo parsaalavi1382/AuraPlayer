@@ -1,16 +1,14 @@
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
-import 'package:share_plus/share_plus.dart';
 
 import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
-import '../selection_action_bar.dart';
+import '../common/artist_links_text.dart';
+import '../tracks/desktop_track_context_menu.dart';
+import '../tracks/mobile_track_action_sheet.dart';
 
 /// Unified Search track row for Desktop and Mobile:
 /// - Subtitle displays `Artist Name • MM:SS`
@@ -30,6 +28,7 @@ class SearchTrackTile extends ConsumerStatefulWidget {
   final List<String> visibleTrackPaths;
   final VoidCallback onPlay;
   final VoidCallback onOpenAlbum;
+  final ValueChanged<String>? onOpenArtist;
 
   const SearchTrackTile({
     super.key,
@@ -44,6 +43,7 @@ class SearchTrackTile extends ConsumerStatefulWidget {
     required this.visibleTrackPaths,
     required this.onPlay,
     required this.onOpenAlbum,
+    this.onOpenArtist,
   });
 
   @override
@@ -53,88 +53,19 @@ class SearchTrackTile extends ConsumerStatefulWidget {
 class _SearchTrackTileState extends ConsumerState<SearchTrackTile> {
   bool _hovered = false;
 
-  Future<void> _handleContextAction(
-    BuildContext context,
-    String action,
-  ) async {
-    final ctrl = ref.read(playbackControllerProvider);
-    final track = widget.track;
-    switch (action) {
-      case 'play':
-        widget.onPlay();
-      case 'play_next':
-        await ctrl.playNext(track.path);
-      case 'add_queue':
-        await ctrl.addToQueue(track.path);
-      case 'add_playlist':
-        break;
-      case 'go_to_album':
-        widget.onOpenAlbum();
-      case 'favorite':
-        await ref.read(libraryProvider.notifier).toggleFavorite(track.path);
-      case 'share':
-        if (await File(track.path).exists()) {
-          await SharePlus.instance.share(
-            ShareParams(
-              files: [
-                XFile(
-                  track.path,
-                  name: p.basename(track.path),
-                  mimeType: resolveAudioMimeType(track.path),
-                ),
-              ],
-            ),
-          );
-        }
-      case 'remove':
-        await ref
-            .read(libraryProvider.notifier)
-            .removeTrackFromLibrary(track.path);
-    }
-  }
-
-  List<PopupMenuEntry<String>> _buildMenuItems() {
-    return [
-      if (widget.isDesktop)
-        const PopupMenuItem(value: 'play', child: Text('Play')),
-      const PopupMenuItem(value: 'play_next', child: Text('Play Next')),
-      const PopupMenuItem(value: 'add_queue', child: Text('Add to Queue')),
-      const PopupMenuItem(
-        value: 'add_playlist',
-        child: Text('Add to Playlist'),
-      ),
-      const PopupMenuItem(value: 'go_to_album', child: Text('Go to Album')),
-      PopupMenuItem(
-        value: 'favorite',
-        child: Text(
-          widget.isFavorited ? 'Remove from Favorites' : 'Add to Favorites',
-        ),
-      ),
-      const PopupMenuItem(value: 'share', child: Text('Share as Audio')),
-      const PopupMenuDivider(),
-      const PopupMenuItem(value: 'remove', child: Text('Remove from Library')),
-    ];
-  }
-
   Future<void> _showDesktopContextMenu(
     BuildContext context,
     Offset globalPosition,
-  ) async {
-    final overlay = Overlay.of(context, rootOverlay: true)
-        .context
-        .findRenderObject() as RenderBox?;
-    if (overlay == null) return;
-    final selected = await showMenu<String>(
+  ) {
+    return showDesktopTrackContextMenu(
       context: context,
-      useRootNavigator: true,
-      position: RelativeRect.fromRect(
-        globalPosition & const Size(1, 1),
-        Offset.zero & overlay.size,
-      ),
-      items: _buildMenuItems(),
+      ref: ref,
+      track: widget.track,
+      globalPosition: globalPosition,
+      onPlay: widget.onPlay,
+      showGoToAlbum: true,
+      onOpenAlbum: widget.onOpenAlbum,
     );
-    if (!context.mounted || selected == null) return;
-    await _handleContextAction(context, selected);
   }
 
   void _handleDesktopTap() {
@@ -182,13 +113,22 @@ class _SearchTrackTileState extends ConsumerState<SearchTrackTile> {
               .toggleFavorite(widget.track.path),
     );
 
-    final moreButton = PopupMenuButton<String>(
+    final moreButton = IconButton(
       key: ValueKey('search_track_more_${widget.track.path}'),
       padding: EdgeInsets.zero,
-      iconSize: 18,
-      icon: Icon(Icons.more_vert_rounded, color: palette.textSecondary),
-      onSelected: (action) => _handleContextAction(context, action),
-      itemBuilder: (_) => _buildMenuItems(),
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      icon: Icon(
+        Icons.more_vert_rounded,
+        size: 19,
+        color: palette.textSecondary,
+      ),
+      onPressed: () => showMobileTrackActionSheet(
+        context: context,
+        ref: ref,
+        track: widget.track,
+        showGoToAlbum: true,
+        onOpenAlbum: widget.onOpenAlbum,
+      ),
     );
 
     return MouseRegion(
@@ -260,16 +200,29 @@ class _SearchTrackTileState extends ConsumerState<SearchTrackTile> {
                       accentColor: palette.accent,
                     ),
                     const SizedBox(height: 2),
-                    SearchHighlightedText(
-                      text:
-                          '${widget.track.artistsDisplay} • ${formatTrackDuration(widget.track.duration)}',
-                      query: widget.query,
-                      baseStyle: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 12,
+                    if (widget.isDesktop)
+                      ArtistLinksText(
+                        artists: widget.track.artists,
+                        interactive: !widget.isMultiSelectMode,
+                        onArtistTap: widget.onOpenArtist,
+                        trailingSuffix:
+                            ' • ${formatTrackDuration(widget.track.duration)}',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                        ),
+                      )
+                    else
+                      SearchHighlightedText(
+                        text:
+                            '${widget.track.artistsDisplay} • ${formatTrackDuration(widget.track.duration)}',
+                        query: widget.query,
+                        baseStyle: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                        ),
+                        accentColor: palette.accent,
                       ),
-                      accentColor: palette.accent,
-                    ),
                   ],
                 ),
               ),

@@ -7,6 +7,7 @@ import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/album/album_detail_header.dart';
 import '../widgets/artwork_widget.dart';
+import '../widgets/common/artist_links_text.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/animated_library_view_switcher.dart';
 import '../widgets/library/library_toolbar.dart';
@@ -118,10 +119,10 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  '${album.albumArtists.join(', ')} • ${album.tracks.length} tracks',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                ArtistLinksText(
+                  artists: album.albumArtists,
+                  interactive: MediaQuery.sizeOf(context).width >= 700.0,
+                  trailingSuffix: ' • ${album.tracks.length} tracks',
                   style: TextStyle(color: palette.textSecondary, fontSize: 11),
                 ),
               ],
@@ -166,8 +167,8 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                         tag: albumCoverHeroTag(album.albumKey),
                         child: ArtworkWidget(
                           track: artTrack,
-                          size: 44,
-                          borderRadius: 6,
+                          size: kDesktopTrackThumbnailSize,
+                          borderRadius: kDesktopTrackThumbnailRadius,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -187,10 +188,8 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                               ),
                             ),
                             const SizedBox(height: 2),
-                            Text(
-                              album.albumArtists.join(', '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            ArtistLinksText(
+                              artists: album.albumArtists,
                               style: TextStyle(
                                 color: palette.textSecondary,
                                 fontSize: 12,

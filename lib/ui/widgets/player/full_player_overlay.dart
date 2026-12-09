@@ -34,7 +34,26 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
     Navigator.of(context).pop();
   }
 
-  Widget _buildTitleAndArtist(AuraPalette palette, Track? track) {
+  void _navigateToArtistFromPlayer(String artistName) {
+    ref.read(detailNavigationProvider.notifier).openArtist(
+          artistName,
+          enableHeroTransition: false,
+          skipEntranceAnimation: true,
+        );
+    Navigator.of(context).pop();
+  }
+
+  Widget _buildTitleAndArtist(
+    AuraPalette palette,
+    Track? track, {
+    required bool isDesktop,
+  }) {
+    final artistStyle = TextStyle(
+      color: palette.textSecondary,
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+    );
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -59,27 +78,43 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
           ),
         ),
         const SizedBox(height: 4),
-        InkWell(
-          borderRadius: BorderRadius.circular(6),
-          mouseCursor: SystemMouseCursors.click,
-          onTap: track != null && track.artistsDisplay.isNotEmpty
-              ? () => Navigator.of(context).pop()
-              : null,
-          child: Padding(
+        if (track == null)
+          const SizedBox.shrink()
+        else if (isDesktop)
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            child: Text(
-              track?.artistsDisplay ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: ArtistLinksText(
+              key: const Key('fs_artist_name_link'),
+              artists: track.artists,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
+              onArtistTap: _navigateToArtistFromPlayer,
+              style: artistStyle,
+            ),
+          )
+        else
+          InkWell(
+            key: const Key('fs_artist_name_link'),
+            borderRadius: BorderRadius.circular(6),
+            onTap: track.artistsDisplay.isNotEmpty
+                ? () => handleMobileGoToArtist(
+                      context: context,
+                      ref: ref,
+                      track: track,
+                      beforeNavigate: () => Navigator.of(context).pop(),
+                      skipEntranceAnimation: true,
+                    )
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Text(
+                track.artistsDisplay,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: artistStyle,
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -413,8 +448,11 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                       builder: (context, constraints) {
                         final isDesktop = constraints.maxWidth >= 700.0;
 
-                        final titleAndArtist =
-                            _buildTitleAndArtist(palette, track);
+                        final titleAndArtist = _buildTitleAndArtist(
+                          palette,
+                          track,
+                          isDesktop: isDesktop,
+                        );
                         final seekBar = _FullScreenSeekBar(track: track);
                         final transportRow = _buildTransportRow(
                           palette,
@@ -445,6 +483,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                             transportRow: transportRow,
                             utilityActionRow: utilityActionRow,
                             onNavigateToAlbum: _navigateToAlbumFromPlayer,
+                            onNavigateToArtist: _navigateToArtistFromPlayer,
                           );
                         }
 
@@ -456,6 +495,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                           transportRow: transportRow,
                           utilityActionRow: utilityActionRow,
                           onNavigateToAlbum: _navigateToAlbumFromPlayer,
+                          onNavigateToArtist: _navigateToArtistFromPlayer,
                         );
                       },
                     ),

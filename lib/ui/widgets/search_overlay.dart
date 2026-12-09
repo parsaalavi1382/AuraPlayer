@@ -7,8 +7,10 @@ import '../../models/playlist.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 import '../views/album_detail_view.dart';
+import '../views/artist_detail_view.dart';
 import '../views/artists_view.dart';
 import 'artwork_widget.dart';
+import 'common/artist_links_text.dart';
 import 'search/search_track_tile.dart';
 import 'selection_action_bar.dart';
 
@@ -382,6 +384,15 @@ class _CategorizedSearchResultsState
                         );
                   }
                 },
+                onOpenArtist: (artistName) {
+                  if (widget.isDesktop) {
+                    widget.onItemSelected();
+                  }
+                  ref.read(detailNavigationProvider.notifier).openArtist(
+                        artistName,
+                        enableHeroTransition: false,
+                      );
+                },
               );
             },
           ),
@@ -408,10 +419,46 @@ class _CategorizedSearchResultsState
                 style: TextStyle(color: palette.textSecondary, fontSize: 12),
               ),
               onTap: () {
-                ref.read(playbackControllerProvider).playAll(
-                      artist.tracks.map((t) => t.path).toList(),
-                    );
-                widget.onItemSelected();
+                if (widget.isDesktop) {
+                  widget.onItemSelected();
+                  ref.read(detailNavigationProvider.notifier).openArtist(
+                        artist.name,
+                        enableHeroTransition: false,
+                      );
+                } else {
+                  Navigator.of(context).push(
+                    PageRouteBuilder<void>(
+                      transitionDuration: const Duration(milliseconds: 320),
+                      reverseTransitionDuration:
+                          const Duration(milliseconds: 260),
+                      pageBuilder: (routeCtx, _, _) => Scaffold(
+                        backgroundColor: palette.bg,
+                        body: ArtistDetailView(
+                          artistName: artist.name,
+                          enableHeroTransition: false,
+                          onBack: () => Navigator.of(routeCtx).pop(),
+                        ),
+                      ),
+                      transitionsBuilder: (_, animation, _, child) {
+                        final curved = CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutCubic,
+                          reverseCurve: Curves.easeInCubic,
+                        );
+                        return FadeTransition(
+                          opacity: curved,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(-0.08, 0.0),
+                              end: Offset.zero,
+                            ).animate(curved),
+                            child: child,
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                }
               },
             ),
           ),
@@ -437,10 +484,17 @@ class _CategorizedSearchResultsState
                 ),
                 accentColor: palette.accent,
               ),
-              subtitle: Text(
-                '${album.albumArtists.join(', ')} • ${album.tracks.length} tracks',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              subtitle: ArtistLinksText(
+                artists: album.albumArtists,
+                interactive: widget.isDesktop,
+                onArtistTap: (artistName) {
+                  widget.onItemSelected();
+                  ref.read(detailNavigationProvider.notifier).openArtist(
+                        artistName,
+                        enableHeroTransition: false,
+                      );
+                },
+                trailingSuffix: ' • ${album.tracks.length} tracks',
                 style: TextStyle(color: palette.textSecondary, fontSize: 12),
               ),
               onTap: () => _openDetailFromSearch(context, album),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../shell/main_shell.dart';
 import '../../theme/aura_theme.dart';
+import '../fast_scroll_bar.dart';
 import 'detail_top_bars.dart';
 
 /// Shared, modular scaffold for all AuraPlayer detail views (`AlbumDetailView`,
@@ -38,6 +39,11 @@ class DetailPageScaffold extends ConsumerStatefulWidget {
   final Key? scrollViewKey;
   final Key? mobileStickyTitleOpacityKey;
   final Key? mobileStickyTitleKey;
+  final bool enableFastScroll;
+  final bool showFastScrollBubble;
+  final int fastScrollItemCount;
+  final String? Function(int index)? fastScrollLabelBuilder;
+  final GlobalKey? fastScrollSectionKey;
 
   const DetailPageScaffold({
     super.key,
@@ -60,6 +66,11 @@ class DetailPageScaffold extends ConsumerStatefulWidget {
     this.scrollViewKey,
     this.mobileStickyTitleOpacityKey,
     this.mobileStickyTitleKey,
+    this.enableFastScroll = false,
+    this.showFastScrollBubble = true,
+    this.fastScrollItemCount = 0,
+    this.fastScrollLabelBuilder,
+    this.fastScrollSectionKey,
   });
 
   @override
@@ -136,37 +147,49 @@ class _DetailPageScaffoldState extends ConsumerState<DetailPageScaffold> {
   Widget build(BuildContext context) {
     final palette = context.auraColors;
     final isDesktop = MediaQuery.sizeOf(context).width >= kResponsiveBreakpoint;
+    final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
     _lastIsDesktop = isDesktop;
 
-    if (isDesktop) {
+    if (isDesktop && isCurrentRoute) {
       _publishDesktopStickyState();
     }
 
-    final scrollView = ClipRect(
-      child: CustomScrollView(
-        key: widget.scrollViewKey,
-        controller: _scrollController,
-        slivers: [
-          SliverToBoxAdapter(
-            child: HeroMode(
-              enabled: widget.enableHeroTransition,
-              child: widget.largeHeader,
+    final customScrollView = CustomScrollView(
+      key: widget.scrollViewKey,
+      controller: _scrollController,
+      slivers: [
+        SliverToBoxAdapter(
+          child: HeroMode(
+            enabled: widget.enableHeroTransition,
+            child: widget.largeHeader,
+          ),
+        ),
+        if (isDesktop && widget.stickyTableHeader != null)
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: PinnedDetailTableHeaderDelegate(
+              height: widget.stickyTableHeaderHeight,
+              child: widget.stickyTableHeader!,
             ),
           ),
-          if (isDesktop && widget.stickyTableHeader != null)
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: PinnedDetailTableHeaderDelegate(
-                height: widget.stickyTableHeaderHeight,
-                child: widget.stickyTableHeader!,
-              ),
-            ),
-          if (widget.bodyIsSliver)
-            widget.bodySliverOrList
-          else
-            SliverToBoxAdapter(child: widget.bodySliverOrList),
-        ],
-      ),
+        if (widget.bodyIsSliver)
+          widget.bodySliverOrList
+        else
+          SliverToBoxAdapter(child: widget.bodySliverOrList),
+      ],
+    );
+
+    final scrollView = ClipRect(
+      child: widget.enableFastScroll
+          ? AuraFastScrollBar(
+              controller: _scrollController,
+              itemCount: widget.fastScrollItemCount,
+              showBubble: widget.showFastScrollBubble,
+              labelBuilder: widget.fastScrollLabelBuilder,
+              trackSectionKey: widget.fastScrollSectionKey,
+              child: customScrollView,
+            )
+          : customScrollView,
     );
 
     if (isDesktop) {

@@ -11,6 +11,7 @@ class _MobileFullPlayerLayout extends StatelessWidget {
   final Widget transportRow;
   final Widget utilityActionRow;
   final ValueChanged<Track> onNavigateToAlbum;
+  final ValueChanged<String> onNavigateToArtist;
 
   const _MobileFullPlayerLayout({
     required this.activePanel,
@@ -20,6 +21,7 @@ class _MobileFullPlayerLayout extends StatelessWidget {
     required this.transportRow,
     required this.utilityActionRow,
     required this.onNavigateToAlbum,
+    required this.onNavigateToArtist,
   });
 
   @override
@@ -90,6 +92,7 @@ class _MobileFullPlayerLayout extends StatelessWidget {
                     showHeader: false,
                     isVisible: activePanel == SidePanelTab.queue,
                     onNavigateToAlbum: onNavigateToAlbum,
+                    onNavigateToArtist: onNavigateToArtist,
                   ),
                 ),
               ),

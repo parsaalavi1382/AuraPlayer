@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
+import '../common/artist_links_text.dart';
+import '../tracks/desktop_track_context_menu.dart';
 
 /// Disc section divider header (`Disc 1`, `Disc 2`, ...) rendered above each
 /// disc group in both Desktop and Mobile `AlbumDetailView` track lists.
@@ -111,82 +112,16 @@ class _DesktopAlbumTrackRowState extends ConsumerState<DesktopAlbumTrackRow> {
   Future<void> _showContextMenu(
     BuildContext context,
     Offset globalPosition,
-  ) async {
+  ) {
     widget.onSelect();
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (overlay == null) return;
-
-    final selected = await showMenu<String>(
+    return showDesktopTrackContextMenu(
       context: context,
-      position: RelativeRect.fromRect(
-        globalPosition & const Size(1, 1),
-        Offset.zero & overlay.size,
-      ),
-      items: [
-        const PopupMenuItem(value: 'play', child: Text('Play')),
-        const PopupMenuItem(value: 'play_next', child: Text('Play Next')),
-        const PopupMenuItem(value: 'add_queue', child: Text('Add to Queue')),
-        PopupMenuItem(
-          value: 'favorite',
-          child: Text(
-            widget.isFavorited ? 'Remove from Favorites' : 'Add to Favorites',
-          ),
-        ),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'details', child: Text('Track Details')),
-        const PopupMenuItem(
-          value: 'remove',
-          child: Text('Remove from Library'),
-        ),
-      ],
+      ref: ref,
+      track: widget.track,
+      globalPosition: globalPosition,
+      onPlay: widget.onPlay,
+      showGoToAlbum: false,
     );
-
-    if (!context.mounted || selected == null) return;
-    final ctrl = ref.read(playbackControllerProvider);
-    switch (selected) {
-      case 'play':
-        widget.onPlay();
-      case 'play_next':
-        ctrl.playNext(widget.track.path);
-      case 'add_queue':
-        ctrl.addToQueue(widget.track.path);
-      case 'favorite':
-        widget.onToggleFavorite();
-      case 'details':
-        showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(widget.track.title),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Artist: ${widget.track.artistsDisplay}'),
-                Text('Album: ${widget.track.album}'),
-                if (widget.track.genre.isNotEmpty)
-                  Text('Genre: ${widget.track.genre}'),
-                Text('Duration: ${formatTrackDuration(widget.track.duration)}'),
-                const SizedBox(height: 6),
-                Text(
-                  widget.track.path,
-                  style: const TextStyle(fontSize: 11),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
-        );
-      case 'remove':
-        ref
-            .read(libraryProvider.notifier)
-            .removeTrackFromLibrary(widget.track.path);
-    }
   }
 
   Widget _buildNumberColumn(AuraPalette palette) {
@@ -242,10 +177,9 @@ class _DesktopAlbumTrackRowState extends ConsumerState<DesktopAlbumTrackRow> {
             ),
           ),
           const SizedBox(height: 1),
-          Text(
-            widget.track.artistsDisplay,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          ArtistLinksText(
+            artists: widget.track.artists,
+            interactive: !widget.isMultiSelectMode,
             style: TextStyle(
               color: palette.textSecondary,
               fontSize: 11.5,

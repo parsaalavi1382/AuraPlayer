@@ -331,5 +331,171 @@ void main() {
       expect(find.text('Get Lucky'), findsOneWidget);
       expect(find.text('Random Access Memories'), findsOneWidget);
     });
+
+    testWidgets(
+        'opens ArtistDetailView (Desktop) with Albums, Appears on, Title-Case sortable Tracks, nested Album navigation, and sidebar Hero rules',
+        (tester) async {
+      setTestViewport(tester, const Size(1200, 800));
+      final db = await openTestDatabase(
+        tracks: const [
+          Track(
+            path: '/music/art_p1.mp3',
+            title: 'Solo Hit',
+            artists: ['Main Star'],
+            album: 'Star LP',
+            albumArtists: ['Main Star'],
+            year: '2023',
+            genre: 'Pop',
+            duration: 210,
+          ),
+          Track(
+            path: '/music/art_f1.mp3',
+            title: 'Guest Verse',
+            artists: ['Other Headliner', 'Main Star'],
+            album: 'Collab Tape',
+            albumArtists: ['Other Headliner'],
+            year: '2024',
+            genre: 'Hip-Hop',
+            duration: 195,
+          ),
+          Track(
+            path: '/music/art_standalone.mp3',
+            title: 'Loose Single',
+            artists: ['Solo Indie'],
+            album: 'Unknown Album',
+            albumArtists: ['Solo Indie'],
+            genre: 'Indie',
+            duration: 160,
+          ),
+        ],
+      );
+      await pumpAuraPlayerApp(tester, db);
+
+      // Navigate to Artists tab and open Main Star
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DesktopSlidingPillSidebar),
+          matching: find.text('Artists'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Main Star'));
+      await tester.pumpAndSettle();
+
+      // Header compact pills + Albums + Appears on + Title-Case track headers
+      expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('artist_detail_shuffle_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('artist_detail_edit_photo_button')),
+        findsOneWidget,
+      );
+      expect(find.text('Appears on'), findsOneWidget);
+      expect(find.text('Star LP'), findsAtLeastNWidgets(1));
+      expect(find.text('Collab Tape'), findsAtLeastNWidgets(1));
+      // Album cards display album artist name(s) underneath each album title
+      expect(find.text('Other Headliner'), findsAtLeastNWidgets(1));
+      expect(
+        find.byKey(const Key('artist_desktop_tracks_header')),
+        findsOneWidget,
+      );
+
+      // Open nested AlbumDetailView from ArtistDetailView -> Back returns to ArtistDetailView
+      await tester.tap(find.text('Star LP').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('album_detail_play_button')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('album_detail_back_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+
+      // Clicking matching origin tab ("Artists") returns to ArtistsView
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DesktopSlidingPillSidebar),
+          matching: find.text('Artists'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('artist_detail_play_button')), findsNothing);
+      expect(find.text('Solo Indie'), findsOneWidget);
+
+      // Artist with 0 albums hides both Albums and Appears on sections
+      await tester.tap(find.text('Solo Indie'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+      expect(find.text('Appears on'), findsNothing);
+      expect(find.text('Loose Single'), findsOneWidget);
+
+      // Return to Tracks and tap an individual artist inside a multi-artist track row
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DesktopSlidingPillSidebar),
+          matching: find.text('Tracks'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Other Headliner').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+      expect(find.text('Collab Tape'), findsAtLeastNWidgets(1));
+
+      // Search for "Star" on Desktop, tap artist link in Search -> closes Search & opens ArtistDetailView
+      await tester.enterText(
+        find.byKey(const Key('desktop_top_search_field')),
+        'Star',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Main Star').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+      expect(find.text('Star LP'), findsAtLeastNWidgets(1));
+    });
+
+    testWidgets(
+        'opens ArtistDetailView (Mobile) hiding BottomNavBar and showing Mobile Sort sheet',
+        (tester) async {
+      setTestViewport(tester, const Size(420, 840));
+      final db = await openTestDatabase(
+        tracks: const [
+          Track(
+            path: '/music/ma1.mp3',
+            title: 'B Track',
+            artists: ['Mobile Star'],
+            album: 'Mobile LP',
+            albumArtists: ['Mobile Star'],
+            duration: 180,
+          ),
+          Track(
+            path: '/music/ma2.mp3',
+            title: 'A Track',
+            artists: ['Mobile Star'],
+            album: 'Mobile LP',
+            albumArtists: ['Mobile Star'],
+            duration: 200,
+          ),
+        ],
+      );
+      await pumpAuraPlayerApp(tester, db);
+
+      await tester.tap(find.text('Artists'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      await tester.tap(find.text('Mobile Star'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+
+      expect(find.byKey(const Key('artist_detail_play_button')), findsOneWidget);
+      expect(find.byType(MobileSlidingPillNavBar), findsNothing);
+      expect(find.byKey(const Key('artist_mobile_sort_button')), findsOneWidget);
+
+      // Open Mobile Sort sheet inside ArtistDetailView
+      await tester.tap(find.byKey(const Key('artist_mobile_sort_button')));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Sort by'), findsOneWidget);
+    });
   });
 }

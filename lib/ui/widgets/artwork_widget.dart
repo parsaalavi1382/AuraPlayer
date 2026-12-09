@@ -11,6 +11,11 @@ import '../../core/providers/app_providers.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 
+/// Shared Desktop track-row thumbnail dimensions used identically across
+/// `TracksView`, `ArtistDetailView` Tracks, and list views.
+const double kDesktopTrackThumbnailSize = 44.0;
+const double kDesktopTrackThumbnailRadius = 6.0;
+
 /// Displays extracted album artwork for a [Track] with High-DPI scaling,
 /// sibling-album fallback, vector vinyl disc placeholder (matching `disc.svg`),
 /// and optional animated 3-bar equalizer overlay during active playback.

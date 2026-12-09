@@ -10,7 +10,9 @@ import '../../../core/providers/app_providers.dart';
 import '../../../models/library_groups.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
+import '../artist/choose_artist_sheet.dart';
 import '../artwork_widget.dart';
+import '../common/artist_links_text.dart';
 import '../detail/detail_action_pills.dart';
 
 /// Shared pill-shaped `Play Album` primary accent button used in both
@@ -419,12 +421,13 @@ class _AlbumDetailHeaderState extends ConsumerState<AlbumDetailHeader> {
                 ),
               ),
               const SizedBox(height: 6),
-              _ClickableArtistLink(
-                label: artistLabel,
-                onTap: () => widget.onArtistTap?.call(
-                  album.albumArtists.isNotEmpty
-                      ? album.albumArtists.first
-                      : artistLabel,
+              ArtistLinksText(
+                artists: album.albumArtists,
+                onArtistTap: widget.onArtistTap,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 6),
@@ -492,13 +495,28 @@ class _AlbumDetailHeaderState extends ConsumerState<AlbumDetailHeader> {
           ),
         ),
         const SizedBox(height: 4),
-        _ClickableArtistLink(
-          label: artistLabel,
-          textAlign: TextAlign.center,
-          onTap: () => widget.onArtistTap?.call(
-            album.albumArtists.isNotEmpty
-                ? album.albumArtists.first
-                : artistLabel,
+        InkWell(
+          key: const Key('mobile_album_header_artist_link'),
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => handleMobileGoToArtistsList(
+            context: context,
+            ref: ref,
+            rawArtists: album.albumArtists,
+            fallbackTracks: album.tracks,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: Text(
+              artistLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 6),
@@ -550,52 +568,6 @@ class _AlbumDetailHeaderState extends ConsumerState<AlbumDetailHeader> {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _ClickableArtistLink extends StatefulWidget {
-  final String label;
-  final VoidCallback onTap;
-  final TextAlign textAlign;
-
-  const _ClickableArtistLink({
-    required this.label,
-    required this.onTap,
-    this.textAlign = TextAlign.start,
-  });
-
-  @override
-  State<_ClickableArtistLink> createState() => _ClickableArtistLinkState();
-}
-
-class _ClickableArtistLinkState extends State<_ClickableArtistLink> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: Text(
-          widget.label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: widget.textAlign,
-          style: TextStyle(
-            color: _hovered ? palette.accent : palette.textPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            decoration:
-                _hovered ? TextDecoration.underline : TextDecoration.none,
-            decorationColor: palette.accent,
-          ),
-        ),
-      ),
     );
   }
 }

@@ -1,0 +1,132 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/providers/app_providers.dart';
+import '../../../models/track.dart';
+import '../../theme/aura_theme.dart';
+import 'desktop_properties_window.dart';
+import 'mobile_track_action_sheet.dart';
+
+/// Unified, sleek Desktop right-click track context menu matching the clean
+/// icon + label aesthetic of `showMobileTrackActionSheet`:
+/// - `Go to album` is shown **ONLY** when [showGoToAlbum] is `true` (`Search`).
+/// - Includes `Share`, `Properties`, and destructive `Delete from files`.
+Future<void> showDesktopTrackContextMenu({
+  required BuildContext context,
+  required WidgetRef ref,
+  required Track track,
+  required Offset globalPosition,
+  required VoidCallback onPlay,
+  bool showGoToAlbum = false,
+  VoidCallback? onOpenAlbum,
+}) async {
+  final overlay = Overlay.of(context, rootOverlay: true)
+      .context
+      .findRenderObject() as RenderBox?;
+  if (overlay == null) return;
+
+  final palette = context.auraColors;
+  final isFav = ref.read(libraryProvider).favoritePaths.contains(track.path);
+
+  PopupMenuItem<String> buildItem(
+    String value,
+    IconData icon,
+    String label, {
+    bool destructive = false,
+    Color? iconColor,
+  }) {
+    final fg = destructive ? palette.danger : palette.textPrimary;
+    return PopupMenuItem<String>(
+      value: value,
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: 17,
+            color:
+                iconColor ?? (destructive ? palette.danger : palette.textSecondary),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: TextStyle(
+              color: fg,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  final selected = await showMenu<String>(
+    context: context,
+    useRootNavigator: true,
+    color: palette.surface,
+    elevation: 10,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: palette.border),
+    ),
+    position: RelativeRect.fromRect(
+      globalPosition & const Size(1, 1),
+      Offset.zero & overlay.size,
+    ),
+    items: [
+      buildItem('play', Icons.play_arrow_rounded, 'Play'),
+      buildItem('play_next', Icons.playlist_play_rounded, 'Play next'),
+      buildItem('add_queue', Icons.queue_music_rounded, 'Add to queue'),
+      if (showGoToAlbum)
+        buildItem('go_to_album', Icons.album_outlined, 'Go to album'),
+      buildItem(
+        'favorite',
+        isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        isFav ? 'Remove from favorites' : 'Add to favorites',
+        iconColor: isFav ? palette.danger : null,
+      ),
+      buildItem('share', Icons.share_outlined, 'Share'),
+      const PopupMenuDivider(height: 8),
+      buildItem('properties', Icons.info_outline_rounded, 'Properties'),
+      buildItem(
+        'delete',
+        Icons.delete_outline_rounded,
+        'Delete from files',
+        destructive: true,
+      ),
+    ],
+  );
+
+  if (!context.mounted || selected == null) return;
+  final ctrl = ref.read(playbackControllerProvider);
+  switch (selected) {
+    case 'play':
+      onPlay();
+    case 'play_next':
+      ctrl.playNext(track.path);
+    case 'add_queue':
+      ctrl.addToQueue(track.path);
+    case 'go_to_album':
+      if (onOpenAlbum != null) {
+        onOpenAlbum();
+      } else {
+        ref
+            .read(detailNavigationProvider.notifier)
+            .openAlbum(track.albumKey, enableHeroTransition: false);
+      }
+    case 'favorite':
+      ref.read(libraryProvider.notifier).toggleFavorite(track.path);
+    case 'share':
+      await shareAudioFiles([track.path]);
+    case 'properties':
+      await showTrackProperties(context, track);
+    case 'delete':
+      await confirmAndDeleteTrackFiles(
+        context: context,
+        ref: ref,
+        paths: [track.path],
+      );
+  }
+}

@@ -75,16 +75,24 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                                 : null,
                           ),
                           const SizedBox(height: 2),
-                          Text(
-                            currentTrack?.artistsDisplay ??
-                                'Select a track to play',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
+                          if (currentTrack != null)
+                            ArtistLinksText(
+                              artists: currentTrack.artists,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                              ),
+                            )
+                          else
+                            Text(
+                              'Select a track to play',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),

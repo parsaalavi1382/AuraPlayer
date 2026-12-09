@@ -1,6 +1,8 @@
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/providers/library/library_tracks_provider.dart';
+import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 
 /// Returns an uppercase alphabetical index character (`A`–`Z`, or `#` for
@@ -14,28 +16,47 @@ String fastScrollInitial(String raw) {
   return '#';
 }
 
+/// Formats the sort-aware fast-scroll bubble label for [track] under
+/// [sortField] (`A`–`Z`/`#` for text fields, `m:ss` for `Duration`).
+String fastScrollLabelForTrack(Track track, TrackSortField sortField) {
+  return switch (sortField) {
+    TrackSortField.title => fastScrollInitial(track.title),
+    TrackSortField.artist => fastScrollInitial(track.primaryArtist),
+    TrackSortField.album => fastScrollInitial(track.album),
+    TrackSortField.genre => fastScrollInitial(track.genre),
+    TrackSortField.duration => formatTrackDuration(track.duration),
+  };
+}
+
 class _FastScrollState {
   final bool isDragging;
   final double fraction;
   final String? activeLabel;
+  final double minBubbleTop;
 
   const _FastScrollState({
     this.isDragging = false,
     this.fraction = 0.0,
     this.activeLabel,
+    this.minBubbleTop = 8.0,
   });
 }
 
-/// Fast-scroll thumb & optional alphabetical scrubber bubble on the right edge
-/// of scrollable lists/grids (works on both Mobile and Desktop).
+/// Fast-scroll thumb & optional sort-aware scrubber bubble on the right edge
+/// of scrollable lists/grids/detail pages (works on both Mobile and Desktop).
 ///
-/// Suppresses Flutter's built-in desktop scrollbar so only one unified slider
-/// is rendered, and drives thumb/bubble updates via [ValueNotifier] +
-/// frame-coalesced `jumpTo` so fast dragging never rebuilds list rows.
+/// - Set [showBubble] to `false` (e.g. `AlbumDetailView`) for a sleek draggable
+///   thumb without a floating preview bubble.
+/// - Provide [trackSectionKey] or [startOffset] (e.g. `ArtistDetailView`) so
+///   the thumb scrolls the full `CustomScrollView` while the preview bubble
+///   activates and clamps cleanly at the top of the `Tracks` section.
 class AuraFastScrollBar extends StatefulWidget {
   final ScrollController controller;
   final int itemCount;
   final String? Function(int index)? labelBuilder;
+  final bool showBubble;
+  final double? startOffset;
+  final GlobalKey? trackSectionKey;
   final Widget child;
 
   const AuraFastScrollBar({
@@ -44,6 +65,9 @@ class AuraFastScrollBar extends StatefulWidget {
     required this.itemCount,
     required this.child,
     this.labelBuilder,
+    this.showBubble = true,
+    this.startOffset,
+    this.trackSectionKey,
   });
 
   @override
@@ -51,6 +75,7 @@ class AuraFastScrollBar extends StatefulWidget {
 }
 
 class _AuraFastScrollBarState extends State<AuraFastScrollBar> {
+  final GlobalKey _stackKey = GlobalKey();
   final ValueNotifier<_FastScrollState> _state = ValueNotifier(
     const _FastScrollState(),
   );
@@ -110,27 +135,67 @@ class _AuraFastScrollBarState extends State<AuraFastScrollBar> {
     });
   }
 
+  /// Resolves the scroll offset where the `Tracks` section begins and its
+  /// current viewport top coordinate for bubble clamping.
+  ({double scrollStart, double viewportTop}) _resolveSectionBounds(
+    double maxExt,
+  ) {
+    if (widget.startOffset != null) {
+      final start = widget.startOffset!.clamp(0.0, maxExt);
+      final currentPixels = widget.controller.position.pixels;
+      return (scrollStart: start, viewportTop: start - currentPixels);
+    }
+    final sectionCtx = widget.trackSectionKey?.currentContext;
+    final viewportCtx = _stackKey.currentContext;
+    if (sectionCtx != null && viewportCtx != null) {
+      final sectionBox = sectionCtx.findRenderObject() as RenderBox?;
+      final viewportBox = viewportCtx.findRenderObject() as RenderBox?;
+      if (sectionBox != null &&
+          viewportBox != null &&
+          sectionBox.hasSize &&
+          viewportBox.hasSize) {
+        final relY =
+            sectionBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
+        final scrollStart =
+            (widget.controller.position.pixels + relY).clamp(0.0, maxExt);
+        return (scrollStart: scrollStart, viewportTop: relY);
+      }
+    }
+    return (scrollStart: 0.0, viewportTop: 0.0);
+  }
+
   void _scrubTo(double localY, double trackHeight) {
     if (!widget.controller.hasClients || widget.itemCount <= 0) return;
     final maxExt = widget.controller.position.maxScrollExtent;
     if (maxExt <= 0) return;
 
     final frac = (localY / trackHeight).clamp(0.0, 1.0);
-    _scheduleJump(frac * maxExt);
+    final targetPixels = frac * maxExt;
+    _scheduleJump(targetPixels);
 
     String? label;
-    if (widget.labelBuilder != null) {
-      final idx = (frac * (widget.itemCount - 1)).round().clamp(
-        0,
-        widget.itemCount - 1,
-      );
-      label = widget.labelBuilder!(idx);
+    double minBubbleTop = 8.0;
+    if (widget.showBubble && widget.labelBuilder != null) {
+      final bounds = _resolveSectionBounds(maxExt);
+      if (bounds.scrollStart <= 0.0 || targetPixels >= bounds.scrollStart) {
+        final trackSpan =
+            (maxExt - bounds.scrollStart).clamp(1.0, double.infinity);
+        final trackFrac =
+            ((targetPixels - bounds.scrollStart) / trackSpan).clamp(0.0, 1.0);
+        final idx = (trackFrac * (widget.itemCount - 1)).round().clamp(
+          0,
+          widget.itemCount - 1,
+        );
+        label = widget.labelBuilder!(idx);
+        minBubbleTop = bounds.viewportTop > 8.0 ? bounds.viewportTop : 8.0;
+      }
     }
 
     _state.value = _FastScrollState(
       isDragging: true,
       fraction: frac,
       activeLabel: label,
+      minBubbleTop: minBubbleTop,
     );
   }
 
@@ -155,12 +220,19 @@ class _AuraFastScrollBarState extends State<AuraFastScrollBar> {
         final maxTop = (trackHeight - thumbHeight).clamp(0.0, trackHeight);
 
         return Stack(
+          key: _stackKey,
           children: [
             noScrollbarChild,
             ValueListenableBuilder<_FastScrollState>(
               valueListenable: _state,
               builder: (context, st, _) {
                 final thumbTop = st.fraction * maxTop;
+                final minBubbleTop = st.minBubbleTop.clamp(8.0, maxTop);
+                final bubbleTop =
+                    (thumbTop - 8).clamp(minBubbleTop, maxTop);
+                final label = st.activeLabel;
+                final isCompactLabel = label != null && label.length > 2;
+
                 return Stack(
                   children: [
                     Positioned(
@@ -171,6 +243,7 @@ class _AuraFastScrollBarState extends State<AuraFastScrollBar> {
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
                         child: GestureDetector(
+                          key: const Key('aura_fast_scroll_thumb'),
                           behavior: HitTestBehavior.translucent,
                           onVerticalDragStart: (d) =>
                               _scrubTo(d.localPosition.dy, trackHeight),
@@ -212,14 +285,20 @@ class _AuraFastScrollBarState extends State<AuraFastScrollBar> {
                         ),
                       ),
                     ),
-                    if (st.isDragging && st.activeLabel != null)
+                    if (widget.showBubble && st.isDragging && label != null)
                       Positioned(
                         right: 42,
-                        top: (thumbTop - 8).clamp(8.0, maxTop),
+                        top: bubbleTop,
                         child: IgnorePointer(
                           child: Container(
-                            width: 48,
-                            height: 48,
+                            key: const Key('aura_fast_scroll_bubble'),
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isCompactLabel ? 12 : 0,
+                            ),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: palette.accent,
@@ -233,10 +312,10 @@ class _AuraFastScrollBarState extends State<AuraFastScrollBar> {
                               ],
                             ),
                             child: Text(
-                              st.activeLabel!,
-                              style: const TextStyle(
+                              label,
+                              style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 20,
+                                fontSize: isCompactLabel ? 14 : 20,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
