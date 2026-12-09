@@ -6,6 +6,7 @@ import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
 import '../common/artist_links_text.dart';
 import '../common/genre_links_text.dart';
+import '../detail/desktop_track_leading_play_trigger.dart';
 import '../tracks/desktop_track_context_menu.dart';
 
 /// Disc section divider header (`Disc 1`, `Disc 2`, ...) rendered above each
@@ -130,16 +131,12 @@ class _DesktopAlbumTrackRowState extends ConsumerState<DesktopAlbumTrackRow> {
     if (widget.isPlaying) {
       indicator = PlayingEqualizerBars(color: palette.accent, size: 15);
     } else if (_hovered && !widget.isMultiSelectMode) {
-      indicator = InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: widget.onPlay,
-        child: Padding(
-          padding: const EdgeInsets.all(2),
-          child: Icon(
-            Icons.play_arrow_rounded,
-            size: 19,
-            color: palette.accent,
-          ),
+      indicator = Padding(
+        padding: const EdgeInsets.all(2),
+        child: Icon(
+          Icons.play_arrow_rounded,
+          size: 19,
+          color: palette.accent,
         ),
       );
     } else {
@@ -154,9 +151,15 @@ class _DesktopAlbumTrackRowState extends ConsumerState<DesktopAlbumTrackRow> {
       );
     }
 
-    return SizedBox(
-      width: widget.numberWidth,
-      child: Align(alignment: Alignment.center, child: indicator),
+    return DesktopTrackLeadingPlayTrigger(
+      key: Key('desktop_album_number_play_${widget.track.path}'),
+      enabled: !widget.isMultiSelectMode,
+      onPlay: widget.onPlay,
+      child: SizedBox(
+        width: widget.numberWidth,
+        height: 44,
+        child: Align(alignment: Alignment.center, child: indicator),
+      ),
     );
   }
 

@@ -7,6 +7,7 @@ import '../artwork_widget.dart';
 import '../common/artist_links_text.dart';
 import '../common/genre_links_text.dart';
 import '../common/hoverable_link_text.dart';
+import '../detail/desktop_track_leading_play_trigger.dart';
 import '../tracks/desktop_track_context_menu.dart';
 import '../tracks/mobile_track_action_sheet.dart';
 
@@ -117,13 +118,18 @@ class _DesktopArtistTrackRowState extends ConsumerState<DesktopArtistTrackRow> {
                 width: widget.titleWidth,
                 child: Row(
                   children: [
-                    ArtworkWidget(
-                      track: widget.track,
-                      size: kDesktopTrackThumbnailSize,
-                      borderRadius: kDesktopTrackThumbnailRadius,
-                      isPlayingOverlay: widget.isPlaying,
-                      isHoverPlayOverlay:
-                          _hovered && !widget.isPlaying && !widget.isMultiSelectMode,
+                    DesktopTrackLeadingPlayTrigger(
+                      key: Key('desktop_entity_cover_play_${widget.track.path}'),
+                      enabled: !widget.isMultiSelectMode,
+                      onPlay: widget.onPlay,
+                      child: ArtworkWidget(
+                        track: widget.track,
+                        size: kDesktopTrackThumbnailSize,
+                        borderRadius: kDesktopTrackThumbnailRadius,
+                        isPlayingOverlay: widget.isPlaying,
+                        isHoverPlayOverlay:
+                            _hovered && !widget.isPlaying && !widget.isMultiSelectMode,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(

@@ -760,5 +760,92 @@ void main() {
       );
       expect(find.text('Producer Track Two'), findsOneWidget);
     });
+
+    testWidgets(
+        'Desktop leading play triggers single-click play in AlbumDetailView and GenreDetailView while row tap only selects',
+        (tester) async {
+      setTestViewport(tester, const Size(1200, 800));
+      final db = await openTestDatabase(
+        tracks: const [
+          Track(
+            path: '/music/lead_1.mp3',
+            title: 'Leading First',
+            artists: ['Lead Artist'],
+            album: 'Lead Album',
+            albumArtists: ['Lead Artist'],
+            trackNumber: 1,
+            genre: 'Synthwave',
+            duration: 180,
+          ),
+          Track(
+            path: '/music/lead_2.mp3',
+            title: 'Leading Second',
+            artists: ['Lead Artist'],
+            album: 'Lead Album',
+            albumArtists: ['Lead Artist'],
+            trackNumber: 2,
+            genre: 'Synthwave',
+            duration: 200,
+          ),
+        ],
+      );
+      await pumpAuraPlayerApp(tester, db);
+
+      // Open AlbumDetailView from Albums tab
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DesktopSlidingPillSidebar),
+          matching: find.text('Albums'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lead Album').first);
+      await tester.pumpAndSettle();
+
+      // Single-click row text -> does NOT start playback
+      await tester.tap(find.text('Leading Second'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Leading Second'), findsOneWidget);
+
+      // Single-click '#' leading trigger -> plays Leading Second immediately
+      final albumTrigger = find.byKey(
+        const Key('desktop_album_number_play_/music/lead_2.mp3'),
+      );
+      expect(albumTrigger, findsOneWidget);
+      final albumMouse = tester.widget<MouseRegion>(
+        find
+            .descendant(
+              of: albumTrigger,
+              matching: find.byType(MouseRegion),
+            )
+            .first,
+      );
+      expect(albumMouse.cursor, SystemMouseCursors.click);
+      await tester.tap(albumTrigger);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Leading Second'), findsAtLeastNWidgets(2));
+
+      // Navigate to GenreDetailView -> verify leading cover trigger plays Leading First
+      await tester.tap(find.text('Synthwave').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('genre_detail_play_button')), findsOneWidget);
+      final entityTrigger = find.byKey(
+        const Key('desktop_entity_cover_play_/music/lead_1.mp3'),
+      );
+      expect(entityTrigger, findsOneWidget);
+      final entityMouse = tester.widget<MouseRegion>(
+        find
+            .descendant(
+              of: entityTrigger,
+              matching: find.byType(MouseRegion),
+            )
+            .first,
+      );
+      expect(entityMouse.cursor, SystemMouseCursors.click);
+      await tester.tap(entityTrigger);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Leading First'), findsAtLeastNWidgets(2));
+    });
   });
 }

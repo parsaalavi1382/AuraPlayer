@@ -113,6 +113,7 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
   bool _programmaticAnimating = false;
   int _lastSyncedQueueIndex = -1;
   int _lastQueueLength = 0;
+  String? _lastSyncedTrackPath;
 
   bool get _enableTouchSwipe => Platform.isAndroid || Platform.isIOS;
 
@@ -142,6 +143,8 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
           : 0;
       _lastSyncedQueueIndex = initial;
       _lastQueueLength = snap.queue.length;
+      _lastSyncedTrackPath =
+          snap.queue.isNotEmpty ? snap.queue[initial] : null;
       _pageCtrl = PageController(initialPage: initial);
     }
   }
@@ -186,9 +189,11 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
     _slideCtrl.forward(from: 0.0);
   }
 
-  void _syncMobilePage(int queueIndex, int queueLength) {
-    if (queueLength <= 0) return;
+  void _syncMobilePage(List<String> queue, int queueIndex) {
+    if (queue.isEmpty) return;
+    final queueLength = queue.length;
     final target = queueIndex.clamp(0, queueLength - 1);
+    final targetTrackPath = queue[target];
 
     // If this state update is the echo of the user's own swipe, consume it
     // without triggering any animateToPage/jumpToPage echo.
@@ -196,22 +201,64 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
       _userSwipedToIndex = null;
       _lastSyncedQueueIndex = target;
       _lastQueueLength = queueLength;
+      _lastSyncedTrackPath = targetTrackPath;
       return;
     }
 
-    final queueChanged = queueLength != _lastQueueLength;
-    if (target == _lastSyncedQueueIndex && !queueChanged) return;
+    final sameTrackReordered =
+        targetTrackPath == _lastSyncedTrackPath && _lastSyncedTrackPath != null;
+    final queueLengthChanged = queueLength != _lastQueueLength;
+    if (target == _lastSyncedQueueIndex &&
+        !queueLengthChanged &&
+        sameTrackReordered) {
+      return;
+    }
+
     _lastSyncedQueueIndex = target;
     _lastQueueLength = queueLength;
+    _lastSyncedTrackPath = targetTrackPath;
 
     final pc = _pageCtrl;
     if (pc == null) return;
+
+    // When Shuffle / queue reorder moves the active track to a new index while
+    // the playing track itself has NOT changed, silently jumpToPage immediately
+    // (guarded by _programmaticAnimating) so there is zero slide or cover flash.
+    if (sameTrackReordered) {
+      if (pc.hasClients && pc.page?.round() != target) {
+        _programmaticAnimating = true;
+        try {
+          pc.jumpToPage(target);
+        } finally {
+          _programmaticAnimating = false;
+        }
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !pc.hasClients) return;
+          if (pc.page?.round() != target) {
+            _programmaticAnimating = true;
+            try {
+              pc.jumpToPage(target);
+            } finally {
+              _programmaticAnimating = false;
+            }
+          }
+        });
+      }
+      return;
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !pc.hasClients) return;
       final currentPage = pc.page?.round();
       if (currentPage == target) return;
-      if (queueChanged) {
-        pc.jumpToPage(target);
+      if (queueLengthChanged) {
+        _programmaticAnimating = true;
+        try {
+          pc.jumpToPage(target);
+        } finally {
+          _programmaticAnimating = false;
+        }
       } else {
         _programmaticAnimating = true;
         pc
@@ -235,6 +282,7 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
 
     _userSwipedToIndex = newPage;
     _lastSyncedQueueIndex = newPage;
+    _lastSyncedTrackPath = snap.queue[newPage];
     final dir = newPage > snap.queueIndex
         ? TrackTransitionDirection.forward
         : TrackTransitionDirection.backward;
@@ -247,6 +295,11 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
   }
 
   Widget _buildMobileEdgeToEdgeViewport(double size, double radius) {
+    ref.listen<(List<String>, int)>(
+      playbackStateProvider.select((s) => (s.queue, s.queueIndex)),
+      (_, next) => _syncMobilePage(next.$1, next.$2),
+    );
+
     final (queue, queueIndex) = ref.watch(
       playbackStateProvider.select((s) => (s.queue, s.queueIndex)),
     );
@@ -267,32 +320,45 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
       );
     }
 
-    _syncMobilePage(queueIndex, queue.length);
-
     return SizedBox(
       width: double.infinity,
       height: size,
-      child: PageView.builder(
+      child: PageView.custom(
         controller: _pageCtrl,
         physics: _enableTouchSwipe
             ? const PageScrollPhysics()
             : const NeverScrollableScrollPhysics(),
-        itemCount: queue.length,
         onPageChanged: _onMobilePageChanged,
-        itemBuilder: (context, index) {
-          final pagePath = queue[index];
-          final pageTrack = library.trackByPath(pagePath);
-          final isActive = index == queueIndex;
-          return Center(
-            child: _buildActiveCoverHero(
-              track: pageTrack,
-              size: size,
-              borderRadius: radius,
-              enabled: isActive,
-              artworkKey: ValueKey(pagePath),
-            ),
-          );
-        },
+        childrenDelegate: SliverChildBuilderDelegate(
+          (context, index) {
+            final pagePath = queue[index];
+            final pageTrack = library.trackByPath(pagePath);
+            final isActive = index == queueIndex;
+            return Center(
+              key: ValueKey<String>('mobile_cover_page_$pagePath'),
+              child: _buildActiveCoverHero(
+                track: pageTrack,
+                size: size,
+                borderRadius: radius,
+                enabled: isActive,
+                artworkKey: ValueKey<String>(pagePath),
+              ),
+            );
+          },
+          childCount: queue.length,
+          findChildIndexCallback: (key) {
+            if (key is ValueKey<String>) {
+              const prefix = 'mobile_cover_page_';
+              final val = key.value;
+              if (val.startsWith(prefix)) {
+                final path = val.substring(prefix.length);
+                final idx = queue.indexOf(path);
+                return idx >= 0 ? idx : null;
+              }
+            }
+            return null;
+          },
+        ),
       ),
     );
   }

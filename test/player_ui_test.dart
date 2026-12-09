@@ -407,5 +407,72 @@ void main() {
         expect(mobileQueueOpacity().opacity, 0.0);
       },
     );
+
+    testWidgets(
+      'MobileFullPlayer keeps active cover steady with zero PageView animation when Shuffle reorders queue',
+      (tester) async {
+        setTestViewport(tester, const Size(420, 840));
+        final (db, container) = (await tester.runAsync(createPlayingHarness))!;
+        addTearDown(() async {
+          container.dispose();
+          await db.close();
+        });
+
+        await tester.runAsync(() async {
+          await container.read(playbackControllerProvider).playAll([
+            '/music/track1.mp3',
+            '/music/track2.mp3',
+          ], startTrackPath: '/music/track2.mp3');
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildAuraTheme('dark'),
+              home: const FullScreenPlayerSheet(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final pageViewFinder = find.byType(PageView);
+        expect(pageViewFinder, findsOneWidget);
+        final pageCtrl = tester.widget<PageView>(pageViewFinder).controller!;
+        expect(pageCtrl.page?.round(), 1);
+        expect(
+          container.read(playbackStateProvider).currentTrackPath,
+          '/music/track2.mp3',
+        );
+
+        // Toggle Shuffle ON -> active track stays '/music/track2.mp3' and
+        // PageController jumps silently to the new index without intermediate animation.
+        await tester.runAsync(
+          () => container.read(playbackControllerProvider).toggleShuffle(),
+        );
+        await tester.pump();
+
+        final shuffledState = container.read(playbackStateProvider);
+        expect(shuffledState.shuffle, isTrue);
+        expect(shuffledState.currentTrackPath, '/music/track2.mp3');
+        expect(pageCtrl.page?.round(), shuffledState.queueIndex);
+        expect(
+          find.byKey(const ValueKey<String>('mobile_cover_page_/music/track2.mp3')),
+          findsOneWidget,
+        );
+
+        // Toggle Shuffle OFF -> restores original index silently.
+        await tester.runAsync(
+          () => container.read(playbackControllerProvider).toggleShuffle(),
+        );
+        await tester.pump();
+
+        final unshuffledState = container.read(playbackStateProvider);
+        expect(unshuffledState.shuffle, isFalse);
+        expect(unshuffledState.currentTrackPath, '/music/track2.mp3');
+        expect(unshuffledState.queueIndex, 1);
+        expect(pageCtrl.page?.round(), 1);
+      },
+    );
   });
 }
