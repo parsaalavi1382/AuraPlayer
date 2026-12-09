@@ -1,21 +1,16 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
-import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
 import '../views/album_detail_view.dart';
 import '../views/library_secondary_views.dart';
 import '../views/tracks_view.dart';
-import '../widgets/ico_logo.dart';
-import '../widgets/navigation/adaptive_tab_switcher.dart';
-import '../widgets/navigation/animated_bottom_nav_slot.dart';
 import '../widgets/navigation/sliding_pill_nav_bar.dart';
-import '../widgets/player_bars.dart';
-import '../widgets/search_overlay.dart';
-import '../widgets/selection_action_bar.dart';
 import '../widgets/side_panel.dart';
+import 'desktop_shell_layout.dart';
+import 'mobile_shell_layout.dart';
+import 'shell_shortcuts.dart';
 
 /// Responsive layout breakpoint (`700px`) separating Mobile and Desktop shells.
 const double kResponsiveBreakpoint = 700.0;
@@ -43,14 +38,10 @@ enum AuraNavSection {
   ];
 }
 
-/// Responsive top-level application shell using [LayoutBuilder]:
-/// - `< 700px` (Mobile): AppBar (Search + Settings on right) + main view +
-///   docked MiniPlayer (with Prev/Play/Next) + bottom `NavigationBar`
-///   (`Tracks`, `Albums`, `Artists`, `Genres`, `Playlists`).
-/// - `>= 700px` (Desktop): Persistent left sidebar (`Tracks`, `Albums`,
-///   `Artists`, `Genres`, `Playlists`, `Settings`) + top-center Search Bar with
-///   floating categorized SearchOverlay + main view + side-by-side Lyrics/Queue
-///   panel + persistent bottom transport bar with Lottie controls.
+/// Responsive top-level application shell coordinator using [LayoutBuilder]:
+/// delegates Desktop (`>= 700px`) to [DesktopShellLayout] and Mobile (`< 700px`)
+/// to [MobileShellLayout] while owning shared navigation keys, Hero controllers,
+/// detail route stack synchronization, and global keyboard shortcuts.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
@@ -75,7 +66,10 @@ class _MainShellState extends ConsumerState<MainShell> {
       GlobalKey<NavigatorState>();
   final HeroController _desktopHeroController = HeroController();
   final HeroController _mobileHeroController = HeroController();
-  final _RouteDepthObserver _mobileNavDepthObserver = _RouteDepthObserver();
+  final MobileRouteDepthObserver _mobileNavDepthObserver =
+      MobileRouteDepthObserver();
+  late final ShellHardwareKeyController _hardwareKeyController;
+
   bool _isDesktopLayout = true;
   final List<int> _syncedStackIds = <int>[];
   final List<Route<void>> _syncedRoutes = <Route<void>>[];
@@ -113,27 +107,26 @@ class _MainShellState extends ConsumerState<MainShell> {
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    _hardwareKeyController = ShellHardwareKeyController(
+      onEscapePressed: _handleEscapeShortcut,
+    )..attach();
   }
 
-  bool _onHardwareKey(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      if (ref.read(trackSelectionProvider).isActive) {
-        ref.read(trackSelectionProvider.notifier).clear();
-        return true;
-      }
-      if (ref.read(detailNavigationProvider).isNotEmpty) {
-        _popDetailAndMaybeRestorePlayer();
-        return true;
-      }
+  bool _handleEscapeShortcut() {
+    if (ref.read(trackSelectionProvider).isActive) {
+      ref.read(trackSelectionProvider.notifier).clear();
+      return true;
+    }
+    if (ref.read(detailNavigationProvider).isNotEmpty) {
+      _popDetail();
+      return true;
     }
     return false;
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    _hardwareKeyController.dispose();
     _desktopSearchController.dispose();
     _desktopSearchFocusNode.dispose();
     _mobilePageController.dispose();
@@ -151,8 +144,19 @@ class _MainShellState extends ConsumerState<MainShell> {
     setState(() => _selectedSection = section);
   }
 
-  void _popDetailAndMaybeRestorePlayer() {
+  void _popDetail() {
     ref.read(detailNavigationProvider.notifier).popDetail();
+  }
+
+  DetailOriginTab _originTabForSection(AuraNavSection section) {
+    return switch (section) {
+      AuraNavSection.tracks => DetailOriginTab.tracks,
+      AuraNavSection.albums => DetailOriginTab.albums,
+      AuraNavSection.artists => DetailOriginTab.artists,
+      AuraNavSection.genres => DetailOriginTab.genres,
+      AuraNavSection.playlists => DetailOriginTab.playlists,
+      AuraNavSection.settings => DetailOriginTab.settings,
+    };
   }
 
   Route<void> _buildDetailRoute(
@@ -176,7 +180,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                     showInlineBreadcrumb: false,
                     enableHeroTransition: enableHeroTransition,
                     skipEntranceAnimation: entry.skipEntranceAnimation,
-                    onBack: _popDetailAndMaybeRestorePlayer,
+                    onBack: _popDetail,
                     onNavigateToAlbums: () {
                       ref
                           .read(detailNavigationProvider.notifier)
@@ -196,7 +200,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                           showInlineBreadcrumb: false,
                           enableHeroTransition: enableHeroTransition,
                           skipEntranceAnimation: entry.skipEntranceAnimation,
-                          onBack: _popDetailAndMaybeRestorePlayer,
+                          onBack: _popDetail,
                           onNavigateToAlbums: () {
                             ref
                                 .read(detailNavigationProvider.notifier)
@@ -237,17 +241,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     );
   }
 
-  DetailOriginTab _originTabForSection(AuraNavSection section) {
-    return switch (section) {
-      AuraNavSection.tracks => DetailOriginTab.tracks,
-      AuraNavSection.albums => DetailOriginTab.albums,
-      AuraNavSection.artists => DetailOriginTab.artists,
-      AuraNavSection.genres => DetailOriginTab.genres,
-      AuraNavSection.playlists => DetailOriginTab.playlists,
-      AuraNavSection.settings => DetailOriginTab.settings,
-    };
-  }
-
   void _syncDetailStack(List<DetailRouteEntry> stack) {
     final nav = _isDesktopLayout
         ? _desktopContentNavKey.currentState
@@ -258,7 +251,6 @@ class _MainShellState extends ConsumerState<MainShell> {
       final skipExit =
           ref.read(detailNavigationProvider.notifier).consumeSkipExitAnimation();
       if (skipExit) {
-        // Remove all detail routes immediately with zero Hero flight or exit slide.
         for (var i = _syncedRoutes.length - 1; i >= 0; i--) {
           final route = _syncedRoutes[i];
           if (route.isActive) {
@@ -277,7 +269,6 @@ class _MainShellState extends ConsumerState<MainShell> {
       return;
     }
 
-    // Pop removed levels if the stack shrank.
     while (_syncedStackIds.length > stack.length) {
       _syncedStackIds.removeLast();
       if (_syncedRoutes.isNotEmpty) {
@@ -288,7 +279,6 @@ class _MainShellState extends ConsumerState<MainShell> {
       }
     }
 
-    // Check prefix match; if diverged, reset to root and re-push.
     var diverged = false;
     for (var i = 0; i < _syncedStackIds.length; i++) {
       if (_syncedStackIds[i] != stack[i].id) {
@@ -307,13 +297,30 @@ class _MainShellState extends ConsumerState<MainShell> {
       _syncedStackIds.clear();
     }
 
-    // Push any newly added detail entries.
     for (var i = _syncedStackIds.length; i < stack.length; i++) {
       final entry = stack[i];
       final route = _buildDetailRoute(entry, isDesktop: _isDesktopLayout);
       _syncedStackIds.add(entry.id);
       _syncedRoutes.add(route);
       nav.push(route);
+    }
+  }
+
+  void _onDesktopDestinationSelected(int idx) {
+    _closeDesktopSearch();
+    final targetSection = AuraNavSection.values[idx];
+    final stack = ref.read(detailNavigationProvider);
+    final canHeroReturnToOrigin = stack.length == 1 &&
+        stack.first.enableHeroTransition &&
+        stack.first.originTab == _originTabForSection(targetSection);
+    if (canHeroReturnToOrigin) {
+      _setSelectedSection(targetSection);
+      ref.read(detailNavigationProvider.notifier).popDetail();
+    } else {
+      ref
+          .read(detailNavigationProvider.notifier)
+          .clearDetails(skipExitAnimation: true);
+      _setSelectedSection(targetSection);
     }
   }
 
@@ -376,582 +383,53 @@ class _MainShellState extends ConsumerState<MainShell> {
         final isDesktop = constraints.maxWidth >= kResponsiveBreakpoint;
         _isDesktopLayout = isDesktop;
         if (isDesktop) {
-          return _buildDesktopLayout(context, constraints.maxWidth);
+          return DesktopShellLayout(
+            totalWidth: constraints.maxWidth,
+            selectedSection: _selectedSection,
+            selectedSectionNotifier: _selectedSectionNotifier,
+            destinations: _desktopDestinations,
+            tabPages: _desktopTabPages,
+            contentNavKey: _desktopContentNavKey,
+            heroController: _desktopHeroController,
+            sidePanelOpen: _desktopSidePanelOpen,
+            sidePanelTab: _desktopSideTab,
+            searchController: _desktopSearchController,
+            searchFocusNode: _desktopSearchFocusNode,
+            searchOpen: _desktopSearchOpen,
+            searchQuery: _desktopSearchQuery,
+            onDestinationSelected: _onDesktopDestinationSelected,
+            onToggleSideTab: _toggleDesktopSidePanel,
+            onSideTabChanged: (tab) => setState(() => _desktopSideTab = tab),
+            onCloseSidePanel: () =>
+                setState(() => _desktopSidePanelOpen = false),
+            onSearchTap: () {
+              if (_desktopSearchQuery.trim().isNotEmpty) {
+                setState(() => _desktopSearchOpen = true);
+              }
+            },
+            onSearchChanged: (val) {
+              setState(() {
+                _desktopSearchQuery = val;
+                _desktopSearchOpen = val.trim().isNotEmpty;
+              });
+            },
+            onCloseSearch: _closeDesktopSearch,
+            onBackDetail: _popDetail,
+          );
         }
-        return _buildMobileLayout(context);
-      },
-    );
-  }
-
-  Widget _buildDesktopLayout(BuildContext context, double totalWidth) {
-    final palette = context.auraColors;
-    final savedSidePanelWidth = ref.watch(sidePanelWidthProvider);
-    final maxSidePanelWidthForViewport =
-        (totalWidth - 216.0 - 360.0).clamp(
-      kMinSidePanelWidth,
-      kMaxSidePanelWidth,
-    );
-    final sidePanelWidth = savedSidePanelWidth.clamp(
-      kMinSidePanelWidth,
-      maxSidePanelWidthForViewport,
-    );
-    final isMultiSelect = ref.watch(
-      trackSelectionProvider.select((s) => s.isActive),
-    );
-    final activeDetailEntry = ref.watch(activeDetailEntryProvider);
-    final stickyHeader = ref.watch(detailStickyHeaderProvider);
-    final showMultiSelectBar =
-        isMultiSelect || (stickyHeader?.isMultiSelectActive ?? false);
-
-    return Scaffold(
-      backgroundColor: palette.bg,
-      body: Column(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                // Persistent Left Sidebar (locked during Multi-Select Mode)
-                IgnorePointer(
-                  ignoring: isMultiSelect,
-                  child: Opacity(
-                    opacity: isMultiSelect ? 0.45 : 1.0,
-                    child: Container(
-                      width: 216,
-                  decoration: BoxDecoration(
-                    color: palette.surface,
-                    border: Border(right: BorderSide(color: palette.border)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(7),
-                              child: const AuraIcoLogo(size: 28),
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                                'AuraPlayer',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Expanded(
-                        child: DesktopSlidingPillSidebar(
-                          destinations: _desktopDestinations,
-                          selectedIndex: _selectedSection.index,
-                          onDestinationSelected: (idx) {
-                            _closeDesktopSearch();
-                            final targetSection = AuraNavSection.values[idx];
-                            final stack = ref.read(detailNavigationProvider);
-                            final canHeroReturnToOrigin = stack.length == 1 &&
-                                stack.first.enableHeroTransition &&
-                                stack.first.originTab ==
-                                    _originTabForSection(targetSection);
-                            if (canHeroReturnToOrigin) {
-                              _setSelectedSection(targetSection);
-                              ref
-                                  .read(detailNavigationProvider.notifier)
-                                  .popDetail();
-                            } else {
-                              ref
-                                  .read(detailNavigationProvider.notifier)
-                                  .clearDetails(skipExitAnimation: true);
-                              _setSelectedSection(targetSection);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                  ),
-                ),
-
-                // Main Center Content: full-height nested Navigator (so AlbumDetailView's
-                // ambient gradient extends to y = 0 behind the top bar and Hero cover
-                // flights work cleanly), overlaid by the 54px Top Search / Breadcrumb bar.
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Navigator(
-                        key: _desktopContentNavKey,
-                        observers: [_desktopHeroController],
-                        onGenerateRoute: (_) => PageRouteBuilder<void>(
-                          pageBuilder: (ctx, _, _) => Padding(
-                            padding: const EdgeInsets.only(top: 64),
-                            child: ValueListenableBuilder<AuraNavSection>(
-                              valueListenable: _selectedSectionNotifier,
-                              builder: (_, section, _) =>
-                                  DesktopCrossfadeTabSwitcher(
-                                currentIndex: section.index,
-                                children: _desktopTabPages,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      // Top 64px Bar (Selection Bar OR Detail Sticky/Search Bar)
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: 64,
-                        child: showMultiSelectBar
-                            ? (stickyHeader?.selectionActionBar ??
-                                const TrackSelectionBar(height: 64))
-                            : _buildDesktopTopBar(
-                                palette: palette,
-                                hasActiveDetail: activeDetailEntry != null,
-                                stickyState: stickyHeader,
-                              ),
-                      ),
-
-                      if (_desktopSearchOpen)
-                        Positioned(
-                          top: 64,
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: DesktopSearchOverlay(
-                            query: _desktopSearchQuery,
-                            onClose: _closeDesktopSearch,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-
-                // Side-by-side Lyrics & Queue Panel (slides in/out smoothly;
-                // inner Lyrics/Queue content crossfades when already open).
-                AnimatedDesktopSidePanel(
-                  isOpen: _desktopSidePanelOpen,
-                  width: sidePanelWidth,
-                  minWidth: kMinSidePanelWidth,
-                  maxWidth: maxSidePanelWidthForViewport,
-                  activeTab: _desktopSideTab,
-                  isLocked: isMultiSelect,
-                  onTabChanged: (tab) => setState(() => _desktopSideTab = tab),
-                  onWidthCommitted: (w) =>
-                      ref.read(libraryProvider.notifier).setSidePanelWidth(w),
-                  onClose: () => setState(() => _desktopSidePanelOpen = false),
-                ),
-              ],
-            ),
-          ),
-
-          // Persistent Bottom Transport Bar (locked during Multi-Select Mode)
-          IgnorePointer(
-            ignoring: isMultiSelect,
-            child: Opacity(
-              opacity: isMultiSelect ? 0.45 : 1.0,
-              child: DesktopBottomTransportBar(
-                isSidePanelOpen: _desktopSidePanelOpen,
-                activeSideTab: _desktopSideTab,
-                onToggleSideTab: _toggleDesktopSidePanel,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileLayout(BuildContext context) {
-    final palette = context.auraColors;
-    final isMultiSelect = ref.watch(
-      trackSelectionProvider.select((s) => s.isActive),
-    );
-    final detailStack = ref.watch(detailNavigationProvider);
-    final bool isDetailActive = detailStack.isNotEmpty;
-    final mobileIndex = AuraNavSection.mobileDestinations
-        .indexOf(_selectedSection)
-        .clamp(0, AuraNavSection.mobileDestinations.length - 1);
-
-    return ValueListenableBuilder<int>(
-      valueListenable: _mobileNavDepthObserver.depth,
-      builder: (context, navDepth, _) {
-        final bool showBottomNav = !isDetailActive && navDepth == 0;
-        final canPopRoot = !isMultiSelect && showBottomNav;
-
-        return PopScope(
-          canPop: canPopRoot,
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
-            if (isMultiSelect) {
-              ref.read(trackSelectionProvider.notifier).clear();
-            } else if (detailStack.isNotEmpty) {
-              _popDetailAndMaybeRestorePlayer();
-            } else if (_mobileRootNavKey.currentState?.canPop() == true) {
-              _mobileRootNavKey.currentState!.pop();
-            }
-          },
-          child: Scaffold(
-            backgroundColor: palette.bg,
-            resizeToAvoidBottomInset: false,
-            body: Column(
-              children: [
-                Expanded(
-                  child: Navigator(
-                    key: _mobileRootNavKey,
-                    observers: [_mobileHeroController, _mobileNavDepthObserver],
-                    onGenerateRoute: (_) => PageRouteBuilder<void>(
-                      pageBuilder: (ctx, _, _) => Consumer(
-                        builder: (innerCtx, innerRef, _) {
-                          final locked = innerRef.watch(
-                            trackSelectionProvider.select((s) => s.isActive),
-                          );
-                          return Scaffold(
-                            backgroundColor: palette.bg,
-                            appBar: locked
-                                ? const TrackSelectionBar()
-                                : AppBar(
-                                    title: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                          child: const AuraIcoLogo(size: 26),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Flexible(
-                                          child: Text(
-                                            'AuraPlayer',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    actions: [
-                                      IconButton(
-                                        key: const Key(
-                                          'mobile_appbar_search_button',
-                                        ),
-                                        tooltip: 'Search',
-                                        icon: Icon(
-                                          Icons.search_rounded,
-                                          color: palette.textPrimary,
-                                        ),
-                                        onPressed: () {
-                                          Navigator.of(innerCtx).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) =>
-                                                  const MobileSearchPage(),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                      IconButton(
-                                        key: const Key(
-                                          'mobile_appbar_settings_button',
-                                        ),
-                                        tooltip: 'Settings',
-                                        icon: Icon(
-                                          Icons.settings_rounded,
-                                          color: palette.textPrimary,
-                                        ),
-                                        onPressed: () {
-                                          Navigator.of(innerCtx).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) => Scaffold(
-                                                backgroundColor: palette.bg,
-                                                appBar: AppBar(
-                                                  title: const Text('Settings'),
-                                                ),
-                                                body: const SettingsView(),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                            body: MobileSwipeTabSwitcher(
-                              controller: _mobilePageController,
-                              swipeLocked: locked,
-                              onPageChanged: _onMobilePageChanged,
-                              children: _mobileTabPages,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                // Flush bottom-docked MiniPlayer (+ BottomNavBar on root tabs)
-                // properly respecting SafeArea(top: false) with zero gap.
-                ColoredBox(
-                  color: palette.surface,
-                  child: SafeArea(
-                    top: false,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IgnorePointer(
-                          ignoring: isMultiSelect,
-                          child: Opacity(
-                            opacity: isMultiSelect ? 0.45 : 1.0,
-                            child: const MobileMiniPlayerBar(),
-                          ),
-                        ),
-                        AnimatedBottomNavSlot(
-                          visible: showBottomNav,
-                          child: IgnorePointer(
-                            ignoring: isMultiSelect,
-                            child: Opacity(
-                              opacity: isMultiSelect ? 0.45 : 1.0,
-                              child: MobileSlidingPillNavBar(
-                                destinations: _mobileDestinations,
-                                selectedIndex: mobileIndex,
-                                pageController: _mobilePageController,
-                                onDestinationSelected: _onMobileTabTap,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        return MobileShellLayout(
+          selectedSection: _selectedSection,
+          destinations: _mobileDestinations,
+          tabPages: _mobileTabPages,
+          pageController: _mobilePageController,
+          rootNavKey: _mobileRootNavKey,
+          heroController: _mobileHeroController,
+          navDepthObserver: _mobileNavDepthObserver,
+          onTabTap: _onMobileTabTap,
+          onPageChanged: _onMobilePageChanged,
+          onBackDetail: _popDetail,
         );
       },
     );
-  }
-
-  Widget _buildDesktopTopBar({
-    required AuraPalette palette,
-    required bool hasActiveDetail,
-    required DetailStickyHeaderState? stickyState,
-  }) {
-    final searchField = SizedBox(
-      height: 36,
-      child: KeyboardListener(
-        focusNode: FocusNode(skipTraversal: true),
-        onKeyEvent: (event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape) {
-            _closeDesktopSearch();
-          }
-        },
-        child: TextField(
-          key: const Key('desktop_top_search_field'),
-          controller: _desktopSearchController,
-          focusNode: _desktopSearchFocusNode,
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontSize: 13,
-          ),
-          onTap: () {
-            if (_desktopSearchQuery.trim().isNotEmpty) {
-              setState(() => _desktopSearchOpen = true);
-            }
-          },
-          onChanged: (val) {
-            setState(() {
-              _desktopSearchQuery = val;
-              _desktopSearchOpen = val.trim().isNotEmpty;
-            });
-          },
-          decoration: InputDecoration(
-            hintText: 'Search tracks, artists, albums, genres...',
-            hintStyle: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 13,
-            ),
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 18,
-              color: palette.textSecondary,
-            ),
-            suffixIcon: _desktopSearchQuery.isNotEmpty
-                ? IconButton(
-                    padding: EdgeInsets.zero,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: palette.textSecondary,
-                    ),
-                    onPressed: _closeDesktopSearch,
-                  )
-                : null,
-            filled: true,
-            fillColor: hasActiveDetail
-                ? palette.surface.withValues(alpha: 0.78)
-                : palette.surface,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(18),
-              borderSide: BorderSide(color: palette.border),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(18),
-              borderSide: BorderSide(color: palette.accent),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (!hasActiveDetail) {
-      return Container(
-        height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: searchField,
-        ),
-      );
-    }
-
-    final isCollapsed = stickyState != null && stickyState.isCollapsed;
-    final backCallback =
-        stickyState?.onBack ?? _popDetailAndMaybeRestorePlayer;
-
-    final backButton = IconButton(
-      key: const Key('album_detail_back_button'),
-      tooltip: 'Back',
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: palette.surface.withValues(alpha: 0.72),
-        foregroundColor: palette.textPrimary,
-      ),
-      icon: const Icon(Icons.arrow_back_rounded, size: 18),
-      onPressed: backCallback,
-    );
-
-    return Container(
-      height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        child: isCollapsed
-            ? Row(
-                key: const ValueKey<String>('desktop_detail_sticky_bar'),
-                children: [
-                  backButton,
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      stickyState.title,
-                      key: const Key('desktop_detail_sticky_title'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (stickyState.desktopStickyActions.isNotEmpty) ...[
-                    const SizedBox(width: 12),
-                    for (var i = 0;
-                        i < stickyState.desktopStickyActions.length;
-                        i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      stickyState.desktopStickyActions[i],
-                    ],
-                  ],
-                ],
-              )
-            : Stack(
-                key: const ValueKey<String>('desktop_detail_unscrolled_bar'),
-                alignment: Alignment.center,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: backButton,
-                  ),
-                  Align(
-                    alignment: Alignment.center,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 440),
-                      child: searchField,
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-class _RouteDepthObserver extends NavigatorObserver {
-  final ValueNotifier<int> depth = ValueNotifier<int>(0);
-  final List<Route<dynamic>> _stack = <Route<dynamic>>[];
-  bool _disposed = false;
-
-  void dispose() {
-    _disposed = true;
-    depth.dispose();
-  }
-
-  void _scheduleUpdate() {
-    final next = _stack.length > 1 ? _stack.length - 1 : 0;
-    if (_disposed || depth.value == next) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_disposed && depth.value != next) {
-        depth.value = next;
-      }
-    });
-  }
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! PageRoute) return;
-    _stack.add(route);
-    _scheduleUpdate();
-  }
-
-  @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! PageRoute) return;
-    _stack.remove(route);
-    _scheduleUpdate();
-  }
-
-  @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! PageRoute) return;
-    _stack.remove(route);
-    _scheduleUpdate();
-  }
-
-  @override
-  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    if (oldRoute is PageRoute) _stack.remove(oldRoute);
-    if (newRoute is PageRoute) _stack.add(newRoute);
-    _scheduleUpdate();
   }
 }
