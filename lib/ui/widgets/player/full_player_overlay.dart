@@ -331,11 +331,78 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
       ),
     );
 
+    final moreBtn = _DesktopHoverScale(
+      child: Builder(
+        builder: (btnCtx) => IconButton(
+          key: const Key('fs_more_button'),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(
+            minWidth: 36,
+            minHeight: 36,
+            maxWidth: 36,
+            maxHeight: 36,
+          ),
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            enabledMouseCursor: SystemMouseCursors.click,
+          ),
+          icon: Icon(
+            Icons.more_horiz_rounded,
+            size: 21,
+            color: track == null
+                ? palette.textSecondary.withValues(alpha: 0.35)
+                : palette.textSecondary,
+          ),
+          tooltip: 'More',
+          onPressed: track == null
+              ? null
+              : () {
+                  void dismissPlayer() {
+                    if (Navigator.of(context).canPop()) {
+                      Navigator.of(context).pop();
+                    }
+                  }
+
+                  if (!isDesktop) {
+                    showMobileTrackActionSheet(
+                      context: context,
+                      ref: ref,
+                      track: track,
+                      showGoToAlbum: true,
+                      beforeNavigate: dismissPlayer,
+                      skipEntranceAnimation: true,
+                    );
+                    return;
+                  }
+
+                  final box = btnCtx.findRenderObject() as RenderBox?;
+                  final pos = box != null
+                      ? box.localToGlobal(const Offset(0, -8))
+                      : Offset.zero;
+                  showDesktopTrackContextMenu(
+                    context: context,
+                    ref: ref,
+                    track: track,
+                    globalPosition: pos,
+                    onPlay: () => ctrl.playQueueIndex(
+                      ref.read(playbackStateProvider).queueIndex,
+                    ),
+                    showGoToAlbum: true,
+                    showGoToArtist: true,
+                    showGoToGenre: true,
+                    beforeNavigate: dismissPlayer,
+                    skipEntranceAnimation: true,
+                  );
+                },
+        ),
+      ),
+    );
+
     if (!isDesktop) {
       return Row(
         key: const Key('fs_mobile_action_row'),
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [heartBtn, lyricsBtn, queueBtn, deviceBtn],
+        children: [heartBtn, lyricsBtn, queueBtn, deviceBtn, moreBtn],
       );
     }
 
@@ -349,6 +416,8 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
         queueBtn,
         const SizedBox(width: 6),
         deviceBtn,
+        const SizedBox(width: 6),
+        moreBtn,
         const SizedBox(width: 8),
         _DesktopHoverScale(
           child: AuraMuteLottieButton(

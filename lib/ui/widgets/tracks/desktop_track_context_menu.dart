@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
+import '../artist/choose_artist_sheet.dart';
+import '../genre/choose_genre_sheet.dart';
 import 'desktop_properties_window.dart';
 import 'mobile_track_action_sheet.dart';
 
@@ -18,7 +20,11 @@ Future<void> showDesktopTrackContextMenu({
   required Offset globalPosition,
   required VoidCallback onPlay,
   bool showGoToAlbum = false,
+  bool showGoToArtist = false,
+  bool showGoToGenre = false,
   VoidCallback? onOpenAlbum,
+  VoidCallback? beforeNavigate,
+  bool skipEntranceAnimation = false,
 }) async {
   final overlay = Overlay.of(context, rootOverlay: true)
       .context
@@ -81,6 +87,10 @@ Future<void> showDesktopTrackContextMenu({
       buildItem('add_queue', Icons.queue_music_rounded, 'Add to queue'),
       if (showGoToAlbum)
         buildItem('go_to_album', Icons.album_outlined, 'Go to album'),
+      if (showGoToArtist)
+        buildItem('go_to_artist', Icons.person_outline_rounded, 'Go to artist'),
+      if (showGoToGenre)
+        buildItem('go_to_genre', Icons.category_outlined, 'Go to genre'),
       buildItem(
         'favorite',
         isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
@@ -112,10 +122,29 @@ Future<void> showDesktopTrackContextMenu({
       if (onOpenAlbum != null) {
         onOpenAlbum();
       } else {
-        ref
-            .read(detailNavigationProvider.notifier)
-            .openAlbum(track.albumKey, enableHeroTransition: false);
+        beforeNavigate?.call();
+        ref.read(detailNavigationProvider.notifier).openAlbum(
+              track.albumKey,
+              enableHeroTransition: false,
+              skipEntranceAnimation: skipEntranceAnimation,
+            );
       }
+    case 'go_to_artist':
+      await handleMobileGoToArtist(
+        context: context,
+        ref: ref,
+        track: track,
+        beforeNavigate: beforeNavigate,
+        skipEntranceAnimation: skipEntranceAnimation,
+      );
+    case 'go_to_genre':
+      await handleMobileGoToGenre(
+        context: context,
+        ref: ref,
+        track: track,
+        beforeNavigate: beforeNavigate,
+        skipEntranceAnimation: skipEntranceAnimation,
+      );
     case 'favorite':
       ref.read(libraryProvider.notifier).toggleFavorite(track.path);
     case 'share':

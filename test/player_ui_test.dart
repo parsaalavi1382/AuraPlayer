@@ -474,5 +474,87 @@ void main() {
         expect(pageCtrl.page?.round(), 1);
       },
     );
+
+    testWidgets(
+      'Desktop FullPlayerOverlay More (...) button opens unified menu and dismisses on Go to genre',
+      (tester) async {
+        setTestViewport(tester, const Size(1200, 800));
+        final (db, container) = (await tester.runAsync(createPlayingHarness))!;
+        addTearDown(() async {
+          container.dispose();
+          await db.close();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildAuraTheme('dark'),
+              home: const FullScreenPlayerSheet(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.byKey(const Key('fs_more_button')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('fs_more_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(find.text('Go to album'), findsOneWidget);
+        expect(find.text('Go to artist'), findsOneWidget);
+        expect(find.text('Go to genre'), findsOneWidget);
+        expect(find.text('Properties'), findsOneWidget);
+
+        await tester.tap(find.text('Go to genre'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final stack = container.read(detailNavigationProvider);
+        expect(stack.length, 1);
+        expect(stack.first, isA<GenreDetailRouteEntry>());
+      },
+    );
+
+    testWidgets(
+      'Mobile FullPlayerOverlay More (...) button opens unified bottom sheet and navigates cleanly',
+      (tester) async {
+        setTestViewport(tester, const Size(420, 840));
+        final (db, container) = (await tester.runAsync(createPlayingHarness))!;
+        addTearDown(() async {
+          container.dispose();
+          await db.close();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildAuraTheme('dark'),
+              home: const FullScreenPlayerSheet(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.byKey(const Key('fs_more_button')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('fs_more_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(find.text('Go to album'), findsOneWidget);
+        expect(find.text('Go to artist'), findsOneWidget);
+        expect(find.text('Go to genre'), findsOneWidget);
+        expect(find.text('Delete from files'), findsOneWidget);
+
+        await tester.tap(find.text('Go to album'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final stack = container.read(detailNavigationProvider);
+        expect(stack.length, 1);
+        expect(stack.first, isA<AlbumDetailRouteEntry>());
+      },
+    );
   });
 }
