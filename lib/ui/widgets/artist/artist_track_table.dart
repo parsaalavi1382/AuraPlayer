@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
+import '../detail/multi_select_lock.dart';
 import '../library/resizable_table_header.dart';
 import '../sort_menu_panel.dart';
 import 'artist_track_table_row.dart';
@@ -30,6 +31,7 @@ class ArtistTrackTable extends ConsumerStatefulWidget {
   final ValueChanged<Track> onPlayTrack;
   final ValueChanged<Track> onOpenTrackAlbum;
   final GlobalKey? sectionHeaderKey;
+  final bool showSortControls;
 
   const ArtistTrackTable({
     super.key,
@@ -43,6 +45,7 @@ class ArtistTrackTable extends ConsumerStatefulWidget {
     required this.onPlayTrack,
     required this.onOpenTrackAlbum,
     this.sectionHeaderKey,
+    this.showSortControls = true,
   });
 
   @override
@@ -93,61 +96,65 @@ class _ArtistTrackTableState extends ConsumerState<ArtistTrackTable> {
       return SliverMainAxisGroup(
         slivers: [
           SliverToBoxAdapter(
-            child: Padding(
-              key: widget.sectionHeaderKey,
-              padding: const EdgeInsets.fromLTRB(16, 4, 12, 6),
-              child: Row(
-                children: [
-                  Text(
-                    'Tracks',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  const Spacer(),
-                  InkWell(
-                    key: const Key('artist_mobile_sort_button'),
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => showSortBottomSheet<TrackSortField>(
-                      context: context,
-                      fields: TrackSortField.values,
-                      labelBuilder: _sortLabel,
-                      initialField: widget.sortField,
-                      initialAscending: widget.sortAscending,
-                      onApply: widget.onApplySort,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            widget.sortAscending
-                                ? Icons.arrow_upward_rounded
-                                : Icons.arrow_downward_rounded,
-                            size: 15,
-                            color: palette.accent,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _sortLabel(widget.sortField),
-                            style: TextStyle(
-                              color: palette.accent,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+            child: MultiSelectInteractionLock(
+              locked: isMultiSelect,
+              child: Padding(
+                key: widget.sectionHeaderKey,
+                padding: const EdgeInsets.fromLTRB(16, 4, 12, 6),
+                child: Row(
+                  children: [
+                    Text(
+                      'Tracks',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
                       ),
                     ),
-                  ),
-                ],
+                    const Spacer(),
+                    if (widget.showSortControls)
+                      InkWell(
+                        key: const Key('artist_mobile_sort_button'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => showSortBottomSheet<TrackSortField>(
+                          context: context,
+                          fields: TrackSortField.values,
+                          labelBuilder: _sortLabel,
+                          initialField: widget.sortField,
+                          initialAscending: widget.sortAscending,
+                          onApply: widget.onApplySort,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.sortAscending
+                                    ? Icons.arrow_upward_rounded
+                                    : Icons.arrow_downward_rounded,
+                                size: 15,
+                                color: palette.accent,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _sortLabel(widget.sortField),
+                                style: TextStyle(
+                                  color: palette.accent,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -247,60 +254,72 @@ class _ArtistTrackTableState extends ConsumerState<ArtistTrackTable> {
               ),
             ),
             SliverToBoxAdapter(
-              child: Container(
-                key: const Key('artist_desktop_tracks_header'),
-                height: 36,
-                padding: const EdgeInsets.fromLTRB(24, 0, 16, 0),
-                decoration: BoxDecoration(
-                  color: palette.bg,
-                  border: Border(
-                    top: BorderSide(color: palette.border.withValues(alpha: 0.6)),
-                    bottom: BorderSide(color: palette.border),
+              child: MultiSelectInteractionLock(
+                locked: isMultiSelect,
+                child: Container(
+                  key: const Key('artist_desktop_tracks_header'),
+                  height: 36,
+                  padding: const EdgeInsets.fromLTRB(24, 0, 16, 0),
+                  decoration: BoxDecoration(
+                    color: palette.bg,
+                    border: Border(
+                      top: BorderSide(color: palette.border.withValues(alpha: 0.6)),
+                      bottom: BorderSide(color: palette.border),
+                    ),
                   ),
-                ),
-                child: ResizableTableHeaderRow(
-                  onResizeAdjacent: resizeAdjacent,
-                  trailing: const SizedBox(width: _kTrailingHeartW),
-                  columns: [
-                    ResizableTableColumn(
-                      dividerKey:
-                          const Key('artist_tracks_divider_title_album'),
-                      label: titleColLabel,
-                      width: titleW,
-                      isActive: isTitleOrArtist,
-                      ascending: widget.sortAscending,
-                      onTap: () =>
-                          widget.onToggleColumnSort(TrackSortField.title),
-                    ),
-                    ResizableTableColumn(
-                      dividerKey:
-                          const Key('artist_tracks_divider_album_genre'),
-                      label: 'Album',
-                      width: effAlbumW,
-                      isActive: widget.sortField == TrackSortField.album,
-                      ascending: widget.sortAscending,
-                      onTap: () =>
-                          widget.onToggleColumnSort(TrackSortField.album),
-                    ),
-                    ResizableTableColumn(
-                      dividerKey:
-                          const Key('artist_tracks_divider_genre_duration'),
-                      label: 'Genre',
-                      width: effGenreW,
-                      isActive: widget.sortField == TrackSortField.genre,
-                      ascending: widget.sortAscending,
-                      onTap: () =>
-                          widget.onToggleColumnSort(TrackSortField.genre),
-                    ),
-                    ResizableTableColumn(
-                      label: 'Duration',
-                      width: effDurW,
-                      isActive: widget.sortField == TrackSortField.duration,
-                      ascending: widget.sortAscending,
-                      onTap: () =>
-                          widget.onToggleColumnSort(TrackSortField.duration),
-                    ),
-                  ],
+                  child: ResizableTableHeaderRow(
+                    onResizeAdjacent: resizeAdjacent,
+                    trailing: const SizedBox(width: _kTrailingHeartW),
+                    columns: [
+                      ResizableTableColumn(
+                        dividerKey:
+                            const Key('artist_tracks_divider_title_album'),
+                        label: widget.showSortControls ? titleColLabel : 'Title',
+                        width: titleW,
+                        isActive: widget.showSortControls && isTitleOrArtist,
+                        ascending: widget.sortAscending,
+                        onTap: widget.showSortControls
+                            ? () => widget.onToggleColumnSort(TrackSortField.title)
+                            : () {},
+                      ),
+                      ResizableTableColumn(
+                        dividerKey:
+                            const Key('artist_tracks_divider_album_genre'),
+                        label: 'Album',
+                        width: effAlbumW,
+                        isActive: widget.showSortControls &&
+                            widget.sortField == TrackSortField.album,
+                        ascending: widget.sortAscending,
+                        onTap: widget.showSortControls
+                            ? () => widget.onToggleColumnSort(TrackSortField.album)
+                            : () {},
+                      ),
+                      ResizableTableColumn(
+                        dividerKey:
+                            const Key('artist_tracks_divider_genre_duration'),
+                        label: 'Genre',
+                        width: effGenreW,
+                        isActive: widget.showSortControls &&
+                            widget.sortField == TrackSortField.genre,
+                        ascending: widget.sortAscending,
+                        onTap: widget.showSortControls
+                            ? () => widget.onToggleColumnSort(TrackSortField.genre)
+                            : () {},
+                      ),
+                      ResizableTableColumn(
+                        label: 'Duration',
+                        width: effDurW,
+                        isActive: widget.showSortControls &&
+                            widget.sortField == TrackSortField.duration,
+                        ascending: widget.sortAscending,
+                        onTap: widget.showSortControls
+                            ? () => widget.onToggleColumnSort(
+                                  TrackSortField.duration,
+                                )
+                            : () {},
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

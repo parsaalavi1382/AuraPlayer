@@ -9,33 +9,38 @@ import '../common/detail_back_button.dart';
 class DetailDesktopTopBand extends StatelessWidget {
   final double height;
   final Color ambientColor;
+  final Color? flatHeaderColor;
   final bool isCollapsed;
 
   const DetailDesktopTopBand({
     super.key,
     required this.height,
     required this.ambientColor,
+    this.flatHeaderColor,
     required this.isCollapsed,
   });
 
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final hasTint = ambientColor.a > 0;
+    final hasFlat = flatHeaderColor != null;
+    final hasTint = !hasFlat && ambientColor.a > 0;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
       height: height,
       decoration: BoxDecoration(
-        color: isCollapsed
-            ? (hasTint
-                ? Color.alphaBlend(
-                    ambientColor.withValues(alpha: 0.22),
-                    palette.surface,
-                  )
-                : palette.surface)
-            : (hasTint ? null : palette.bg),
-        gradient: (!isCollapsed && hasTint)
+        color: hasFlat
+            ? flatHeaderColor
+            : (isCollapsed
+                ? (hasTint
+                    ? Color.alphaBlend(
+                        ambientColor.withValues(alpha: 0.22),
+                        palette.surface,
+                      )
+                    : palette.surface)
+                : (hasTint ? null : palette.bg)),
+        gradient: (!hasFlat && !isCollapsed && hasTint)
             ? LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
@@ -63,6 +68,7 @@ class DetailDesktopTopBand extends StatelessWidget {
 class DetailMobileStickyTopBar extends StatelessWidget {
   final String title;
   final Color ambientColor;
+  final Color? flatHeaderColor;
   final bool isCollapsed;
   final VoidCallback onBack;
   final Key? titleOpacityKey;
@@ -72,6 +78,7 @@ class DetailMobileStickyTopBar extends StatelessWidget {
     super.key,
     required this.title,
     required this.ambientColor,
+    this.flatHeaderColor,
     required this.isCollapsed,
     required this.onBack,
     this.titleOpacityKey,
@@ -81,24 +88,27 @@ class DetailMobileStickyTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final hasTint = ambientColor.a > 0;
+    final hasFlat = flatHeaderColor != null;
+    final hasTint = !hasFlat && ambientColor.a > 0;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
-        color: isCollapsed
-            ? (hasTint
-                ? Color.alphaBlend(
-                    ambientColor.withValues(alpha: 0.22),
-                    palette.surface,
-                  )
-                : palette.surface)
-            : (hasTint
-                ? Color.alphaBlend(
-                    ambientColor.withValues(alpha: 0.26),
-                    palette.bg,
-                  )
-                : palette.bg),
+        color: hasFlat
+            ? flatHeaderColor
+            : (isCollapsed
+                ? (hasTint
+                    ? Color.alphaBlend(
+                        ambientColor.withValues(alpha: 0.22),
+                        palette.surface,
+                      )
+                    : palette.surface)
+                : (hasTint
+                    ? Color.alphaBlend(
+                        ambientColor.withValues(alpha: 0.26),
+                        palette.bg,
+                      )
+                    : palette.bg)),
         border: Border(
           bottom: BorderSide(
             color: isCollapsed ? palette.border : Colors.transparent,

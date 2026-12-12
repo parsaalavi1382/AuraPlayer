@@ -135,5 +135,115 @@ void main() {
         expect(playedPos.dy > favPos.dy, isTrue);
       },
     );
+
+    testWidgets(
+      'PlaylistDetailView separates Smart, Favorites, and Custom categories and locks header interactions during multi-select',
+      (tester) async {
+        setTestViewport(tester, const Size(430, 860));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/cat_1.mp3',
+              title: 'Older Track',
+              artists: ['Artist A'],
+              album: 'Album A',
+              genre: 'Pop',
+              duration: 120,
+              fileMtimeMs: 1000,
+            ),
+            Track(
+              path: '/music/cat_2.mp3',
+              title: 'Newer Track',
+              artists: ['Artist B'],
+              album: 'Album B',
+              genre: 'Rock',
+              duration: 180,
+              fileMtimeMs: 5000,
+            ),
+          ],
+        );
+        await db.toggleFavorite('/music/cat_1.mp3');
+        await pumpAuraPlayerApp(tester, db);
+
+        // Go to Playlists tab
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MobileSlidingPillNavBar),
+            matching: find.text('Playlists'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Category 1: Smart Playlist (Recently Added) -> flat header, no gradient, badge artwork
+        await tester.tap(find.byKey(const Key('smart_playlist_recently_added')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('playlist_badge_smart')), findsOneWidget);
+        final smartHeader = tester.widget<Container>(
+          find.byKey(const Key('playlist_detail_header_container')),
+        );
+        final smartDecor = smartHeader.decoration as BoxDecoration;
+        expect(smartDecor.gradient, isNull);
+        expect(smartDecor.color, isNotNull);
+        expect(find.text('2 Tracks • Total: 05:00'), findsOneWidget);
+
+        // Long-press track -> multi-select locks header (Play/Shuffle blocked)
+        await tester.longPress(find.text('Newer Track'));
+        await tester.pumpAndSettle();
+        final lockIgnore = tester.widget<IgnorePointer>(
+          find
+              .descendant(
+                of: find.byKey(const Key('detail_header_multiselect_lock')),
+                matching: find.byType(IgnorePointer),
+              )
+              .first,
+        );
+        expect(lockIgnore.ignoring, isTrue);
+
+        // Exit multi-select and navigate back
+        await tester.tap(find.byIcon(Icons.close_rounded).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+        await tester.pumpAndSettle();
+
+        // Category 2: Favorites -> flat header, no gradient, Favorites badge
+        await tester.tap(find.byKey(const Key('smart_playlist_favorites')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('playlist_badge_favorites')),
+          findsOneWidget,
+        );
+        final favHeader = tester.widget<Container>(
+          find.byKey(const Key('playlist_detail_header_container')),
+        );
+        expect((favHeader.decoration as BoxDecoration).gradient, isNull);
+        expect(find.text('1 Track • Total: 02:00'), findsOneWidget);
+        expect(find.text('Older Track'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+        await tester.pumpAndSettle();
+
+        // Category 3: Custom Playlist -> create & open -> Hero artwork, flat fallback when empty
+        await tester.tap(find.byKey(const Key('empty_create_playlist_button')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'Chill Mix',
+        );
+        await tester.tap(find.text('Create'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Chill Mix'));
+        await tester.pumpAndSettle();
+        expect(find.text('0 Tracks • Total: 00:00'), findsOneWidget);
+        expect(find.text('C'), findsOneWidget);
+        final customHeader = tester.widget<Container>(
+          find.byKey(const Key('playlist_detail_header_container')),
+        );
+        expect((customHeader.decoration as BoxDecoration).gradient, isNull);
+      },
+    );
   });
 }

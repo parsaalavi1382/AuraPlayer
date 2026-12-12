@@ -5,6 +5,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
+import '../detail/multi_select_lock.dart';
 import '../tracks/mobile_track_action_sheet.dart';
 import 'album_track_table.dart';
 
@@ -172,44 +173,51 @@ class _MobileAlbumTrackRow extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (!isMultiSelectMode) ...[
-                const SizedBox(width: 4),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 34,
-                    height: 34,
-                  ),
-                  icon: Icon(
-                    isFavorited
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                    size: 18,
-                    color: isFavorited
-                        ? palette.danger
-                        : palette.textSecondary,
-                  ),
-                  onPressed: onToggleFavorite,
+              MultiSelectInteractionLock(
+                locked: isMultiSelectMode,
+                lockedOpacity: 0.35,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(width: 4),
+                    IconButton(
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 34,
+                        height: 34,
+                      ),
+                      icon: Icon(
+                        isFavorited
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 18,
+                        color: isFavorited
+                            ? palette.danger
+                            : palette.textSecondary,
+                      ),
+                      onPressed: onToggleFavorite,
+                    ),
+                    IconButton(
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 34,
+                        height: 34,
+                      ),
+                      icon: Icon(
+                        Icons.more_vert_rounded,
+                        size: 19,
+                        color: palette.textSecondary,
+                      ),
+                      onPressed: () => showMobileTrackActionSheet(
+                        context: context,
+                        ref: ref,
+                        track: track,
+                        showGoToAlbum: false,
+                      ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 34,
-                    height: 34,
-                  ),
-                  icon: Icon(
-                    Icons.more_vert_rounded,
-                    size: 19,
-                    color: palette.textSecondary,
-                  ),
-                  onPressed: () => showMobileTrackActionSheet(
-                    context: context,
-                    ref: ref,
-                    track: track,
-                    showGoToAlbum: false,
-                  ),
-                ),
-              ],
+              ),
             ],
           ),
         ),

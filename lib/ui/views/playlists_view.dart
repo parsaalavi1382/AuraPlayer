@@ -90,6 +90,7 @@ class _PlaylistsViewState extends ConsumerState<PlaylistsView> {
 
     final smartItems = [
       SmartPlaylistItem(
+        playlistId: SmartPlaylistIds.favorites,
         cardKey: const Key('smart_playlist_favorites'),
         title: 'Favorites',
         icon: Icons.favorite_rounded,
@@ -97,6 +98,7 @@ class _PlaylistsViewState extends ConsumerState<PlaylistsView> {
         tracks: favTracks,
       ),
       SmartPlaylistItem(
+        playlistId: SmartPlaylistIds.recentlyAdded,
         cardKey: const Key('smart_playlist_recently_added'),
         title: 'Recently Added',
         customIcon: RecentlyAddedVectorIcon(
@@ -107,6 +109,7 @@ class _PlaylistsViewState extends ConsumerState<PlaylistsView> {
         tracks: recentAdded,
       ),
       SmartPlaylistItem(
+        playlistId: SmartPlaylistIds.recentlyPlayed,
         cardKey: const Key('smart_playlist_recently_played'),
         title: 'Recently Played',
         icon: Icons.history_rounded,
@@ -114,6 +117,7 @@ class _PlaylistsViewState extends ConsumerState<PlaylistsView> {
         tracks: recentPlayed,
       ),
       SmartPlaylistItem(
+        playlistId: SmartPlaylistIds.mostPlayed,
         cardKey: const Key('smart_playlist_most_played'),
         title: 'Most Played',
         icon: Icons.trending_up_rounded,

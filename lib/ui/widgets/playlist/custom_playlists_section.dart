@@ -8,6 +8,7 @@ import '../../../models/player_state_model.dart';
 import '../../../models/playlist.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
+import '../detail/entity_hero_artwork.dart';
 import '../library/library_toolbar.dart';
 import '../sort_menu_panel.dart';
 import 'playlist_cover_artwork.dart';
@@ -265,11 +266,11 @@ class _CustomPlaylistGridCardState
       child: InkWell(
         key: Key('custom_playlist_card_${pl.id}'),
         borderRadius: BorderRadius.circular(12),
-        onTap: pl.trackPaths.isNotEmpty
-            ? () => ref
-                .read(playbackControllerProvider)
-                .playAll(pl.trackPaths)
-            : null,
+        onTap: () => ref.read(detailNavigationProvider.notifier).openPlaylist(
+              pl.id,
+              originTab: DetailOriginTab.playlists,
+              enableHeroTransition: true,
+            ),
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
@@ -286,39 +287,54 @@ class _CustomPlaylistGridCardState
             children: [
               Expanded(
                 child: Center(
-                  child: Stack(
-                    children: [
-                      PlaylistCoverArtwork(
-                        playlist: pl,
-                        coverTracks: widget.coverTracks,
-                        borderRadius: 8,
-                      ),
-                      if (_hovered)
-                        Positioned(
-                          top: 6,
-                          right: 6,
-                          child: Material(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            shape: const CircleBorder(),
-                            child: IconButton(
-                              tooltip: 'Delete playlist',
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 28,
-                                height: 28,
-                              ),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 16,
-                                color: Colors.white,
-                              ),
-                              onPressed: () => ref
-                                  .read(libraryProvider.notifier)
-                                  .deletePlaylist(pl.id),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final side = box.biggest.shortestSide.isFinite &&
+                              box.biggest.shortestSide > 0
+                          ? box.biggest.shortestSide
+                          : 120.0;
+                      return Stack(
+                        children: [
+                          EntityHeroArtwork(
+                            entityType: EntityHeroType.playlist,
+                            entityId: pl.id,
+                            size: side,
+                            shape: BoxShape.rectangle,
+                            borderRadius: 8,
+                            child: PlaylistCoverArtwork(
+                              playlist: pl,
+                              coverTracks: widget.coverTracks,
+                              borderRadius: 8,
                             ),
                           ),
-                        ),
-                    ],
+                          if (_hovered)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Material(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                shape: const CircleBorder(),
+                                child: IconButton(
+                                  tooltip: 'Delete playlist',
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 28,
+                                    height: 28,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
+                                  onPressed: () => ref
+                                      .read(libraryProvider.notifier)
+                                      .deletePlaylist(pl.id),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),

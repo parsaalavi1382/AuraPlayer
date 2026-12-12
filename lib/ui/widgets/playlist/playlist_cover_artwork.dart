@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/playlist.dart';
@@ -42,6 +44,19 @@ class PlaylistCoverArtwork extends StatelessWidget {
                     constraints.biggest.shortestSide > 0
                 ? constraints.biggest.shortestSide
                 : 120.0;
+            final customPath = playlist.coverPath;
+            if (customPath != null &&
+                customPath.trim().isNotEmpty &&
+                File(customPath).existsSync()) {
+              return Image.file(
+                File(customPath),
+                key: ValueKey<String>('pl_custom_cover_$customPath'),
+                width: side,
+                height: side,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+              );
+            }
             final n = coverTracks.length;
             if (n == 0) {
               return EntityGeneratedFallback(
@@ -129,15 +144,15 @@ class PlaylistCoverArtwork extends StatelessWidget {
   }
 }
 
-/// Resolves up to 4 distinct cover-bearing tracks for [playlist] in chronological
-/// addition order (`addedTrackPaths` fallback `trackPaths`).
+/// Resolves up to 4 distinct cover-bearing tracks for [playlist] ordered by
+/// the current track list order (`trackPaths`).
 List<Track> resolvePlaylistCoverTracks(
   Playlist playlist,
   Track? Function(String path) trackByPath,
 ) {
-  final orderedPaths = playlist.addedTrackPaths.isNotEmpty
-      ? playlist.addedTrackPaths
-      : playlist.trackPaths;
+  final orderedPaths = playlist.trackPaths.isNotEmpty
+      ? playlist.trackPaths
+      : playlist.addedTrackPaths;
   final seenAlbums = <String>{};
   final covers = <Track>[];
   for (final path in orderedPaths) {

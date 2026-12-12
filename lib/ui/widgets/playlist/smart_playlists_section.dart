@@ -7,6 +7,7 @@ import '../../theme/aura_theme.dart';
 
 /// Descriptor for one built-in Smart Playlist card.
 class SmartPlaylistItem {
+  final String playlistId;
   final Key cardKey;
   final String title;
   final IconData? icon;
@@ -15,6 +16,7 @@ class SmartPlaylistItem {
   final List<Track> tracks;
 
   const SmartPlaylistItem({
+    required this.playlistId,
     required this.cardKey,
     required this.title,
     this.icon,
@@ -136,11 +138,11 @@ class _SmartPlaylistCard extends ConsumerWidget {
       child: InkWell(
         key: item.cardKey,
         borderRadius: BorderRadius.circular(12),
-        onTap: item.tracks.isNotEmpty
-            ? () => ref
-                .read(playbackControllerProvider)
-                .playAll(item.tracks.map((t) => t.path).toList(growable: false))
-            : null,
+        onTap: () => ref.read(detailNavigationProvider.notifier).openPlaylist(
+              item.playlistId,
+              originTab: DetailOriginTab.playlists,
+              enableHeroTransition: false,
+            ),
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(

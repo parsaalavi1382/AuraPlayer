@@ -6,6 +6,7 @@ import '../../shell/main_shell.dart';
 import '../../theme/aura_theme.dart';
 import '../fast_scroll_bar.dart';
 import 'detail_top_bars.dart';
+import 'multi_select_lock.dart';
 
 /// Shared, modular scaffold for all AuraPlayer detail views (`AlbumDetailView`,
 /// and future `ArtistDetailView`, `GenreDetailView`, `PlaylistDetailView`).
@@ -23,6 +24,7 @@ class DetailPageScaffold extends ConsumerStatefulWidget {
   final String routeId;
   final String title;
   final Color ambientColor;
+  final Color? flatHeaderColor;
   final Widget largeHeader;
   final Widget? stickyTableHeader;
   final double stickyTableHeaderHeight;
@@ -51,6 +53,7 @@ class DetailPageScaffold extends ConsumerStatefulWidget {
     required this.routeId,
     required this.title,
     required this.ambientColor,
+    this.flatHeaderColor,
     required this.largeHeader,
     this.stickyTableHeader,
     this.stickyTableHeaderHeight = 36.0,
@@ -161,9 +164,13 @@ class _DetailPageScaffoldState extends ConsumerState<DetailPageScaffold> {
       controller: _scrollController,
       slivers: [
         SliverToBoxAdapter(
-          child: HeroMode(
-            enabled: widget.enableHeroTransition,
-            child: widget.largeHeader,
+          child: MultiSelectInteractionLock(
+            key: const Key('detail_header_multiselect_lock'),
+            locked: widget.isMultiSelectActive,
+            child: HeroMode(
+              enabled: widget.enableHeroTransition,
+              child: widget.largeHeader,
+            ),
           ),
         ),
         if (isDesktop && widget.stickyTableHeader != null)
@@ -171,7 +178,10 @@ class _DetailPageScaffoldState extends ConsumerState<DetailPageScaffold> {
             pinned: true,
             delegate: PinnedDetailTableHeaderDelegate(
               height: widget.stickyTableHeaderHeight,
-              child: widget.stickyTableHeader!,
+              child: MultiSelectInteractionLock(
+                locked: widget.isMultiSelectActive,
+                child: widget.stickyTableHeader!,
+              ),
             ),
           ),
         if (widget.bodySlivers != null)
@@ -208,6 +218,7 @@ class _DetailPageScaffoldState extends ConsumerState<DetailPageScaffold> {
               DetailDesktopTopBand(
                 height: widget.desktopTopInset,
                 ambientColor: widget.ambientColor,
+                flatHeaderColor: widget.flatHeaderColor,
                 isCollapsed: _isScrolledPastHeader,
               ),
             Expanded(child: scrollView),
@@ -227,6 +238,7 @@ class _DetailPageScaffoldState extends ConsumerState<DetailPageScaffold> {
             DetailMobileStickyTopBar(
               title: widget.title,
               ambientColor: widget.ambientColor,
+              flatHeaderColor: widget.flatHeaderColor,
               isCollapsed: _isScrolledPastHeader,
               onBack: widget.onBack,
               titleOpacityKey: widget.mobileStickyTitleOpacityKey,

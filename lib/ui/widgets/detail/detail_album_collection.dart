@@ -5,6 +5,7 @@ import '../../theme/aura_theme.dart';
 import '../album/album_detail_header.dart';
 import '../artwork_widget.dart';
 import '../common/artist_links_text.dart';
+import 'multi_select_lock.dart';
 
 /// Shared titled album collection widget used in `ArtistDetailView` (for
 /// `Albums` and `Appears on`) and future detail pages:
@@ -22,6 +23,7 @@ class DetailAlbumCollection extends StatefulWidget {
   final bool isDesktop;
   final ValueChanged<AlbumGroup> onAlbumTap;
   final bool enableHeroTransition;
+  final bool isMultiSelectActive;
 
   const DetailAlbumCollection({
     super.key,
@@ -30,6 +32,7 @@ class DetailAlbumCollection extends StatefulWidget {
     required this.isDesktop,
     required this.onAlbumTap,
     this.enableHeroTransition = true,
+    this.isMultiSelectActive = false,
   });
 
   @override
@@ -148,8 +151,10 @@ class _DetailAlbumCollectionState extends State<DetailAlbumCollection> {
     final palette = context.auraColors;
     final hPad = widget.isDesktop ? 24.0 : 16.0;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: widget.isDesktop ? 24 : 20),
+    return MultiSelectInteractionLock(
+      locked: widget.isMultiSelectActive,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: widget.isDesktop ? 24 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -202,6 +207,7 @@ class _DetailAlbumCollectionState extends State<DetailAlbumCollection> {
               ),
             ),
         ],
+      ),
       ),
     );
   }
