@@ -77,6 +77,7 @@ void main() {
           ),
           'Road Trip',
         );
+        await tester.pump();
         await tester.tap(find.text('Create'));
         await tester.pumpAndSettle();
 
@@ -235,6 +236,7 @@ void main() {
           ),
           'Chill Mix',
         );
+        await tester.pump();
         await tester.tap(find.text('Create'));
         await tester.pumpAndSettle();
 
@@ -690,6 +692,60 @@ void main() {
 
         expect(find.text('Fav Candidate'), findsOneWidget);
         expect(find.text('1 Track • Total: 02:10'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Create Playlist dialog enforces real-time case-sensitive validation and inline errors',
+      (tester) async {
+        setTestViewport(tester, const Size(1200, 800));
+        final db = await openTestDatabase();
+        await db.upsertPlaylist(
+          const Playlist(id: 'pl_rock', name: 'Rock'),
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // Open Playlists tab
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DesktopSlidingPillSidebar),
+            matching: find.text('Playlists'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open New Playlist dialog
+        await tester.tap(find.text('New Playlist'));
+        await tester.pumpAndSettle();
+
+        final nameField = find.byKey(const Key('create_playlist_name_field'));
+        final createBtn =
+            find.byKey(const Key('create_playlist_confirm_button'));
+
+        // Empty initially -> disabled with inline error
+        expect(find.text('Playlist name cannot be empty'), findsOneWidget);
+        expect(tester.widget<FilledButton>(createBtn).onPressed, isNull);
+
+        // Exact case-sensitive match 'Rock' -> disabled with inline error
+        await tester.enterText(nameField, '  Rock  ');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('A playlist with this exact name already exists'),
+          findsOneWidget,
+        );
+        expect(tester.widget<FilledButton>(createBtn).onPressed, isNull);
+
+        // Different letter case 'rock' -> allowed
+        await tester.enterText(nameField, 'rock');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('create_playlist_name_error')), findsNothing);
+        expect(tester.widget<FilledButton>(createBtn).onPressed, isNotNull);
+
+        await tester.tap(createBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Rock'), findsOneWidget);
+        expect(find.text('rock'), findsOneWidget);
       },
     );
   });

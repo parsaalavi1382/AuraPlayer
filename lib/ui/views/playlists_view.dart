@@ -8,6 +8,7 @@ import '../../models/track.dart';
 import '../shell/main_shell.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/fast_scroll_bar.dart';
+import '../widgets/playlist/create_playlist_dialog.dart';
 import '../widgets/playlist/custom_playlists_section.dart';
 import '../widgets/playlist/smart_playlists_section.dart';
 
@@ -61,10 +62,7 @@ class _PlaylistsViewState extends ConsumerState<PlaylistsView> {
   }
 
   Future<void> _promptCreatePlaylist(BuildContext context) async {
-    final created = await showDialog<String>(
-      context: context,
-      builder: (_) => const _NewPlaylistDialog(),
-    );
+    final created = await showCreatePlaylistDialog(context);
     if (created != null && created.trim().isNotEmpty) {
       await ref.read(libraryProvider.notifier).createPlaylist(created);
     }
@@ -171,46 +169,6 @@ class _PlaylistsViewState extends ConsumerState<PlaylistsView> {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _NewPlaylistDialog extends StatefulWidget {
-  const _NewPlaylistDialog();
-
-  @override
-  State<_NewPlaylistDialog> createState() => _NewPlaylistDialogState();
-}
-
-class _NewPlaylistDialogState extends State<_NewPlaylistDialog> {
-  final TextEditingController _ctrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New Playlist'),
-      content: TextField(
-        controller: _ctrl,
-        autofocus: true,
-        decoration: const InputDecoration(hintText: 'Playlist name'),
-        onSubmitted: (value) => Navigator.of(context).pop(value),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text),
-          child: const Text('Create'),
-        ),
-      ],
     );
   }
 }

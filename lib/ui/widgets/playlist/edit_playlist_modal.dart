@@ -10,6 +10,7 @@ import '../../theme/aura_theme.dart';
 import 'edit_playlist_track_picker.dart';
 import 'playlist_cover_artwork.dart';
 import 'playlist_detail_header.dart';
+import 'playlist_name_validator.dart';
 
 enum EditPlaylistModalResult {
   saved,
@@ -144,20 +145,11 @@ class _EditPlaylistModalBodyState
 
   String? _validateName(List<Playlist> allPlaylists) {
     if (!_isCustom) return null;
-    final trimmed = _nameCtrl.text.trim();
-    if (trimmed.isEmpty) {
-      return 'Playlist name cannot be empty';
-    }
-    for (final pl in allPlaylists) {
-      if (SmartPlaylistIds.isSmart(pl.id) || pl.id == widget.playlistId) {
-        continue;
-      }
-      // Strict case-sensitive duplicate check against other custom playlists.
-      if (pl.name.trim() == trimmed) {
-        return 'A playlist with this exact name already exists';
-      }
-    }
-    return null;
+    return validateCustomPlaylistName(
+      rawName: _nameCtrl.text,
+      existingPlaylists: allPlaylists,
+      excludePlaylistId: widget.playlistId,
+    );
   }
 
   void _toggleTrack(String path) {
