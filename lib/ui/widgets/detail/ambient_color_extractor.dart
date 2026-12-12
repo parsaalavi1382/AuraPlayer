@@ -12,6 +12,28 @@ final Map<String, Color> _ambientColorCache = <String, Color>{};
 /// Returns the cached dominant color for [cacheKey], if previously extracted.
 Color? getCachedAmbientColor(String cacheKey) => _ambientColorCache[cacheKey];
 
+/// Extracts and caches a saturated mid-tone dominant color from a local image
+/// file at [filePath]. Returns `null` if the file is missing or unreadable.
+Future<Color?> extractDominantColorFromFile({
+  required String cacheKey,
+  required String filePath,
+}) async {
+  final cached = _ambientColorCache[cacheKey];
+  if (cached != null) return cached;
+  try {
+    final file = File(filePath);
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return null;
+    final extracted = await _extractDominantColor(bytes);
+    if (extracted == null) return null;
+    _ambientColorCache[cacheKey] = extracted;
+    return extracted;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Extracts and caches a saturated mid-tone dominant color from [artTrack]'s
 /// cached or embedded cover artwork. Returns `null` if no artwork is available.
 Future<Color?> extractDominantColorFromTrack({

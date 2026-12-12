@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,6 +57,8 @@ class PlaylistDetailHeader extends ConsumerStatefulWidget {
   final bool enableHeroTransition;
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
+  final VoidCallback? onEditPlaylist;
+  final bool isEditDisabled;
   final ValueChanged<Color>? onAmbientColorResolved;
 
   const PlaylistDetailHeader({
@@ -72,6 +76,8 @@ class PlaylistDetailHeader extends ConsumerStatefulWidget {
     this.enableHeroTransition = false,
     required this.onPlay,
     required this.onShuffle,
+    this.onEditPlaylist,
+    this.isEditDisabled = false,
     this.onAmbientColorResolved,
   });
 
@@ -95,9 +101,12 @@ class _PlaylistDetailHeaderState extends ConsumerState<PlaylistDetailHeader> {
     final oldFirst =
         oldWidget.tracks.isNotEmpty ? oldWidget.tracks.first.path : null;
     final newFirst = widget.tracks.isNotEmpty ? widget.tracks.first.path : null;
+    final oldCover = oldWidget.customPlaylist?.coverPath;
+    final newCover = widget.customPlaylist?.coverPath;
     if (oldWidget.playlistId != widget.playlistId ||
         oldWidget.category != widget.category ||
-        oldFirst != newFirst) {
+        oldFirst != newFirst ||
+        oldCover != newCover) {
       _resolveHeaderColor();
     }
   }
@@ -112,7 +121,35 @@ class _PlaylistDetailHeaderState extends ConsumerState<PlaylistDetailHeader> {
       return;
     }
 
-    // Category 3 (Custom): live ambient gradient from the FIRST track in list.
+    // Category 3 (Custom): if a custom cover image is set, extract from it first.
+    final customCoverPath = widget.customPlaylist?.coverPath?.trim();
+    if (customCoverPath != null &&
+        customCoverPath.isNotEmpty &&
+        File(customCoverPath).existsSync()) {
+      final key = 'pl_cover:${widget.playlistId}:$customCoverPath';
+      final cached = getCachedAmbientColor(key);
+      if (cached != null) {
+        if (mounted) {
+          setState(() => _dominantColor = cached);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onAmbientColorResolved?.call(cached);
+          });
+        }
+        return;
+      }
+      final extracted = await extractDominantColorFromFile(
+        cacheKey: key,
+        filePath: customCoverPath,
+      );
+      if (!mounted) return;
+      if (widget.customPlaylist?.coverPath?.trim() == customCoverPath) {
+        setState(() => _dominantColor = extracted);
+        widget.onAmbientColorResolved?.call(extracted ?? Colors.transparent);
+      }
+      return;
+    }
+
+    // Otherwise: live ambient gradient from the FIRST track in list (or flat bg).
     final firstTrack = widget.tracks.isNotEmpty ? widget.tracks.first : null;
     final hasArt = firstTrack != null &&
         ((firstTrack.artworkPath != null &&
@@ -328,6 +365,16 @@ class _PlaylistDetailHeaderState extends ConsumerState<PlaylistDetailHeader> {
                             label: 'Shuffle',
                             onPressed: hasTracks ? widget.onShuffle : null,
                           ),
+                          if (widget.category != PlaylistCategory.smart &&
+                              widget.onEditPlaylist != null)
+                            DetailSecondaryPillButton(
+                              key: const Key('playlist_detail_edit_button'),
+                              icon: Icons.edit_outlined,
+                              label: 'Edit Playlist',
+                              onPressed: widget.isEditDisabled
+                                  ? null
+                                  : widget.onEditPlaylist,
+                            ),
                         ],
                       ),
                     ],
@@ -362,25 +409,49 @@ class _PlaylistDetailHeaderState extends ConsumerState<PlaylistDetailHeader> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 10,
-                  runSpacing: 8,
+                Row(
                   children: [
-                    DetailPrimaryPillButton(
-                      key: const Key('playlist_detail_play_button'),
-                      icon: Icons.play_arrow_rounded,
-                      label: 'Play',
-                      isMobile: true,
-                      onPressed: hasTracks ? widget.onPlay : null,
+                    Expanded(
+                      child: DetailPrimaryPillButton(
+                        key: const Key('playlist_detail_play_button'),
+                        icon: Icons.play_arrow_rounded,
+                        label: 'Play',
+                        isMobile: true,
+                        onPressed: hasTracks ? widget.onPlay : null,
+                      ),
                     ),
-                    DetailSecondaryPillButton(
-                      key: const Key('playlist_detail_shuffle_button'),
-                      icon: Icons.shuffle_rounded,
-                      label: 'Shuffle',
-                      isMobile: true,
-                      onPressed: hasTracks ? widget.onShuffle : null,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DetailSecondaryPillButton(
+                        key: const Key('playlist_detail_shuffle_button'),
+                        icon: Icons.shuffle_rounded,
+                        label: 'Shuffle',
+                        isMobile: true,
+                        onPressed: hasTracks ? widget.onShuffle : null,
+                      ),
                     ),
+                    if (widget.category != PlaylistCategory.smart &&
+                        widget.onEditPlaylist != null) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        key: const Key('playlist_detail_edit_button'),
+                        tooltip: 'Edit Playlist',
+                        style: IconButton.styleFrom(
+                          foregroundColor: palette.textPrimary,
+                          backgroundColor:
+                              palette.surface.withValues(alpha: 0.55),
+                          side: BorderSide(color: palette.border),
+                          shape: const StadiumBorder(),
+                          minimumSize: const Size(38, 38),
+                          fixedSize: const Size(38, 38),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: widget.isEditDisabled
+                            ? null
+                            : widget.onEditPlaylist,
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                      ),
+                    ],
                   ],
                 ),
               ],

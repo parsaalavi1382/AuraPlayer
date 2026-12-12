@@ -9,6 +9,7 @@ import '../shell/main_shell.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/detail/detail_action_pills.dart';
 import '../widgets/detail/detail_page_scaffold.dart';
+import '../widgets/playlist/edit_playlist_modal.dart';
 import '../widgets/playlist/playlist_cover_artwork.dart';
 import '../widgets/playlist/playlist_detail_header.dart';
 import '../widgets/playlist/playlist_track_section.dart';
@@ -214,6 +215,30 @@ class _PlaylistDetailViewState extends ConsumerState<PlaylistDetailView> {
     );
   }
 
+  Future<void> _openEditPlaylistModal({
+    required PlaylistCategory category,
+    required String title,
+    required String? coverPath,
+    required List<Track> baseTracks,
+  }) async {
+    if (category == PlaylistCategory.smart) return;
+    final result = await showEditPlaylistModal(
+      context: context,
+      category: category,
+      playlistId: widget.playlistId,
+      currentName: title,
+      currentCoverPath: coverPath,
+      initialOrderedTrackPaths:
+          baseTracks.map((t) => t.path).toList(growable: false),
+    );
+    if (!mounted) return;
+    if (result == EditPlaylistModalResult.deleted) {
+      ref
+          .read(detailNavigationProvider.notifier)
+          .removePlaylistRoutes(widget.playlistId, skipExitAnimation: true);
+    }
+  }
+
   ({
     String title,
     Color accent,
@@ -411,6 +436,15 @@ class _PlaylistDetailViewState extends ConsumerState<PlaylistDetailView> {
         enableHeroTransition: heroEnabled,
         onPlay: () => _playPlaylist(displayTracks, shuffle: false),
         onShuffle: () => _playPlaylist(displayTracks, shuffle: true),
+        onEditPlaylist: allowSortAndReorder
+            ? () => _openEditPlaylistModal(
+                  category: category,
+                  title: title,
+                  coverPath: customPlaylist?.coverPath,
+                  baseTracks: baseTracks,
+                )
+            : null,
+        isEditDisabled: isMultiSelect || (!isDesktop && _isMobileReorderMode),
         onAmbientColorResolved: (color) {
           if (_ambientTint != color && mounted) {
             setState(() => _ambientTint = color);
@@ -442,6 +476,37 @@ class _PlaylistDetailViewState extends ConsumerState<PlaylistDetailView> {
                           fontSize: 14,
                         ),
                       ),
+                      if (allowSortAndReorder) ...[
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          key: const Key('playlist_empty_add_tracks_button'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.accent,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 10,
+                            ),
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: isMultiSelect
+                              ? null
+                              : () => _openEditPlaylistModal(
+                                    category: category,
+                                    title: title,
+                                    coverPath: customPlaylist?.coverPath,
+                                    baseTracks: baseTracks,
+                                  ),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text(
+                            'Add Tracks',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

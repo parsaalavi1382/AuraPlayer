@@ -483,5 +483,214 @@ void main() {
         expect(reordered.map((t) => t.path).toList(), ['/m/2.mp3', '/m/1.mp3']);
       },
     );
+
+    testWidgets(
+      'Step 3 Desktop: Edit Playlist validation (case-sensitive), track order preservation, empty Add Tracks CTA, and Delete Playlist pop',
+      (tester) async {
+        setTestViewport(tester, const Size(1200, 800));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/s3_a.mp3',
+              title: 'Song A',
+              artists: ['Artist A'],
+              album: 'Album A',
+              genre: 'Pop',
+              duration: 120,
+            ),
+            Track(
+              path: '/music/s3_b.mp3',
+              title: 'Song B',
+              artists: ['Artist B'],
+              album: 'Album B',
+              genre: 'Rock',
+              duration: 150,
+            ),
+            Track(
+              path: '/music/s3_c.mp3',
+              title: 'Song C',
+              artists: ['Artist C'],
+              album: 'Album C',
+              genre: 'Jazz',
+              duration: 180,
+            ),
+          ],
+        );
+        await db.upsertPlaylist(
+          const Playlist(id: 'pl_other', name: 'Other Mix'),
+        );
+        await db.upsertPlaylist(
+          const Playlist(
+            id: 'pl_edit',
+            name: 'My Mix',
+            trackPaths: ['/music/s3_b.mp3', '/music/s3_a.mp3'],
+            addedTrackPaths: ['/music/s3_b.mp3', '/music/s3_a.mp3'],
+          ),
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // Open Playlists tab
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DesktopSlidingPillSidebar),
+            matching: find.text('Playlists'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Category 1 (Smart): Recently Added -> NO Edit Playlist button
+        await tester.tap(find.byKey(const Key('smart_playlist_recently_added')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('playlist_detail_edit_button')),
+          findsNothing,
+        );
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+        await tester.pumpAndSettle();
+
+        // Category 3 (Custom): My Mix -> Edit Playlist button present
+        await tester.tap(find.text('My Mix'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('playlist_detail_edit_button')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('playlist_detail_edit_button')));
+        await tester.pumpAndSettle();
+
+        // Real-time validation: empty name disables Save
+        final nameField = find.byKey(const Key('edit_playlist_name_field'));
+        final saveBtn = find.byKey(const Key('edit_playlist_save_button'));
+        await tester.enterText(nameField, '   ');
+        await tester.pumpAndSettle();
+        expect(find.text('Playlist name cannot be empty'), findsOneWidget);
+        expect(tester.widget<FilledButton>(saveBtn).onPressed, isNull);
+
+        // Case-sensitive duplicate check: 'Other Mix' blocked, 'other mix' allowed
+        await tester.enterText(nameField, 'Other Mix');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('A playlist with this exact name already exists'),
+          findsOneWidget,
+        );
+        expect(tester.widget<FilledButton>(saveBtn).onPressed, isNull);
+
+        await tester.enterText(nameField, 'other mix');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit_playlist_name_error')), findsNothing);
+        expect(tester.widget<FilledButton>(saveBtn).onPressed, isNotNull);
+
+        // Track order preservation: started [B, A], uncheck B, check C -> saved [A, C]
+        await tester.tap(
+          find.byKey(const Key('edit_playlist_track_row_/music/s3_b.mp3')),
+        );
+        await tester.tap(
+          find.byKey(const Key('edit_playlist_track_row_/music/s3_c.mp3')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('other mix'), findsAtLeastNWidgets(1));
+        expect(find.text('Song B'), findsNothing);
+        final aY = tester.getTopLeft(find.text('Song A')).dy;
+        final cY = tester.getTopLeft(find.text('Song C')).dy;
+        expect(aY < cY, isTrue);
+
+        // Delete Playlist via Edit modal -> confirmation -> pops back to Playlists tab
+        await tester.tap(find.byKey(const Key('playlist_detail_edit_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('edit_playlist_delete_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Are you sure you want to delete this playlist?'),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('confirm_delete_playlist_button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('smart_playlists_desktop_row')),
+          findsOneWidget,
+        );
+        expect(find.text('other mix'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Step 3 Mobile: Favorites shows compact pencil edit button, Track-Management-only modal, and empty Add Tracks CTA',
+      (tester) async {
+        setTestViewport(tester, const Size(430, 860));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/mf1.mp3',
+              title: 'Fav Candidate',
+              artists: ['Artist F'],
+              album: 'Album F',
+              genre: 'Pop',
+              duration: 130,
+            ),
+          ],
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // Open Playlists tab -> empty Favorites
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MobileSlidingPillNavBar),
+            matching: find.text('Playlists'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('smart_playlist_favorites')));
+        await tester.pumpAndSettle();
+
+        // Compact pencil icon button & empty Add Tracks CTA both present
+        expect(
+          find.byKey(const Key('playlist_detail_edit_button')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('playlist_empty_add_tracks_button')),
+          findsOneWidget,
+        );
+
+        // Tap Add Tracks -> opens Favorites Edit sheet (track picker ONLY)
+        await tester.tap(
+          find.byKey(const Key('playlist_empty_add_tracks_button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Edit Favorites'), findsOneWidget);
+        expect(find.byKey(const Key('edit_playlist_name_field')), findsNothing);
+        expect(
+          find.byKey(const Key('edit_playlist_change_cover_button')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('edit_playlist_delete_button')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('edit_playlist_track_search_field')),
+          findsOneWidget,
+        );
+
+        // Check track and Save -> Favorites now displays the track
+        await tester.tap(
+          find.byKey(const Key('edit_playlist_track_row_/music/mf1.mp3')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('edit_playlist_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Fav Candidate'), findsOneWidget);
+        expect(find.text('1 Track • Total: 02:10'), findsOneWidget);
+      },
+    );
   });
 }

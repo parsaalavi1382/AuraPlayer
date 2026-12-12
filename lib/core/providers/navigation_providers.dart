@@ -220,6 +220,25 @@ class DetailNavigationNotifier extends Notifier<List<DetailRouteEntry>> {
     _skipNextExitAnimation = skipExitAnimation;
     state = const [];
   }
+
+  /// Removes all detail history entries matching [playlistId] so deleting a
+  /// playlist pops the active detail view and prevents Back from returning to it.
+  void removePlaylistRoutes(
+    String playlistId, {
+    bool skipExitAnimation = true,
+  }) {
+    final trimmed = playlistId.trim();
+    if (trimmed.isEmpty || state.isEmpty) return;
+    final filtered = state
+        .where(
+          (entry) =>
+              entry is! PlaylistDetailRouteEntry || entry.playlistId != trimmed,
+        )
+        .toList(growable: false);
+    if (filtered.length == state.length) return;
+    _skipNextExitAnimation = skipExitAnimation;
+    state = filtered;
+  }
 }
 
 final detailNavigationProvider =

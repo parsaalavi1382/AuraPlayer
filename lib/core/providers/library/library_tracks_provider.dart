@@ -537,6 +537,52 @@ class LibraryNotifier extends Notifier<LibraryState> {
     state = state.copyWith(playlists: playlists);
   }
 
+  /// Saves edits to a custom playlist (name, optional custom cover, and track
+  /// membership) or updates `Favorites` track membership, preserving exact
+  /// order of retained tracks and appending newly added tracks at the end.
+  Future<void> savePlaylistEdits({
+    required String playlistId,
+    String? name,
+    String? Function()? coverPath,
+    required List<String> orderedTrackPaths,
+  }) async {
+    if (SmartPlaylistIds.isSmart(playlistId) &&
+        playlistId != SmartPlaylistIds.favorites) {
+      return;
+    }
+    final existing = await _db.getPlaylist(playlistId) ??
+        (playlistId == SmartPlaylistIds.favorites
+            ? const Playlist(id: SmartPlaylistIds.favorites, name: 'Favorites')
+            : null);
+    if (existing == null) return;
+
+    final deduped = <String>[];
+    final seen = <String>{};
+    for (final path in orderedTrackPaths) {
+      if (seen.add(path)) deduped.add(path);
+    }
+    final nextAdded = List<String>.of(existing.addedTrackPaths)
+      ..removeWhere((p) => !seen.contains(p));
+    for (final path in deduped) {
+      if (!nextAdded.contains(path)) nextAdded.add(path);
+    }
+
+    final trimmedName = name?.trim();
+    final updated = existing.copyWith(
+      name: (playlistId == SmartPlaylistIds.favorites ||
+              trimmedName == null ||
+              trimmedName.isEmpty)
+          ? existing.name
+          : trimmedName,
+      coverPath: coverPath ?? () => existing.coverPath,
+      trackPaths: deduped,
+      addedTrackPaths: nextAdded,
+    );
+    await _db.upsertPlaylist(updated);
+    final playlists = await _db.getAllPlaylists();
+    state = state.copyWith(playlists: playlists);
+  }
+
   Future<void> _reparseArtistsAfterSeparatorChange({
     required bool rescanFromDisk,
   }) async {
