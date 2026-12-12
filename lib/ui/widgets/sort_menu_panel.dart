@@ -13,6 +13,11 @@ class SortMenuContent<T> extends StatefulWidget {
   final void Function(T field, bool ascending) onApply;
   final bool compact;
 
+  /// Optional field (e.g. `Custom` in playlist detail) that closes the menu
+  /// and invokes [onApply] immediately on tap—even if already selected—and
+  /// hides the Ascending/Descending direction toggle while selected.
+  final T? instantSelectField;
+
   const SortMenuContent({
     super.key,
     required this.fields,
@@ -21,6 +26,7 @@ class SortMenuContent<T> extends StatefulWidget {
     required this.initialAscending,
     required this.onApply,
     this.compact = false,
+    this.instantSelectField,
   });
 
   @override
@@ -65,7 +71,15 @@ class _SortMenuContentState<T> extends State<SortMenuContent<T>> {
         for (final field in widget.fields)
           InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () => setState(() => _draftField = field),
+            onTap: () {
+              if (widget.instantSelectField != null &&
+                  field == widget.instantSelectField) {
+                Navigator.of(context).pop();
+                widget.onApply(field, _draftAscending);
+                return;
+              }
+              setState(() => _draftField = field);
+            },
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 8, vertical: rowPadV),
               child: Row(
@@ -100,100 +114,105 @@ class _SortMenuContentState<T> extends State<SortMenuContent<T>> {
               ),
             ),
           ),
-        Divider(height: widget.compact ? 14 : 16, color: palette.border),
-        Row(
-          children: [
-            Expanded(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => setState(() => _draftAscending = true),
-                child: Container(
-                  padding: EdgeInsets.symmetric(vertical: widget.compact ? 8 : 10),
-                  decoration: BoxDecoration(
-                    color: _draftAscending
-                        ? palette.surfaceSelected
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.arrow_upward_rounded,
-                        size: 16,
-                        color: _draftAscending
-                            ? palette.accent
-                            : palette.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          'Ascending',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: _draftAscending
-                                ? palette.accent
-                                : palette.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: _draftAscending
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+        if (widget.instantSelectField == null ||
+            _draftField != widget.instantSelectField) ...[
+          Divider(height: widget.compact ? 14 : 16, color: palette.border),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _draftAscending = true),
+                  child: Container(
+                    padding:
+                        EdgeInsets.symmetric(vertical: widget.compact ? 8 : 10),
+                    decoration: BoxDecoration(
+                      color: _draftAscending
+                          ? palette.surfaceSelected
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.arrow_upward_rounded,
+                          size: 16,
+                          color: _draftAscending
+                              ? palette.accent
+                              : palette.textSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Ascending',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _draftAscending
+                                  ? palette.accent
+                                  : palette.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: _draftAscending
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => setState(() => _draftAscending = false),
-                child: Container(
-                  padding: EdgeInsets.symmetric(vertical: widget.compact ? 8 : 10),
-                  decoration: BoxDecoration(
-                    color: !_draftAscending
-                        ? palette.surfaceSelected
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.arrow_downward_rounded,
-                        size: 16,
-                        color: !_draftAscending
-                            ? palette.accent
-                            : palette.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          'Descending',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: !_draftAscending
-                                ? palette.accent
-                                : palette.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: !_draftAscending
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+              const SizedBox(width: 8),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _draftAscending = false),
+                  child: Container(
+                    padding:
+                        EdgeInsets.symmetric(vertical: widget.compact ? 8 : 10),
+                    decoration: BoxDecoration(
+                      color: !_draftAscending
+                          ? palette.surfaceSelected
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.arrow_downward_rounded,
+                          size: 16,
+                          color: !_draftAscending
+                              ? palette.accent
+                              : palette.textSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Descending',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: !_draftAscending
+                                  ? palette.accent
+                                  : palette.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: !_draftAscending
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
         SizedBox(height: widget.compact ? 10 : 12),
         SizedBox(
           height: widget.compact ? 36 : 42,
@@ -234,6 +253,7 @@ Future<void> showSortBottomSheet<T>({
   required T initialField,
   required bool initialAscending,
   required void Function(T field, bool ascending) onApply,
+  T? instantSelectField,
 }) {
   final palette = context.auraColors;
   return showModalBottomSheet<void>(
@@ -253,6 +273,7 @@ Future<void> showSortBottomSheet<T>({
           initialField: initialField,
           initialAscending: initialAscending,
           onApply: onApply,
+          instantSelectField: instantSelectField,
         ),
       ),
     ),

@@ -144,20 +144,13 @@ class PlaylistCoverArtwork extends StatelessWidget {
   }
 }
 
-/// Resolves up to 4 distinct cover-bearing tracks for [playlist] ordered by
-/// the current track list order (`trackPaths`).
-List<Track> resolvePlaylistCoverTracks(
-  Playlist playlist,
-  Track? Function(String path) trackByPath,
-) {
-  final orderedPaths = playlist.trackPaths.isNotEmpty
-      ? playlist.trackPaths
-      : playlist.addedTrackPaths;
+/// Resolves up to 4 distinct cover-bearing tracks from an already-ordered
+/// [orderedTracks] list (preserving the current display order for live collage
+/// updates when sorting, reordering, or removing tracks).
+List<Track> resolvePlaylistCoverTracksFromList(List<Track> orderedTracks) {
   final seenAlbums = <String>{};
   final covers = <Track>[];
-  for (final path in orderedPaths) {
-    final track = trackByPath(path);
-    if (track == null) continue;
+  for (final track in orderedTracks) {
     final hasArt =
         (track.artworkPath != null && track.artworkPath!.isNotEmpty) ||
             track.hasEmbeddedArt;
@@ -168,4 +161,20 @@ List<Track> resolvePlaylistCoverTracks(
     }
   }
   return covers;
+}
+
+/// Resolves up to 4 distinct cover-bearing tracks for [playlist] ordered by
+/// the persisted track list order (`trackPaths`).
+List<Track> resolvePlaylistCoverTracks(
+  Playlist playlist,
+  Track? Function(String path) trackByPath,
+) {
+  final orderedPaths = playlist.trackPaths.isNotEmpty
+      ? playlist.trackPaths
+      : playlist.addedTrackPaths;
+  final orderedTracks = <Track>[
+    for (final path in orderedPaths)
+      if (trackByPath(path) != null) trackByPath(path)!,
+  ];
+  return resolvePlaylistCoverTracksFromList(orderedTracks);
 }

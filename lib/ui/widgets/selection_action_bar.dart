@@ -22,6 +22,7 @@ enum _SelectionMenuAction {
   playNext,
   addToQueue,
   addToPlaylist,
+  removeFromPlaylist,
   share,
   selectAll,
   deleteFromDevice,
@@ -32,11 +33,15 @@ enum _SelectionMenuAction {
 class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
   final double height;
   final List<String>? availablePaths;
+  final String? removeFromPlaylistLabel;
+  final Future<void> Function(List<String> paths)? onRemoveFromPlaylist;
 
   const TrackSelectionBar({
     super.key,
     this.height = kToolbarHeight,
     this.availablePaths,
+    this.removeFromPlaylistLabel,
+    this.onRemoveFromPlaylist,
   });
 
   @override
@@ -72,6 +77,11 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
       case _SelectionMenuAction.addToPlaylist:
         // Intentionally left as a visible no-op stub to be wired up later.
         break;
+      case _SelectionMenuAction.removeFromPlaylist:
+        if (onRemoveFromPlaylist != null) {
+          await onRemoveFromPlaylist!(selectedPaths);
+        }
+        selNotifier.clear();
       case _SelectionMenuAction.share:
         final xFiles = <XFile>[];
         final isBatch = selectedPaths.length > 1;
@@ -205,6 +215,8 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
                             context: context,
                             ref: ref,
                             selectedPaths: selectedPaths,
+                            removeFromPlaylistLabel: removeFromPlaylistLabel,
+                            onRemoveFromPlaylist: onRemoveFromPlaylist,
                           );
                         },
                       )
@@ -244,6 +256,12 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
                             value: _SelectionMenuAction.selectAll,
                             child: Text('Select all'),
                           ),
+                          if (removeFromPlaylistLabel != null &&
+                              onRemoveFromPlaylist != null)
+                            PopupMenuItem(
+                              value: _SelectionMenuAction.removeFromPlaylist,
+                              child: Text(removeFromPlaylistLabel!),
+                            ),
                           const PopupMenuDivider(),
                           PopupMenuItem(
                             value: _SelectionMenuAction.deleteFromDevice,

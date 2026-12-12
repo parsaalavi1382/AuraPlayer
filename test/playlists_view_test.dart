@@ -1,5 +1,8 @@
+import 'package:auraplayer/models/player_state_model.dart';
+import 'package:auraplayer/models/playlist.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/widgets/navigation/sliding_pill_nav_bar.dart';
+import 'package:auraplayer/ui/widgets/playlist/playlist_cover_artwork.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -243,6 +246,241 @@ void main() {
           find.byKey(const Key('playlist_detail_header_container')),
         );
         expect((customHeader.decoration as BoxDecoration).gradient, isNull);
+      },
+    );
+
+    testWidgets(
+      'Step 2 Desktop: Smart playlist hides drag/remove; Custom playlist supports persisted column sort & track removal',
+      (tester) async {
+        setTestViewport(tester, const Size(1200, 800));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/z.mp3',
+              title: 'Zulu Track',
+              artists: ['Artist Z'],
+              album: 'Album Z',
+              genre: 'Pop',
+              duration: 180,
+              fileMtimeMs: 1000,
+            ),
+            Track(
+              path: '/music/a.mp3',
+              title: 'Alpha Track',
+              artists: ['Artist A'],
+              album: 'Album A',
+              genre: 'Rock',
+              duration: 140,
+              fileMtimeMs: 2000,
+            ),
+          ],
+        );
+        await db.upsertPlaylist(
+          const Playlist(
+            id: 'pl_step2',
+            name: 'Road Mix',
+            trackPaths: ['/music/z.mp3', '/music/a.mp3'],
+            addedTrackPaths: ['/music/z.mp3', '/music/a.mp3'],
+          ),
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // Open Playlists tab
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DesktopSlidingPillSidebar),
+            matching: find.text('Playlists'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Category 1 (Smart): Recently Added -> no drag handles, no Remove from playlist
+        await tester.tap(find.byKey(const Key('smart_playlist_recently_added')));
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.drag_indicator_rounded), findsNothing);
+        await tester.tap(find.byKey(const Key('playlist_row_more_/music/a.mp3')));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(find.text('Remove from playlist'), findsNothing);
+        expect(find.text('Remove from Favorites'), findsNothing);
+        // Dismiss context menu & go back
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+        await tester.pumpAndSettle();
+
+        // Category 3 (Custom): Road Mix -> drag handles visible, insertion order first
+        await tester.tap(find.text('Road Mix'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('playlist_drag_handle_/music/z.mp3')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('playlist_drag_handle_/music/a.mp3')),
+          findsOneWidget,
+        );
+        final zuluYBefore = tester.getTopLeft(find.text('Zulu Track')).dy;
+        final alphaYBefore = tester.getTopLeft(find.text('Alpha Track')).dy;
+        expect(zuluYBefore < alphaYBefore, isTrue);
+
+        // Sort by Title column -> Alpha Track moves above Zulu Track & persists
+        await tester.tap(find.text('Title'));
+        await tester.pumpAndSettle();
+        final zuluYAfter = tester.getTopLeft(find.text('Zulu Track')).dy;
+        final alphaYAfter = tester.getTopLeft(find.text('Alpha Track')).dy;
+        expect(alphaYAfter < zuluYAfter, isTrue);
+
+        final savedSettings = await db.loadSettings();
+        expect(
+          savedSettings.playlistDetailSorts['pl_step2']?.field,
+          PlaylistDetailSortField.title,
+        );
+
+        // Remove Alpha Track via row three-dot menu
+        await tester.tap(find.byKey(const Key('playlist_row_more_/music/a.mp3')));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(find.text('Remove from playlist'), findsOneWidget);
+        await tester.tap(find.text('Remove from playlist'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Alpha Track'), findsNothing);
+        expect(find.text('Zulu Track'), findsOneWidget);
+        expect(find.text('1 Track • Total: 03:00'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Step 2 Mobile: Favorites Custom sort enters Manual Reorder Mode (blocking multi-select), Done exits, and Remove from Favorites works',
+      (tester) async {
+        setTestViewport(tester, const Size(430, 860));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/f1.mp3',
+              title: 'First Fav',
+              artists: ['Artist 1'],
+              album: 'Album 1',
+              genre: 'Pop',
+              duration: 120,
+            ),
+            Track(
+              path: '/music/f2.mp3',
+              title: 'Second Fav',
+              artists: ['Artist 2'],
+              album: 'Album 2',
+              genre: 'Pop',
+              duration: 150,
+            ),
+          ],
+        );
+        await db.toggleFavorite('/music/f1.mp3');
+        await db.toggleFavorite('/music/f2.mp3');
+        await pumpAuraPlayerApp(tester, db);
+
+        // Open Playlists tab -> Favorites
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MobileSlidingPillNavBar),
+            matching: find.text('Playlists'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('smart_playlist_favorites')));
+        await tester.pumpAndSettle();
+
+        // Sort button shows Custom with NO arrow icon
+        final sortBtn = find.byKey(const Key('playlist_mobile_sort_button'));
+        expect(sortBtn, findsOneWidget);
+        expect(
+          find.descendant(of: sortBtn, matching: find.text('Custom')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: sortBtn,
+            matching: find.byIcon(Icons.arrow_upward_rounded),
+          ),
+          findsNothing,
+        );
+
+        // Tap Sort -> select Custom (even though already Custom) -> enters Manual Reorder Mode
+        await tester.tap(sortBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Custom').last);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('playlist_reorder_done_button')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('playlist_mobile_drag_handle_/music/f1.mp3')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('playlist_mobile_heart_/music/f1.mp3')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('playlist_mobile_more_/music/f1.mp3')),
+          findsNothing,
+        );
+
+        // Long-press in reorder mode MUST NOT trigger multi-select
+        await tester.longPress(find.text('First Fav'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('track_selection_bar')), findsNothing);
+
+        // Tap Done -> exits reorder mode
+        await tester.tap(find.byKey(const Key('playlist_reorder_done_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('playlist_mobile_heart_/music/f1.mp3')),
+          findsOneWidget,
+        );
+
+        // Remove from Favorites via three-dot menu
+        await tester.tap(
+          find.byKey(const Key('playlist_mobile_more_/music/f1.mp3')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Remove from Favorites'), findsOneWidget);
+        await tester.tap(find.text('Remove from Favorites'));
+        await tester.pumpAndSettle();
+        expect(find.text('First Fav'), findsNothing);
+        expect(find.text('Second Fav'), findsOneWidget);
+      },
+    );
+
+    test(
+      'resolvePlaylistCoverTracksFromList reflects live track order changes',
+      () {
+        const t1 = Track(
+          path: '/m/1.mp3',
+          title: 'One',
+          album: 'Alb1',
+          hasEmbeddedArt: true,
+        );
+        const t2 = Track(
+          path: '/m/2.mp3',
+          title: 'Two',
+          album: 'Alb2',
+          hasEmbeddedArt: true,
+        );
+        const t3 = Track(
+          path: '/m/3.mp3',
+          title: 'Three',
+          album: 'Alb1',
+          hasEmbeddedArt: true,
+        );
+
+        final initial = resolvePlaylistCoverTracksFromList([t1, t3, t2]);
+        expect(initial.map((t) => t.path).toList(), ['/m/1.mp3', '/m/2.mp3']);
+
+        final reordered = resolvePlaylistCoverTracksFromList([t2, t1, t3]);
+        expect(reordered.map((t) => t.path).toList(), ['/m/2.mp3', '/m/1.mp3']);
       },
     );
   });

@@ -22,6 +22,9 @@ Future<void> showDesktopTrackContextMenu({
   bool showGoToAlbum = false,
   bool showGoToArtist = false,
   bool showGoToGenre = false,
+  bool hideFavoriteToggle = false,
+  String? removeFromPlaylistLabel,
+  VoidCallback? onRemoveFromPlaylist,
   VoidCallback? onOpenAlbum,
   VoidCallback? beforeNavigate,
   bool skipEntranceAnimation = false,
@@ -55,12 +58,16 @@ Future<void> showDesktopTrackContextMenu({
                 iconColor ?? (destructive ? palette.danger : palette.textSecondary),
           ),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: TextStyle(
-              color: fg,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
@@ -91,15 +98,22 @@ Future<void> showDesktopTrackContextMenu({
         buildItem('go_to_artist', Icons.person_outline_rounded, 'Go to artist'),
       if (showGoToGenre)
         buildItem('go_to_genre', Icons.category_outlined, 'Go to genre'),
-      buildItem(
-        'favorite',
-        isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-        isFav ? 'Remove from favorites' : 'Add to favorites',
-        iconColor: isFav ? palette.danger : null,
-      ),
+      if (!hideFavoriteToggle)
+        buildItem(
+          'favorite',
+          isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          isFav ? 'Remove from favorites' : 'Add to favorites',
+          iconColor: isFav ? palette.danger : null,
+        ),
       buildItem('share', Icons.share_outlined, 'Share'),
       const PopupMenuDivider(height: 8),
       buildItem('properties', Icons.info_outline_rounded, 'Properties'),
+      if (removeFromPlaylistLabel != null && onRemoveFromPlaylist != null)
+        buildItem(
+          'remove_from_playlist',
+          Icons.playlist_remove_rounded,
+          removeFromPlaylistLabel,
+        ),
       buildItem(
         'delete',
         Icons.delete_outline_rounded,
@@ -151,6 +165,8 @@ Future<void> showDesktopTrackContextMenu({
       await shareAudioFiles([track.path]);
     case 'properties':
       await showTrackProperties(context, track);
+    case 'remove_from_playlist':
+      onRemoveFromPlaylist?.call();
     case 'delete':
       await confirmAndDeleteTrackFiles(
         context: context,

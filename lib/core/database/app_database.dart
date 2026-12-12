@@ -372,6 +372,9 @@ class AppDatabase {
         ),
         playlistSortAscending:
             (map['playlist_sort_ascending'] as bool?) ?? true,
+        playlistDetailSorts: _parsePlaylistDetailSorts(
+          map['playlist_detail_sorts'],
+        ),
         sidePanelWidth: ((map['side_panel_width'] as num?)?.toDouble() ??
                 kDefaultSidePanelWidth)
             .clamp(kMinSidePanelWidth, kMaxSidePanelWidth),
@@ -406,9 +409,31 @@ class AppDatabase {
         'genre_duration_col_width': settings.genreDurationColWidth,
         'playlist_sort_field': settings.playlistSortField.name,
         'playlist_sort_ascending': settings.playlistSortAscending,
+        'playlist_detail_sorts': {
+          for (final entry in settings.playlistDetailSorts.entries)
+            entry.key: {
+              'field': entry.value.field.name,
+              'ascending': entry.value.ascending,
+            },
+        },
         'side_panel_width': settings.sidePanelWidth,
       }),
     );
+  }
+
+  Map<String, PlaylistDetailSortConfig> _parsePlaylistDetailSorts(Object? raw) {
+    if (raw is! Map) return const {};
+    final parsed = <String, PlaylistDetailSortConfig>{};
+    for (final entry in raw.entries) {
+      final key = entry.key?.toString();
+      final val = entry.value;
+      if (key == null || key.isEmpty || val is! Map) continue;
+      parsed[key] = PlaylistDetailSortConfig(
+        field: PlaylistDetailSortField.fromName(val['field'] as String?),
+        ascending: (val['ascending'] as bool?) ?? true,
+      );
+    }
+    return Map<String, PlaylistDetailSortConfig>.unmodifiable(parsed);
   }
 
   Future<SavedPlayerState> loadPlayerState() async {

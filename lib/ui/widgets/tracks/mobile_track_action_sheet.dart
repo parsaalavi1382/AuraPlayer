@@ -99,6 +99,9 @@ Future<void> showMobileTrackActionSheet({
   required WidgetRef ref,
   required Track track,
   bool showGoToAlbum = true,
+  bool hideFavoriteToggle = false,
+  String? removeFromPlaylistLabel,
+  VoidCallback? onRemoveFromPlaylist,
   VoidCallback? onOpenAlbum,
   VoidCallback? beforeNavigate,
   bool skipEntranceAnimation = false,
@@ -185,17 +188,20 @@ Future<void> showMobileTrackActionSheet({
                 label: 'Add to playlist',
                 onTap: () => Navigator.of(sheetCtx).pop(),
               ),
-              _SheetActionTile(
-                icon: isFav
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                iconColor: isFav ? palette.danger : null,
-                label: isFav ? 'Remove from favorites' : 'Add to favorites',
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  ref.read(libraryProvider.notifier).toggleFavorite(track.path);
-                },
-              ),
+              if (!hideFavoriteToggle)
+                _SheetActionTile(
+                  icon: isFav
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  iconColor: isFav ? palette.danger : null,
+                  label: isFav ? 'Remove from favorites' : 'Add to favorites',
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    ref
+                        .read(libraryProvider.notifier)
+                        .toggleFavorite(track.path);
+                  },
+                ),
               if (showGoToAlbum)
                 _SheetActionTile(
                   icon: Icons.album_outlined,
@@ -259,6 +265,16 @@ Future<void> showMobileTrackActionSheet({
                 },
               ),
               Divider(height: 1, color: palette.border),
+              if (removeFromPlaylistLabel != null &&
+                  onRemoveFromPlaylist != null)
+                _SheetActionTile(
+                  icon: Icons.playlist_remove_rounded,
+                  label: removeFromPlaylistLabel,
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    onRemoveFromPlaylist();
+                  },
+                ),
               _SheetActionTile(
                 icon: Icons.delete_outline_rounded,
                 label: 'Delete from files',
@@ -286,6 +302,8 @@ Future<void> showMobileMultiSelectActionSheet({
   required BuildContext context,
   required WidgetRef ref,
   required List<String> selectedPaths,
+  String? removeFromPlaylistLabel,
+  Future<void> Function(List<String> paths)? onRemoveFromPlaylist,
 }) {
   final palette = context.auraColors;
   final ctrl = ref.read(playbackControllerProvider);
@@ -367,6 +385,17 @@ Future<void> showMobileMultiSelectActionSheet({
               },
             ),
             Divider(height: 1, color: palette.border),
+            if (removeFromPlaylistLabel != null &&
+                onRemoveFromPlaylist != null)
+              _SheetActionTile(
+                icon: Icons.playlist_remove_rounded,
+                label: removeFromPlaylistLabel,
+                onTap: () async {
+                  Navigator.of(sheetCtx).pop();
+                  await onRemoveFromPlaylist(selectedPaths);
+                  selNotifier.clear();
+                },
+              ),
             _SheetActionTile(
               icon: Icons.delete_outline_rounded,
               label: 'Delete from files',

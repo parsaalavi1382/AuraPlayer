@@ -277,6 +277,28 @@ extension LibrarySettingsPreferences on LibraryNotifier {
     );
   }
 
+  Future<void> setPlaylistDetailSort(
+    String playlistId,
+    PlaylistDetailSortField field,
+    bool ascending,
+  ) async {
+    final nextConfig = PlaylistDetailSortConfig(
+      field: field,
+      ascending: ascending,
+    );
+    final current = currentState.settings.playlistDetailSorts[playlistId] ??
+        const PlaylistDetailSortConfig();
+    if (current == nextConfig) return;
+    final updatedMap = Map<String, PlaylistDetailSortConfig>.of(
+      currentState.settings.playlistDetailSorts,
+    )..[playlistId] = nextConfig;
+    await persistSettings(
+      currentState.settings.copyWith(
+        playlistDetailSorts: Map.unmodifiable(updatedMap),
+      ),
+    );
+  }
+
   Future<void> setSidePanelWidth(double width) {
     final clamped = width.clamp(kMinSidePanelWidth, kMaxSidePanelWidth);
     if ((currentState.settings.sidePanelWidth - clamped).abs() < 0.5) {

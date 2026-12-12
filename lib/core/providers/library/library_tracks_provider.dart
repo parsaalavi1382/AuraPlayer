@@ -466,6 +466,77 @@ class LibraryNotifier extends Notifier<LibraryState> {
     state = state.copyWith(playlists: playlists);
   }
 
+  /// Persists a new manual track order for [playlistId] (supports both
+  /// `SmartPlaylistIds.favorites` and custom playlists).
+  Future<void> reorderPlaylistTracks(
+    String playlistId,
+    List<String> newOrder,
+  ) async {
+    if (SmartPlaylistIds.isSmart(playlistId) &&
+        playlistId != SmartPlaylistIds.favorites) {
+      return;
+    }
+    final existing = await _db.getPlaylist(playlistId) ??
+        (playlistId == SmartPlaylistIds.favorites
+            ? const Playlist(id: SmartPlaylistIds.favorites, name: 'Favorites')
+            : null);
+    if (existing == null) return;
+
+    final deduped = <String>[];
+    final seen = <String>{};
+    for (final path in newOrder) {
+      if (seen.add(path)) deduped.add(path);
+    }
+    final nextAdded = List<String>.of(existing.addedTrackPaths)
+      ..removeWhere((path) => !seen.contains(path));
+    for (final path in deduped) {
+      if (!nextAdded.contains(path)) nextAdded.add(path);
+    }
+
+    await _db.upsertPlaylist(
+      existing.copyWith(
+        trackPaths: deduped,
+        addedTrackPaths: nextAdded,
+      ),
+    );
+    final playlists = await _db.getAllPlaylists();
+    state = state.copyWith(playlists: playlists);
+  }
+
+  /// Removes one or more [trackPaths] from [playlistId] (supports both
+  /// `SmartPlaylistIds.favorites` and custom playlists).
+  Future<void> removeTracksFromPlaylist(
+    String playlistId,
+    List<String> trackPaths,
+  ) async {
+    if (trackPaths.isEmpty) return;
+    if (SmartPlaylistIds.isSmart(playlistId) &&
+        playlistId != SmartPlaylistIds.favorites) {
+      return;
+    }
+    final existing = await _db.getPlaylist(playlistId);
+    if (existing == null) return;
+
+    final toRemove = trackPaths.toSet();
+    final nextPaths =
+        existing.trackPaths.where((p) => !toRemove.contains(p)).toList();
+    final nextAdded =
+        existing.addedTrackPaths.where((p) => !toRemove.contains(p)).toList();
+    if (nextPaths.length == existing.trackPaths.length &&
+        nextAdded.length == existing.addedTrackPaths.length) {
+      return;
+    }
+
+    await _db.upsertPlaylist(
+      existing.copyWith(
+        trackPaths: nextPaths,
+        addedTrackPaths: nextAdded,
+      ),
+    );
+    final playlists = await _db.getAllPlaylists();
+    state = state.copyWith(playlists: playlists);
+  }
+
   Future<void> _reparseArtistsAfterSeparatorChange({
     required bool rescanFromDisk,
   }) async {

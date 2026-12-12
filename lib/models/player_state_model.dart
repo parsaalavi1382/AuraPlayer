@@ -178,6 +178,48 @@ enum PlaylistSortField {
   }
 }
 
+/// Sort fields supported inside a Playlist Detail view (Favorites & Custom).
+enum PlaylistDetailSortField {
+  custom,
+  title,
+  artist,
+  album,
+  genre,
+  duration;
+
+  static PlaylistDetailSortField fromName(String? raw) {
+    return switch (raw) {
+      'title' => PlaylistDetailSortField.title,
+      'artist' => PlaylistDetailSortField.artist,
+      'album' => PlaylistDetailSortField.album,
+      'genre' => PlaylistDetailSortField.genre,
+      'duration' => PlaylistDetailSortField.duration,
+      _ => PlaylistDetailSortField.custom,
+    };
+  }
+}
+
+/// Persisted sort preference for an individual playlist detail screen.
+class PlaylistDetailSortConfig {
+  final PlaylistDetailSortField field;
+  final bool ascending;
+
+  const PlaylistDetailSortConfig({
+    this.field = PlaylistDetailSortField.custom,
+    this.ascending = true,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaylistDetailSortConfig &&
+          field == other.field &&
+          ascending == other.ascending;
+
+  @override
+  int get hashCode => Object.hash(field, ascending);
+}
+
 /// Default, minimum, and maximum widths for the Desktop side panel.
 const double kDefaultSidePanelWidth = 320.0;
 const double kMinSidePanelWidth = 280.0;
@@ -206,6 +248,7 @@ class AppSettings {
   final double genreDurationColWidth;
   final PlaylistSortField playlistSortField;
   final bool playlistSortAscending;
+  final Map<String, PlaylistDetailSortConfig> playlistDetailSorts;
   final double sidePanelWidth;
 
   const AppSettings({
@@ -230,6 +273,7 @@ class AppSettings {
     this.genreDurationColWidth = 96.0,
     this.playlistSortField = PlaylistSortField.name,
     this.playlistSortAscending = true,
+    this.playlistDetailSorts = const {},
     this.sidePanelWidth = kDefaultSidePanelWidth,
   });
 
@@ -260,6 +304,7 @@ class AppSettings {
     double? genreDurationColWidth,
     PlaylistSortField? playlistSortField,
     bool? playlistSortAscending,
+    Map<String, PlaylistDetailSortConfig>? playlistDetailSorts,
     double? sidePanelWidth,
   }) {
     return AppSettings(
@@ -291,6 +336,7 @@ class AppSettings {
       playlistSortField: playlistSortField ?? this.playlistSortField,
       playlistSortAscending:
           playlistSortAscending ?? this.playlistSortAscending,
+      playlistDetailSorts: playlistDetailSorts ?? this.playlistDetailSorts,
       sidePanelWidth: sidePanelWidth ?? this.sidePanelWidth,
     );
   }
