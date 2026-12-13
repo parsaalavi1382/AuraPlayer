@@ -14,6 +14,7 @@ import '../widgets/tracks/mobile_track_action_sheet.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
+import '../widgets/lottie_icon_button.dart';
 import '../widgets/sort_menu_panel.dart';
 
 part '../widgets/tracks/track_list_tile.dart';

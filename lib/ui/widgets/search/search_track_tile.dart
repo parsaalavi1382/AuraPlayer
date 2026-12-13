@@ -6,6 +6,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
+import '../lottie_icon_button.dart';
 import '../common/artist_links_text.dart';
 import '../tracks/desktop_track_context_menu.dart';
 import '../tracks/mobile_track_action_sheet.dart';
@@ -94,18 +95,12 @@ class _SearchTrackTileState extends ConsumerState<SearchTrackTile> {
             ? palette.surfaceSelected
             : (_hovered ? palette.surfaceHover : Colors.transparent));
 
-    final heartButton = IconButton(
+    final heartButton = AuraFavoriteHeartButton(
       key: ValueKey('search_track_heart_${widget.track.path}'),
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-      tooltip: widget.isFavorited ? 'Remove from Favorites' : 'Add to Favorites',
-      icon: Icon(
-        widget.isFavorited
-            ? Icons.favorite_rounded
-            : Icons.favorite_border_rounded,
-        size: 18,
-        color: widget.isFavorited ? palette.danger : palette.textSecondary,
-      ),
+      isFavorited: widget.isFavorited,
+      identityKey: widget.track.path,
+      size: 26,
+      buttonSize: 34,
       onPressed: widget.isMultiSelectMode
           ? null
           : () => ref

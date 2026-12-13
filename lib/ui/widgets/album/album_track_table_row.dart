@@ -8,6 +8,7 @@ import '../common/artist_links_text.dart';
 import '../common/genre_links_text.dart';
 import '../detail/desktop_track_leading_play_trigger.dart';
 import '../detail/multi_select_lock.dart';
+import '../lottie_icon_button.dart';
 import '../tracks/desktop_track_context_menu.dart';
 
 /// Disc section divider header (`Disc 1`, `Disc 2`, ...) rendered above each
@@ -235,23 +236,14 @@ class _DesktopAlbumTrackRowState extends ConsumerState<DesktopAlbumTrackRow> {
         locked: widget.isMultiSelectMode,
         lockedOpacity: 0.35,
         child: Center(
-          child: IconButton(
-            tooltip: widget.isFavorited
-                ? 'Remove from Favorites'
-                : 'Add to Favorites',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            icon: Icon(
-              widget.isFavorited
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-              size: 18,
-              color: widget.isFavorited
-                  ? palette.danger
-                  : (_hovered
-                      ? palette.textSecondary
-                      : palette.textSecondary.withValues(alpha: 0.45)),
-            ),
+          child: AuraFavoriteHeartButton(
+            isFavorited: widget.isFavorited,
+            identityKey: widget.track.path,
+            size: 26,
+            buttonSize: 32,
+            inactiveColor: _hovered
+                ? palette.textSecondary
+                : palette.textSecondary.withValues(alpha: 0.45),
             onPressed: widget.onToggleFavorite,
           ),
         ),

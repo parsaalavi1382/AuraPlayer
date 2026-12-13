@@ -6,6 +6,7 @@ import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
 import '../detail/multi_select_lock.dart';
+import '../lottie_icon_button.dart';
 import '../tracks/mobile_track_action_sheet.dart';
 import 'album_track_table.dart';
 
@@ -180,21 +181,11 @@ class _MobileAlbumTrackRow extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const SizedBox(width: 4),
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 34,
-                        height: 34,
-                      ),
-                      icon: Icon(
-                        isFavorited
-                            ? Icons.favorite_rounded
-                            : Icons.favorite_border_rounded,
-                        size: 18,
-                        color: isFavorited
-                            ? palette.danger
-                            : palette.textSecondary,
-                      ),
+                    AuraFavoriteHeartButton(
+                      isFavorited: isFavorited,
+                      identityKey: track.path,
+                      size: 26,
+                      buttonSize: 34,
                       onPressed: onToggleFavorite,
                     ),
                     IconButton(

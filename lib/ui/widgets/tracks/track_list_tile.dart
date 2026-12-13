@@ -198,22 +198,11 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
                     opacity: widget.isMultiSelectMode ? 0.35 : 1.0,
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 36,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        icon: Icon(
-                          widget.isFavorited
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: widget.isFavorited
-                              ? palette.danger
-                              : palette.textSecondary,
-                        ),
+                      child: AuraFavoriteHeartButton(
+                        isFavorited: widget.isFavorited,
+                        identityKey: widget.track.path,
+                        size: 26,
+                        buttonSize: 36,
                         tooltip: 'Favorite',
                         onPressed: () => ref
                             .read(libraryProvider.notifier)
@@ -314,17 +303,11 @@ class _MobileTrackRowTile extends ConsumerWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 19,
-                        icon: Icon(
-                          isFavorited
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: isFavorited
-                              ? palette.danger
-                              : palette.textSecondary,
-                        ),
+                      AuraFavoriteHeartButton(
+                        isFavorited: isFavorited,
+                        identityKey: track.path,
+                        size: 26,
+                        buttonSize: 36,
                         onPressed: () => ref
                             .read(libraryProvider.notifier)
                             .toggleFavorite(track.path),

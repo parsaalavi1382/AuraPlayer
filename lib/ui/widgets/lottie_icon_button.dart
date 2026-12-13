@@ -2,6 +2,7 @@ import 'package:lottie/lottie.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/player_state_model.dart';
+import '../theme/aura_theme.dart';
 
 /// Animated Lottie icon button mirroring `python/ui/widgets/lottie_icon_button.py`.
 ///
@@ -23,6 +24,11 @@ class AuraLottieIconButton extends StatefulWidget {
   final double endFraction;
   final double? buttonSize;
 
+  /// Optional identity for recycled list items or changing active tracks.
+  /// When [identityKey] changes, the controller snaps immediately to
+  /// [resolvedTarget] instead of playing an animation.
+  final Object? identityKey;
+
   const AuraLottieIconButton({
     super.key,
     required this.assetPath,
@@ -38,6 +44,7 @@ class AuraLottieIconButton extends StatefulWidget {
     this.startFraction = 0.0,
     this.endFraction = 1.0,
     this.buttonSize,
+    this.identityKey,
   });
 
   double get resolvedTarget =>
@@ -84,6 +91,12 @@ class _AuraLottieIconButtonState extends State<AuraLottieIconButton>
   @override
   void didUpdateWidget(covariant AuraLottieIconButton oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.identityKey != widget.identityKey) {
+      // Recycled row or switched active track: snap immediately without ticker.
+      _controller.stop();
+      _controller.value = widget.resolvedTarget.clamp(0.0, 1.0);
+      return;
+    }
     if ((oldWidget.resolvedTarget - widget.resolvedTarget).abs() > 0.001 &&
         _loaded) {
       _animateToTarget(widget.resolvedTarget);
@@ -104,6 +117,8 @@ class _AuraLottieIconButtonState extends State<AuraLottieIconButton>
       child: Lottie.asset(
         widget.assetPath,
         controller: _controller,
+        animate: false,
+        repeat: false,
         width: widget.size,
         height: widget.size,
         fit: BoxFit.contain,
@@ -229,6 +244,56 @@ class AuraMuteLottieButton extends StatelessWidget {
       endFraction: 23.0 / 67.0,
       isActive: isMuted,
       color: color,
+      onPressed: onPressed,
+    );
+  }
+}
+
+/// Shared animated Lottie favorite heart button (`assets/lottie/heart.json`)
+/// used across the Player Screen, MiniPlayer, and all track lists.
+///
+/// Snaps immediately to its resting frame (`1.0` favorited, `0.0` unfavorited)
+/// on initial mount and whenever [identityKey] changes (scroll recycling or
+/// track switch), keeping zero active animation tickers on idle rows and
+/// playing forward/reverse only when the same track's favorite state toggles.
+class AuraFavoriteHeartButton extends StatelessWidget {
+  final bool isFavorited;
+  final Object? identityKey;
+  final VoidCallback? onPressed;
+  final double size;
+  final double buttonSize;
+  final Color? inactiveColor;
+  final String? tooltip;
+
+  const AuraFavoriteHeartButton({
+    super.key,
+    required this.isFavorited,
+    this.identityKey,
+    required this.onPressed,
+    this.size = 26,
+    this.buttonSize = 34,
+    this.inactiveColor,
+    this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.auraColors;
+    return AuraLottieIconButton(
+      assetPath: 'assets/lottie/heart.json',
+      fallbackIcon: isFavorited
+          ? Icons.favorite_rounded
+          : Icons.favorite_border_rounded,
+      tooltip: tooltip ??
+          (isFavorited ? 'Remove from Favorites' : 'Add to Favorites'),
+      size: size,
+      buttonSize: buttonSize,
+      speed: 1.5,
+      isActive: isFavorited,
+      identityKey: identityKey,
+      color: isFavorited
+          ? palette.danger
+          : (inactiveColor ?? palette.textSecondary),
       onPressed: onPressed,
     );
   }

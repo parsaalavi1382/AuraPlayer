@@ -239,18 +239,13 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
     final isQueueActive = _activePanel == SidePanelTab.queue;
 
     final heartBtn = _DesktopHoverScale(
-      child: AuraLottieIconButton(
+      child: AuraFavoriteHeartButton(
         key: const Key('fs_heart_button'),
-        assetPath: 'assets/lottie/heart.json',
-        fallbackIcon: isFav
-            ? Icons.favorite_rounded
-            : Icons.favorite_border_rounded,
+        isFavorited: isFav,
+        identityKey: track?.path,
         tooltip: 'Toggle Favorite',
         size: 30,
         buttonSize: 36,
-        speed: 1.5,
-        isActive: isFav,
-        color: isFav ? palette.danger : palette.textSecondary,
         onPressed: track != null
             ? () => ref.read(libraryProvider.notifier).toggleFavorite(track.path)
             : () {},

@@ -245,20 +245,13 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             _DesktopHoverScale(
-                              child: AuraLottieIconButton(
+                              child: AuraFavoriteHeartButton(
                                 key: const Key('desktop_bar_heart_button'),
-                                assetPath: 'assets/lottie/heart.json',
-                                fallbackIcon: isFav
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
+                                isFavorited: isFav,
+                                identityKey: currentTrack?.path,
                                 tooltip: 'Toggle Favorite',
                                 size: 30,
                                 buttonSize: 34,
-                                speed: 1.5,
-                                isActive: isFav,
-                                color: isFav
-                                    ? palette.danger
-                                    : palette.textSecondary,
                                 onPressed: currentTrack != null
                                     ? () => ref
                                           .read(libraryProvider.notifier)
