@@ -42,8 +42,9 @@ class MobileMiniPlayerBar extends ConsumerWidget {
           children: [
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 7, 6, 5),
+                padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Opacity(
                       opacity: hideCoverArtwork ? 0.0 : 1.0,
@@ -53,11 +54,12 @@ class MobileMiniPlayerBar extends ConsumerWidget {
                         borderRadius: 8,
                       ),
                     ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                         Text(
                           currentTrack.title,
                           maxLines: 1,

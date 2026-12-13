@@ -1,17 +1,26 @@
 part of '../player_bars.dart';
 
-/// Persistent 90px bottom transport bar for Desktop (`>= 700px`),
+/// Fixed height of the docked Desktop bottom transport bar.
+const double kDesktopMiniPlayerHeight = 94.0;
+
+/// Persistent 94px bottom transport bar for Desktop (`>= 700px`),
 /// matching `BottomBar` in `python/ui/widgets/bottom_bar.py`.
 class DesktopBottomTransportBar extends ConsumerWidget {
   final bool isSidePanelOpen;
   final SidePanelTab activeSideTab;
   final ValueChanged<SidePanelTab> onToggleSideTab;
+  final VoidCallback? onExpand;
+  final bool hideCoverArtwork;
+  final bool transparentBackground;
 
   const DesktopBottomTransportBar({
     super.key,
     required this.isSidePanelOpen,
     required this.activeSideTab,
     required this.onToggleSideTab,
+    this.onExpand,
+    this.hideCoverArtwork = false,
+    this.transparentBackground = false,
   });
 
   @override
@@ -34,14 +43,21 @@ class DesktopBottomTransportBar extends ConsumerWidget {
           key: const Key('desktop_bottom_bar_background'),
           behavior: HitTestBehavior.opaque,
           onTap: currentTrack != null
-              ? () => openFullScreenPlayerModal(context)
+              ? (onExpand ?? () => openFullScreenPlayerModal(context))
               : null,
           child: Container(
-            height: 94,
+            height: kDesktopMiniPlayerHeight,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             decoration: BoxDecoration(
-              color: palette.surface,
-              border: Border(top: BorderSide(color: palette.border)),
+              color:
+                  transparentBackground ? Colors.transparent : palette.surface,
+              border: Border(
+                top: BorderSide(
+                  color: transparentBackground
+                      ? Colors.transparent
+                      : palette.border,
+                ),
+              ),
             ),
             child: Row(
               children: [
@@ -50,10 +66,13 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                   flex: 3,
                   child: Row(
                     children: [
-                      _buildActiveCoverHero(
-                        track: currentTrack,
-                        size: 60,
-                        borderRadius: 8,
+                      Opacity(
+                        opacity: hideCoverArtwork ? 0.0 : 1.0,
+                        child: _buildActiveCoverHero(
+                          track: currentTrack,
+                          size: 60,
+                          borderRadius: 8,
+                        ),
                       ),
                     const SizedBox(width: 12),
                     Expanded(

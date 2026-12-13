@@ -109,9 +109,9 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
             ),
           )
         else
-          InkWell(
+          GestureDetector(
             key: const Key('fs_artist_name_link'),
-            borderRadius: BorderRadius.circular(6),
+            behavior: HitTestBehavior.opaque,
             onTap: track.artistsDisplay.isNotEmpty
                 ? () => handleMobileGoToArtist(
                       context: context,
@@ -571,6 +571,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                             utilityActionRow: utilityActionRow,
                             onNavigateToAlbum: _navigateToAlbumFromPlayer,
                             onNavigateToArtist: _navigateToArtistFromPlayer,
+                            hideCoverArtwork: widget.hideCoverArtwork,
                           );
                         }
 

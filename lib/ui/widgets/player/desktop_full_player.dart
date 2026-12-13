@@ -14,6 +14,7 @@ class _DesktopFullPlayerLayout extends StatelessWidget {
   final Widget utilityActionRow;
   final ValueChanged<Track> onNavigateToAlbum;
   final ValueChanged<String> onNavigateToArtist;
+  final bool hideCoverArtwork;
 
   const _DesktopFullPlayerLayout({
     required this.constraints,
@@ -26,6 +27,7 @@ class _DesktopFullPlayerLayout extends StatelessWidget {
     required this.utilityActionRow,
     required this.onNavigateToAlbum,
     required this.onNavigateToArtist,
+    this.hideCoverArtwork = false,
   });
 
   @override
@@ -98,11 +100,14 @@ class _DesktopFullPlayerLayout extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _AnimatedCoverCarousel(
-                          artworkKey: const Key('fs_desktop_artwork'),
-                          track: track,
-                          size: artDim,
-                          borderRadius: 16,
+                        Opacity(
+                          opacity: hideCoverArtwork ? 0.0 : 1.0,
+                          child: _AnimatedCoverCarousel(
+                            artworkKey: const Key('fs_desktop_artwork'),
+                            track: track,
+                            size: artDim,
+                            borderRadius: 16,
+                          ),
                         ),
                         const SizedBox(height: 18),
                         titleAndArtist,

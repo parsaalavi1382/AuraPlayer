@@ -617,5 +617,72 @@ void main() {
         expect(reCollapsedRect.height, closeTo(62.0, 2.0));
       },
     );
+
+    testWidgets(
+      'Desktop unified MiniPlayer-to-Player-Screen morph keeps inner bar stationary, flies cover, and collapses cleanly',
+      (tester) async {
+        setTestViewport(tester, const Size(1200, 800));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/dmorph1.mp3',
+              title: 'Desktop Morph Track',
+              artists: ['Aura Artist'],
+              album: 'Aura Album',
+              genre: 'Electronic',
+              duration: 210,
+            ),
+          ],
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // Start playback via Play All so DesktopBottomTransportBar has an active track
+        await tester.tap(find.text('Play All'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final containerFinder =
+            find.byKey(const Key('desktop_morph_player_container'));
+        final stationaryFinder =
+            find.byKey(const Key('desktop_stationary_mini_player'));
+        expect(containerFinder, findsOneWidget);
+        expect(stationaryFinder, findsOneWidget);
+
+        final collapsedRect = tester.getRect(containerFinder);
+        expect(collapsedRect.height, closeTo(94.0, 1.0));
+        final stationaryBefore = tester.getRect(stationaryFinder);
+
+        // Verify active track is shown in Desktop bottom bar before expanding
+        expect(find.text('Desktop Morph Track'), findsAtLeastNWidgets(2));
+
+        // Tap album cover on Desktop bottom bar to morph into Full Player
+        await tester.tapAt(Offset(46, collapsedRect.center.dy));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          find.byKey(const Key('desktop_morph_flying_cover')),
+          findsOneWidget,
+        );
+        final stationaryDuring = tester.getRect(stationaryFinder);
+        expect(stationaryDuring.top, closeTo(stationaryBefore.top, 0.5));
+        expect(stationaryDuring.bottom, closeTo(stationaryBefore.bottom, 0.5));
+
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 150));
+
+        final expandedRect = tester.getRect(containerFinder);
+        expect(expandedRect.top, closeTo(0.0, 0.5));
+        expect(expandedRect.bottom, closeTo(800.0, 0.5));
+
+        // Collapse via chevron-down button
+        await tester.tap(find.byKey(const Key('fs_collapse_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        final reCollapsedRect = tester.getRect(containerFinder);
+        expect(reCollapsedRect.height, closeTo(94.0, 1.0));
+      },
+    );
   });
 }

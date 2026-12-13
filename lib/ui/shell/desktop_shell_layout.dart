@@ -7,7 +7,7 @@ import '../theme/aura_theme.dart';
 import '../widgets/ico_logo.dart';
 import '../widgets/navigation/adaptive_tab_switcher.dart';
 import '../widgets/navigation/sliding_pill_nav_bar.dart';
-import '../widgets/player_bars.dart';
+import '../widgets/player/desktop_player_morph_overlay.dart';
 import '../widgets/search_overlay.dart';
 import '../widgets/selection_action_bar.dart';
 import '../widgets/side_panel.dart';
@@ -87,13 +87,13 @@ class DesktopShellLayout extends ConsumerWidget {
     final showMultiSelectBar =
         isMultiSelect || (stickyHeader?.isMultiSelectActive ?? false);
 
-    return Scaffold(
-      backgroundColor: palette.bg,
-      body: Column(
+    return DesktopPlayerMorphOverlay(
+      isSidePanelOpen: sidePanelOpen,
+      activeSideTab: sidePanelTab,
+      onToggleSideTab: onToggleSideTab,
+      isMultiSelect: isMultiSelect,
+      workspace: Row(
         children: [
-          Expanded(
-            child: Row(
-              children: [
                 // Persistent Left Sidebar (locked during Multi-Select Mode)
                 IgnorePointer(
                   ignoring: isMultiSelect,
@@ -206,34 +206,18 @@ class DesktopShellLayout extends ConsumerWidget {
                   ),
                 ),
 
-                // Side-by-side Lyrics & Queue Panel
-                AnimatedDesktopSidePanel(
-                  isOpen: sidePanelOpen,
-                  width: sidePanelWidth,
-                  minWidth: kMinSidePanelWidth,
-                  maxWidth: maxSidePanelWidthForViewport,
-                  activeTab: sidePanelTab,
-                  isLocked: isMultiSelect,
-                  onTabChanged: onSideTabChanged,
-                  onWidthCommitted: (w) =>
-                      ref.read(libraryProvider.notifier).setSidePanelWidth(w),
-                  onClose: onCloseSidePanel,
-                ),
-              ],
-            ),
-          ),
-
-          // Persistent Bottom Transport Bar (locked during Multi-Select Mode)
-          IgnorePointer(
-            ignoring: isMultiSelect,
-            child: Opacity(
-              opacity: isMultiSelect ? 0.45 : 1.0,
-              child: DesktopBottomTransportBar(
-                isSidePanelOpen: sidePanelOpen,
-                activeSideTab: sidePanelTab,
-                onToggleSideTab: onToggleSideTab,
-              ),
-            ),
+          // Side-by-side Lyrics & Queue Panel
+          AnimatedDesktopSidePanel(
+            isOpen: sidePanelOpen,
+            width: sidePanelWidth,
+            minWidth: kMinSidePanelWidth,
+            maxWidth: maxSidePanelWidthForViewport,
+            activeTab: sidePanelTab,
+            isLocked: isMultiSelect,
+            onTabChanged: onSideTabChanged,
+            onWidthCommitted: (w) =>
+                ref.read(libraryProvider.notifier).setSidePanelWidth(w),
+            onClose: onCloseSidePanel,
           ),
         ],
       ),
