@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,12 +10,13 @@ import '../../shell/main_shell.dart';
 import '../../theme/aura_theme.dart';
 import 'lyrics_editor_header.dart';
 
-/// Opens the responsive multi-format **Edit Lyrics** modal across Desktop &
+/// Opens the responsive multi-format **Edit Lyrics** editor across Desktop &
 /// Mobile:
 /// - **Desktop (`>= 700px`):** centered large `Dialog` (`maxWidth: 740`,
 ///   `maxHeight: 680`).
-/// - **Mobile (`< 700px`):** draggable full-height `showModalBottomSheet`
-///   (`isScrollControlled: true`, `useSafeArea: true`).
+/// - **Mobile (`< 700px`):** opaque full-screen `MaterialPageRoute` with solid
+///   theme surface background so `FullPlayer` and live blurs never repaint
+///   behind the soft keyboard.
 Future<void> showLyricsEditorModal(
   BuildContext context, {
   required Track track,
@@ -33,50 +36,35 @@ Future<void> showLyricsEditorModal(
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 740, maxHeight: 680),
-          child: _LyricsEditorBody(track: track, isMobileSheet: false),
+          child: _LyricsEditorBody(track: track, isMobilePage: false),
         ),
       ),
     );
     return;
   }
 
-  await showModalBottomSheet<void>(
-    context: context,
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) {
-      final media = MediaQuery.of(ctx);
-      return Padding(
-        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-        child: DraggableScrollableSheet(
-          initialChildSize: 0.92,
-          minChildSize: 0.55,
-          maxChildSize: 0.96,
-          expand: false,
-          builder: (sheetCtx, _) => Container(
-            decoration: BoxDecoration(
-              color: sheetCtx.auraColors.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(18),
-              ),
-            ),
-            child: _LyricsEditorBody(track: track, isMobileSheet: true),
-          ),
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (routeCtx) => Scaffold(
+        key: const Key('lyrics_editor_mobile_scaffold'),
+        backgroundColor: Theme.of(routeCtx).colorScheme.surface,
+        resizeToAvoidBottomInset: true,
+        body: SafeArea(
+          child: _LyricsEditorBody(track: track, isMobilePage: true),
         ),
-      );
-    },
+      ),
+    ),
   );
 }
 
 class _LyricsEditorBody extends ConsumerStatefulWidget {
   final Track track;
-  final bool isMobileSheet;
+  final bool isMobilePage;
 
   const _LyricsEditorBody({
     required this.track,
-    required this.isMobileSheet,
+    required this.isMobilePage,
   });
 
   @override
@@ -93,6 +81,11 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
   bool _loading = true;
   bool _busy = false;
   String? _embeddedFallbackNotice;
+  Timer? _detectDebounce;
+  LyricsFormatDetection _detection = const LyricsFormatDetection(
+    suggestedFormat: null,
+    badgeLabel: 'Empty',
+  );
 
   @override
   void initState() {
@@ -102,8 +95,22 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
 
   @override
   void dispose() {
+    _detectDebounce?.cancel();
     _textCtrl.dispose();
     super.dispose();
+  }
+
+  void _scheduleDetection(String raw) {
+    _detectDebounce?.cancel();
+    _detectDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      final next = LyricsStorageService.detectFormat(raw);
+      if (next.suggestedFormat != _detection.suggestedFormat ||
+          next.badgeLabel != _detection.badgeLabel ||
+          next.hasOutOfOrderTimestamps != _detection.hasOutOfOrderTimestamps) {
+        setState(() => _detection = next);
+      }
+    });
   }
 
   Future<void> _loadSnapshot({bool selectActiveTab = false}) async {
@@ -114,6 +121,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
       preferredSource: pref,
     );
     if (!mounted) return;
+    _detectDebounce?.cancel();
     setState(() {
       _preferredSource = pref;
       _snapshot = snap;
@@ -125,6 +133,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
           snap.rawByFormat[_selectedFormat] ??
           '';
       _textCtrl.text = nextText;
+      _detection = LyricsStorageService.detectFormat(nextText);
     });
   }
 
@@ -144,43 +153,37 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
 
   void _selectFormat(LyricsFormat next) {
     if (next == _selectedFormat) return;
+    _detectDebounce?.cancel();
     _drafts[_selectedFormat] = _textCtrl.text;
     final nextText = _drafts[next] ?? _snapshot?.rawByFormat[next] ?? '';
     setState(() {
       _selectedFormat = next;
       _embeddedFallbackNotice = null;
       _textCtrl.text = nextText;
+      _detection = LyricsStorageService.detectFormat(nextText);
     });
   }
 
   LyricsFormat? _mismatchTarget(LyricsFormatDetection detection) {
+    // Embedded tags natively store any lyrics format — never show Move banner.
+    if (_selectedFormat == LyricsFormat.embedded) return null;
     final suggested = detection.suggestedFormat;
-    if (suggested == null) return null;
-    if (suggested == LyricsFormat.ttml &&
-        _selectedFormat != LyricsFormat.ttml &&
-        _selectedFormat != LyricsFormat.embedded) {
-      return LyricsFormat.ttml;
-    }
-    if (suggested == LyricsFormat.json &&
-        _selectedFormat != LyricsFormat.json &&
-        _selectedFormat != LyricsFormat.embedded) {
-      return LyricsFormat.json;
-    }
-    if (suggested == LyricsFormat.lrc && _selectedFormat == LyricsFormat.txt) {
-      return LyricsFormat.lrc;
-    }
-    return null;
+    if (suggested == null || suggested == _selectedFormat) return null;
+    return suggested;
   }
 
   void _moveTextToTab(LyricsFormat target) {
+    _detectDebounce?.cancel();
     final textToMove = _textCtrl.text;
-    // Restore previous tab to its saved value (or empty if unsaved).
-    _drafts[_selectedFormat] = _snapshot?.rawByFormat[_selectedFormat] ?? '';
+    // Clear the source tab's in-memory buffer (without touching disk) and
+    // overwrite the target tab's buffer completely.
+    _drafts[_selectedFormat] = '';
     _drafts[target] = textToMove;
     setState(() {
       _selectedFormat = target;
       _embeddedFallbackNotice = null;
       _textCtrl.text = textToMove;
+      _detection = LyricsStorageService.detectFormat(textToMove);
     });
   }
 
@@ -335,7 +338,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final detection = LyricsStorageService.detectFormat(_textCtrl.text);
+    final detection = _detection;
     final mismatchTarget = _mismatchTarget(detection);
     final hasSavedInTab = _snapshot?.hasContent(_selectedFormat) ?? false;
     final copyableFormats = LyricsFormat.values
@@ -347,9 +350,9 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         18,
-        widget.isMobileSheet ? 10 : 18,
+        widget.isMobilePage ? 12 : 18,
         18,
-        16,
+        14,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -358,7 +361,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
             track: widget.track,
             selectedFormat: _selectedFormat,
             snapshot: _snapshot,
-            isMobileSheet: widget.isMobileSheet,
+            isMobileSheet: false,
             onSelectFormat: _selectFormat,
             onClose: () => Navigator.of(context).pop(),
           ),
@@ -395,28 +398,74 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
             ],
           ),
           const SizedBox(height: 8),
-          // Live detected badge + Copy from... utility row
+          // Live detected badge + Out-of-order warning + Copy from... utility row
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                key: const Key('lyrics_editor_detected_badge'),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: palette.bg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: palette.border),
-                ),
-                child: Text(
-                  'Detected: ${detection.badgeLabel}',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                  ),
+              Flexible(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      key: const Key('lyrics_editor_detected_badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.bg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: palette.border),
+                      ),
+                      child: Text(
+                        'Detected: ${detection.badgeLabel}',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (detection.hasOutOfOrderTimestamps)
+                      Container(
+                        key: const Key('lyrics_editor_out_of_order_badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 13,
+                              color: Colors.amber.shade700,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Out-of-order timestamps',
+                              style: TextStyle(
+                                color: Colors.amber.shade700,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               if (copyableFormats.isNotEmpty)
                 PopupMenuButton<LyricsFormat>(
                   key: const Key('lyrics_editor_copy_from_button'),
@@ -424,9 +473,11 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
                   onSelected: (sourceFormat) {
                     final src = _snapshot?.rawByFormat[sourceFormat] ?? '';
                     if (src.isEmpty) return;
+                    _detectDebounce?.cancel();
                     setState(() {
                       _textCtrl.text = src;
                       _drafts[_selectedFormat] = src;
+                      _detection = LyricsStorageService.detectFormat(src);
                     });
                   },
                   itemBuilder: (_) => [
@@ -575,7 +626,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
                     textAlignVertical: TextAlignVertical.top,
                     onChanged: (v) {
                       _drafts[_selectedFormat] = v;
-                      setState(() {});
+                      _scheduleDetection(v);
                     },
                     style: TextStyle(
                       color: palette.textPrimary,
@@ -609,11 +660,16 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
                   ),
           ),
           const SizedBox(height: 12),
-          // Footer actions: Delete | Cancel + Save
+          // Footer actions: Delete | Close + Save
           Row(
             children: [
               TextButton.icon(
                 key: const Key('lyrics_editor_delete_button'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 40),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: (!_busy && hasSavedInTab)
                     ? _deleteCurrentFormat
                     : null,
@@ -637,12 +693,21 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
               ),
               const Spacer(),
               TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 40),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: _busy ? null : () => Navigator.of(context).pop(),
                 child: const Text('Close'),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               FilledButton(
                 key: const Key('lyrics_editor_save_button'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  minimumSize: const Size(0, 40),
+                ),
                 onPressed: _busy ? null : () => _saveCurrentFormat(),
                 child: _busy
                     ? const SizedBox(
@@ -661,14 +726,12 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
 
   String _hintForFormat(LyricsFormat format) {
     return switch (format) {
-      LyricsFormat.ttml =>
-        'Paste Apple Music TTML XML (<tt xmlns="http://www.w3.org/ns/ttml">...)',
-      LyricsFormat.json => 'Paste JSON synced lyrics...',
-      LyricsFormat.lrc =>
-        'Paste synced or plain LRC lyrics...\nExample:\n[00:12.40] First line of lyrics',
-      LyricsFormat.txt => 'Enter plain unsynced lyrics...',
+      LyricsFormat.ttml => 'Paste TTML lyrics XML here...',
+      LyricsFormat.json => 'Paste JSON lyrics here...',
+      LyricsFormat.lrc => 'Paste or type LRC lyrics here...',
+      LyricsFormat.txt => 'Type or paste plain lyrics here...',
       LyricsFormat.embedded =>
-        'Edit embedded audio tag lyrics (USLT / LYRICS / ©lyr)...',
+        'Type or paste lyrics to embed in the audio file...',
     };
   }
 }

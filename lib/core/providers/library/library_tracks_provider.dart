@@ -14,6 +14,7 @@ import '../../database/app_database.dart';
 import '../../metadata/metadata_scanner.dart';
 import '../../permissions/folder_picker_service.dart';
 import '../../services/file_deletion_service.dart';
+import '../../storage/app_storage_guard.dart';
 import '../playback_providers.dart';
 
 /// Sort columns for the Tracks view.
@@ -490,6 +491,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
     List<String> trackPaths,
   ) async {
     if (trackPaths.isEmpty) return const FileDeletionResult();
+
+    // Ensure universal Android All Files Access (or graceful MediaStore fallback).
+    await AppStorageGuard.ensureFullAccess();
 
     // Capture prior playback state before releasing OS file handle (Windows).
     final wasPlaying = ref.read(playbackStateProvider).isPlaying;

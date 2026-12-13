@@ -9,6 +9,7 @@ import 'core/audio/aura_audio_handler.dart';
 import 'core/database/app_database.dart';
 import 'core/permissions/folder_picker_service.dart';
 import 'core/providers/app_providers.dart';
+import 'core/storage/app_storage_guard.dart';
 import 'ui/shell/main_shell.dart';
 import 'ui/theme/aura_theme.dart';
 
@@ -89,6 +90,7 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
     final themeKey = ref.watch(libraryProvider.select((s) => s.settings.theme));
 
     return MaterialApp(
+      navigatorKey: AppStorageGuard.rootNavigatorKey,
       title: 'AuraPlayer',
       debugShowCheckedModeBanner: false,
       theme: buildAuraTheme(themeKey),

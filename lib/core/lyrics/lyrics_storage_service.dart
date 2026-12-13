@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:xml/xml.dart';
 
+import '../storage/app_storage_guard.dart';
 import 'embedded_lyrics_writer.dart';
 
 /// Supported lyrics storage sources in resolution priority order.
@@ -74,10 +75,12 @@ class LyricsOperationResult {
 class LyricsFormatDetection {
   final LyricsFormat? suggestedFormat;
   final String badgeLabel;
+  final bool hasOutOfOrderTimestamps;
 
   const LyricsFormatDetection({
     required this.suggestedFormat,
     required this.badgeLabel,
+    this.hasOutOfOrderTimestamps = false,
   });
 }
 
@@ -103,10 +106,15 @@ class LyricsStorageService {
       embeddedTagWriterOverride;
 
   static final RegExp _lineTimestampRe = RegExp(
-    r'\[\s*(?:\d+\s*:\s*)?\d+\s*:\s*\d+(?:[.:]\d+)?\s*\]',
+    r'\[\s*(?:(\d+)\s*:\s*)?(\d+)\s*:\s*(\d+(?:[.:]\d+)?)\s*\]',
   );
   static final RegExp _wordTimestampRe = RegExp(
     r'<\s*(?:\d+\s*:\s*)?\d+\s*:\s*\d+(?:[.:]\d+)?\s*>',
+  );
+  static final RegExp _appleDuetOrBgRe = RegExp(
+    r'(?:^|\s)v\d+\s*:|\[bg\s*:',
+    caseSensitive: false,
+    multiLine: true,
   );
 
   /// Primary sidecar path next to the audio file: `<track_base>.<ext>`.
@@ -257,54 +265,59 @@ class LyricsStorageService {
     String trackPath,
     LyricsFormat format,
     String content,
-  ) async {
+  ) {
     assert(format.isSidecar);
-    final primary = primarySidecarFile(trackPath, format);
-    final fallback = await fallbackSidecarFile(trackPath, format);
+    return AppStorageGuard.runWithWriteAccess(
+      action: (_) async {
+        final primary = primarySidecarFile(trackPath, format);
+        final fallback = await fallbackSidecarFile(trackPath, format);
 
-    try {
-      await _atomicWrite(primary, content);
-      // Clean up any stale fallback copy so primary stays authoritative.
-      if (fallback != null && await _safeExists(fallback)) {
         try {
-          await fallback.delete();
-        } catch (_) {}
-      }
-      return LyricsOperationResult(
-        success: true,
-        usedFallback: false,
-        savedPath: primary.path,
-        message: 'Saved ${format.label} lyrics',
-      );
-    } on FileSystemException {
-      // Seamless fallback to app-managed lyrics directory.
-      if (fallback == null) {
-        return const LyricsOperationResult(
-          success: false,
-          error: 'Could not write sidecar file and no fallback storage is available.',
-        );
-      }
-      try {
-        await fallback.parent.create(recursive: true);
-        await _atomicWrite(fallback, content);
-        return LyricsOperationResult(
-          success: true,
-          usedFallback: true,
-          savedPath: fallback.path,
-          message: 'Saved ${format.label} lyrics (app storage fallback)',
-        );
-      } catch (e) {
-        return LyricsOperationResult(
-          success: false,
-          error: 'Failed to save ${format.label} lyrics: $e',
-        );
-      }
-    } catch (e) {
-      return LyricsOperationResult(
-        success: false,
-        error: 'Failed to save ${format.label} lyrics: $e',
-      );
-    }
+          await _atomicWrite(primary, content);
+          // Clean up any stale fallback copy so primary stays authoritative.
+          if (fallback != null && await _safeExists(fallback)) {
+            try {
+              await fallback.delete();
+            } catch (_) {}
+          }
+          return LyricsOperationResult(
+            success: true,
+            usedFallback: false,
+            savedPath: primary.path,
+            message: 'Saved ${format.label} lyrics',
+          );
+        } on FileSystemException {
+          // Seamless fallback to app-managed lyrics directory.
+          if (fallback == null) {
+            return const LyricsOperationResult(
+              success: false,
+              error:
+                  'Could not write sidecar file and no fallback storage is available.',
+            );
+          }
+          try {
+            await fallback.parent.create(recursive: true);
+            await _atomicWrite(fallback, content);
+            return LyricsOperationResult(
+              success: true,
+              usedFallback: true,
+              savedPath: fallback.path,
+              message: 'Saved ${format.label} lyrics (app storage fallback)',
+            );
+          } catch (e) {
+            return LyricsOperationResult(
+              success: false,
+              error: 'Failed to save ${format.label} lyrics: $e',
+            );
+          }
+        } catch (e) {
+          return LyricsOperationResult(
+            success: false,
+            error: 'Failed to save ${format.label} lyrics: $e',
+          );
+        }
+      },
+    );
   }
 
   static Future<void> _atomicWrite(File target, String content) async {
@@ -328,40 +341,44 @@ class LyricsStorageService {
   static Future<LyricsOperationResult> deleteSidecarLyrics(
     String trackPath,
     LyricsFormat format,
-  ) async {
+  ) {
     assert(format.isSidecar);
-    var deletedAny = false;
-    String? lastError;
+    return AppStorageGuard.runWithWriteAccess(
+      action: (_) async {
+        var deletedAny = false;
+        String? lastError;
 
-    final primary = primarySidecarFile(trackPath, format);
-    if (await _safeExists(primary)) {
-      try {
-        await primary.delete();
-        deletedAny = true;
-      } catch (e) {
-        lastError = '$e';
-      }
-    }
+        final primary = primarySidecarFile(trackPath, format);
+        if (await _safeExists(primary)) {
+          try {
+            await primary.delete();
+            deletedAny = true;
+          } catch (e) {
+            lastError = '$e';
+          }
+        }
 
-    final fallback = await fallbackSidecarFile(trackPath, format);
-    if (fallback != null && await _safeExists(fallback)) {
-      try {
-        await fallback.delete();
-        deletedAny = true;
-      } catch (e) {
-        lastError ??= '$e';
-      }
-    }
+        final fallback = await fallbackSidecarFile(trackPath, format);
+        if (fallback != null && await _safeExists(fallback)) {
+          try {
+            await fallback.delete();
+            deletedAny = true;
+          } catch (e) {
+            lastError ??= '$e';
+          }
+        }
 
-    if (deletedAny || lastError == null) {
-      return LyricsOperationResult(
-        success: true,
-        message: 'Deleted ${format.label} lyrics',
-      );
-    }
-    return LyricsOperationResult(
-      success: false,
-      error: 'Could not delete ${format.label} file: $lastError',
+        if (deletedAny || lastError == null) {
+          return LyricsOperationResult(
+            success: true,
+            message: 'Deleted ${format.label} lyrics',
+          );
+        }
+        return LyricsOperationResult(
+          success: false,
+          error: 'Could not delete ${format.label} file: $lastError',
+        );
+      },
     );
   }
 
@@ -458,14 +475,18 @@ class LyricsStorageService {
       }
     }
 
-    if (runUnlocked != null) {
-      return runUnlocked(performWrite);
-    }
-    return performWrite();
+    return AppStorageGuard.runWithWriteAccess(
+      action: (_) {
+        if (runUnlocked != null) {
+          return runUnlocked(performWrite);
+        }
+        return performWrite();
+      },
+    );
   }
 
-  /// Inspects [raw] text to power the live `"Detected: ..."` badge and the
-  /// `"Move to <Tab>"` mismatch banner.
+  /// Inspects [raw] text to power the live `"Detected: ..."` badge, out-of-order
+  /// timestamp warning, and the `"Move to <Tab>"` mismatch banner.
   static LyricsFormatDetection detectFormat(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
@@ -476,11 +497,11 @@ class LyricsStorageService {
     }
 
     if (trimmed.startsWith('<?xml') ||
-        (trimmed.contains('<tt') && trimmed.contains('</tt>'))) {
-      final hasWords = trimmed.contains('<span');
-      return LyricsFormatDetection(
+        trimmed.startsWith('<tt') ||
+        (trimmed.contains('<p') && trimmed.contains('<span begin='))) {
+      return const LyricsFormatDetection(
         suggestedFormat: LyricsFormat.ttml,
-        badgeLabel: hasWords ? 'Word-Synced TTML' : 'Timed TTML',
+        badgeLabel: 'Word-Synced TTML',
       );
     }
 
@@ -497,24 +518,50 @@ class LyricsStorageService {
       } catch (_) {}
     }
 
-    if (_wordTimestampRe.hasMatch(trimmed)) {
-      return const LyricsFormatDetection(
+    final hasLineTs = _lineTimestampRe.hasMatch(trimmed);
+    final hasWordTs = _wordTimestampRe.hasMatch(trimmed);
+    final hasAppleMarkers = _appleDuetOrBgRe.hasMatch(trimmed);
+
+    if ((hasLineTs && (hasWordTs || hasAppleMarkers)) || hasWordTs) {
+      return LyricsFormatDetection(
         suggestedFormat: LyricsFormat.lrc,
-        badgeLabel: 'Word-Synced LRC',
+        badgeLabel: 'Apple-Style / Enhanced LRC',
+        hasOutOfOrderTimestamps: _hasOutOfOrderLrcTimestamps(trimmed),
       );
     }
 
-    if (_lineTimestampRe.hasMatch(trimmed)) {
-      return const LyricsFormatDetection(
+    if (hasLineTs) {
+      return LyricsFormatDetection(
         suggestedFormat: LyricsFormat.lrc,
         badgeLabel: 'Line-Synced LRC',
+        hasOutOfOrderTimestamps: _hasOutOfOrderLrcTimestamps(trimmed),
       );
     }
 
     return const LyricsFormatDetection(
       suggestedFormat: LyricsFormat.txt,
-      badgeLabel: 'Plain Text',
+      badgeLabel: 'Plain Text (Unsynced)',
     );
+  }
+
+  static bool _hasOutOfOrderLrcTimestamps(String raw) {
+    double? prevSeconds;
+    for (final line in raw.split(RegExp(r'\r?\n'))) {
+      final trimmedLine = line.trim();
+      if (trimmedLine.isEmpty) continue;
+      final match = _lineTimestampRe.firstMatch(trimmedLine);
+      if (match == null || match.start != 0) continue;
+      final hours = match.group(1) != null ? int.tryParse(match.group(1)!) : 0;
+      final mins = int.tryParse(match.group(2) ?? '');
+      final secs = double.tryParse((match.group(3) ?? '').replaceAll(':', '.'));
+      if (hours == null || mins == null || secs == null) continue;
+      final total = hours * 3600.0 + mins * 60.0 + secs;
+      if (prevSeconds != null && total < prevSeconds - 0.001) {
+        return true;
+      }
+      prevSeconds = total;
+    }
+    return false;
   }
 
   /// Validates [raw] before saving to [format]. Returns an error message if

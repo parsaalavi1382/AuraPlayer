@@ -13,6 +13,7 @@ import android.media.MediaRouter2
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -77,11 +78,23 @@ class MainActivity : AudioServiceActivity() {
 
     val fileOpsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.auraplayer/file_ops")
     fileOpsChannel.setMethodCallHandler { call, result ->
-      if (call.method == "deleteAudioFiles") {
-        val paths = call.argument<List<String>>("paths") ?: emptyList()
-        deleteAudioFiles(paths, result)
-      } else {
-        result.notImplemented()
+      when (call.method) {
+        "deleteAudioFiles" -> {
+          val paths = call.argument<List<String>>("paths") ?: emptyList()
+          deleteAudioFiles(paths, result)
+        }
+        "hasAllFilesAccess" -> {
+          val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+          } else {
+            true
+          }
+          result.success(granted)
+        }
+        "requestAllFilesAccess" -> {
+          result.success(openAllFilesAccessSettings())
+        }
+        else -> result.notImplemented()
       }
     }
 
@@ -269,13 +282,32 @@ class MainActivity : AudioServiceActivity() {
     }
   }
 
+  private fun openAllFilesAccessSettings(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+    return try {
+      val intent = Intent(
+        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+        Uri.parse("package:$packageName")
+      )
+      startActivity(intent)
+      true
+    } catch (_: Exception) {
+      try {
+        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+  }
+
   private fun deleteAudioFiles(paths: List<String>, result: MethodChannel.Result) {
     if (paths.isEmpty()) {
       result.success(mapOf("deleted" to emptyList<String>(), "failed" to emptyList<String>(), "cancelled" to false))
       return
     }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
       val mediaUris = ArrayList<Uri>()
       val mediaPaths = ArrayList<String>()
       val directPaths = ArrayList<String>()

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../core/storage/app_storage_guard.dart';
 import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
 
@@ -15,17 +16,45 @@ class SettingsView extends ConsumerStatefulWidget {
   ConsumerState<SettingsView> createState() => _SettingsViewState();
 }
 
-class _SettingsViewState extends ConsumerState<SettingsView> {
+class _SettingsViewState extends ConsumerState<SettingsView>
+    with WidgetsBindingObserver {
   late List<String> _draftSeparators;
   late List<String> _draftDisabled;
   bool _draftDirty = false;
+  bool _hasAllFilesAccess = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final settings = ref.read(libraryProvider).settings;
     _draftSeparators = List<String>.of(settings.artistSeparators);
     _draftDisabled = List<String>.of(settings.disabledSeparators);
+    _refreshAllFilesAccess();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshAllFilesAccess();
+    }
+  }
+
+  Future<void> _refreshAllFilesAccess() async {
+    if (!Platform.isAndroid && !AppStorageGuard.testForceAndroidMode) return;
+    final granted = await AppStorageGuard.hasAllFilesAccess();
+    if (granted) {
+      AppStorageGuard.resetSessionFallback();
+    }
+    if (mounted && granted != _hasAllFilesAccess) {
+      setState(() => _hasAllFilesAccess = granted);
+    }
   }
 
   void _syncDraftIfClean(AppSettings settings) {
@@ -148,6 +177,46 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
               ),
             ),
           ),
+
+        if (Platform.isAndroid || AppStorageGuard.testForceAndroidMode) ...[
+          const SizedBox(height: 12),
+          Card(
+            key: const Key('settings_all_files_access_tile'),
+            margin: EdgeInsets.zero,
+            child: SwitchListTile(
+              secondary: Icon(
+                _hasAllFilesAccess
+                    ? Icons.verified_user_outlined
+                    : Icons.folder_off_outlined,
+                color: _hasAllFilesAccess
+                    ? palette.accent
+                    : palette.textSecondary,
+              ),
+              title: Text(
+                'All Files Access',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                _hasAllFilesAccess
+                    ? 'Granted — AuraPlayer can edit tags, manage lyrics, and delete audio files without repeated prompts.'
+                    : 'Not granted — tap to open Android Settings for one-time file write/delete access.',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+              value: _hasAllFilesAccess,
+              onChanged: (_) async {
+                await AppStorageGuard.requestAllFilesAccess();
+                await _refreshAllFilesAccess();
+              },
+            ),
+          ),
+        ],
 
         const SizedBox(height: 28),
         Text(

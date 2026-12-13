@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:auraplayer/core/lyrics/lrc_parser.dart';
 import 'package:auraplayer/core/lyrics/lyrics_storage_service.dart';
 import 'package:auraplayer/core/providers/app_providers.dart';
+import 'package:auraplayer/core/storage/app_storage_guard.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
 import 'package:auraplayer/ui/widgets/player_bars.dart';
@@ -98,17 +99,45 @@ void main() {
       expect(wavRes.embeddedUnavailable, isTrue);
 
       expect(
-        LyricsStorageService.detectFormat('[00:10.00] Line').suggestedFormat,
-        LyricsFormat.lrc,
+        LyricsStorageService.detectFormat('[00:10.00] Line').badgeLabel,
+        'Line-Synced LRC',
+      );
+      expect(
+        LyricsStorageService.detectFormat(
+          '[00:10.00] <00:10.00>Hello <00:10.50>world',
+        ).badgeLabel,
+        'Apple-Style / Enhanced LRC',
+      );
+      expect(
+        LyricsStorageService.detectFormat(
+          '[00:10.00] v1: Lead vocal [bg: Echo]',
+        ).badgeLabel,
+        'Apple-Style / Enhanced LRC',
       );
       expect(
         LyricsStorageService.detectFormat('<tt><body><p>Hi</p></body></tt>')
-            .suggestedFormat,
-        LyricsFormat.ttml,
+            .badgeLabel,
+        'Word-Synced TTML',
       );
       expect(
-        LyricsStorageService.detectFormat('{"lines": []}').suggestedFormat,
-        LyricsFormat.json,
+        LyricsStorageService.detectFormat('{"lines": []}').badgeLabel,
+        'JSON Lyrics',
+      );
+      expect(
+        LyricsStorageService.detectFormat('Just plain lines').badgeLabel,
+        'Plain Text (Unsynced)',
+      );
+      expect(
+        LyricsStorageService.detectFormat(
+          '[02:10.00] Late line\n[01:05.00] Earlier line',
+        ).hasOutOfOrderTimestamps,
+        isTrue,
+      );
+      expect(
+        LyricsStorageService.detectFormat(
+          '[01:05.00] First\n[02:10.00] Second',
+        ).hasOutOfOrderTimestamps,
+        isFalse,
       );
 
       expect(
@@ -393,6 +422,24 @@ void main() {
           expect(find.byKey(Key('lyrics_format_tab_${f.ext}')), findsOneWidget);
         }
 
+        // Embedded tab NEVER shows Move banner even when pasting synced LRC,
+        // and shows out-of-order warning when timestamps go backward.
+        await tester.tap(find.byKey(const Key('lyrics_format_tab_embedded')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.enterText(
+          find.byKey(const Key('lyrics_editor_text_field')),
+          '[02:10.00] Late\n[01:05.00] Early',
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.byKey(const Key('lyrics_editor_mismatch_banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('lyrics_editor_out_of_order_badge')),
+          findsOneWidget,
+        );
+
         // Switch to TXT tab and paste synced LRC -> mismatch banner appears
         await tester.tap(find.byKey(const Key('lyrics_format_tab_txt')));
         await tester.pump(const Duration(milliseconds: 200));
@@ -400,7 +447,7 @@ void main() {
           find.byKey(const Key('lyrics_editor_text_field')),
           '[00:00.50] Live refreshed lyric line',
         );
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
         expect(
           find.byKey(const Key('lyrics_editor_mismatch_banner')),
@@ -442,6 +489,121 @@ void main() {
         await tester.tap(find.byKey(const Key('fs_more_button')));
         await tester.pump(const Duration(milliseconds: 350));
         expect(find.text('Edit lyrics'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Mobile lyrics editor opens as opaque full-screen route and AppStorageGuard handles Open Settings / Fallback flows',
+      timeout: const Timeout(Duration(seconds: 30)),
+      (tester) async {
+        setTestViewport(tester, const Size(430, 860));
+        final trackPath = p.join(tempRoot.path, 'mobile_demo.mp3');
+        File(trackPath).writeAsBytesSync(const [0, 1, 2]);
+
+        final db = await openTestDatabase(
+          tracks: [
+            Track(
+              path: trackPath,
+              title: 'Mobile Song',
+              artists: const ['Mobile Artist'],
+              album: 'Mobile Album',
+              genre: 'Pop',
+              duration: 150,
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(() {
+          AppStorageGuard.testForceAndroidMode = false;
+          AppStorageGuard.hasAllFilesAccessOverride = null;
+          AppStorageGuard.requestAllFilesAccessOverride = null;
+          AppStorageGuard.waitForResumeOverride = null;
+          AppStorageGuard.resetSessionFallback();
+          container.dispose();
+        });
+
+        await tester.runAsync(() async {
+          container.read(libraryProvider);
+          for (var i = 0; i < 20; i++) {
+            if (container.read(libraryProvider).isInitialized) break;
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          await container
+              .read(playbackControllerProvider)
+              .playAll([trackPath], shuffle: false);
+          await container.read(currentLyricsProvider.future);
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              navigatorKey: AppStorageGuard.rootNavigatorKey,
+              theme: buildAuraTheme('dark'),
+              home: const FullScreenPlayerSheet(
+                initialPanel: SidePanelTab.lyrics,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+
+        // Open Mobile Lyrics Editor -> opaque full-screen Scaffold route
+        await tester.tap(find.byKey(const Key('lyrics_empty_add_edit_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.byKey(const Key('lyrics_editor_mobile_scaffold')),
+          findsOneWidget,
+        );
+
+        // Exercise AppStorageGuard on simulated Android 11+
+        var granted = false;
+        var settingsOpened = 0;
+        AppStorageGuard.testForceAndroidMode = true;
+        AppStorageGuard.resetSessionFallback();
+        AppStorageGuard.hasAllFilesAccessOverride = () async => granted;
+        AppStorageGuard.requestAllFilesAccessOverride = () async {
+          settingsOpened++;
+          granted = true;
+          return true;
+        };
+        AppStorageGuard.waitForResumeOverride = () async {};
+
+        // 1. Open Settings -> grants access and proceeds
+        final openFuture = AppStorageGuard.ensureFullAccess();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('storage_guard_open_settings_button')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('storage_guard_open_settings_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(await openFuture, isTrue);
+        expect(settingsOpened, 1);
+
+        // 2. Subsequent call when already granted -> zero prompts
+        expect(await AppStorageGuard.ensureFullAccess(), isTrue);
+        expect(settingsOpened, 1);
+
+        // 3. Fallback path: when not granted, choosing fallback suppresses nagging
+        granted = false;
+        final fallbackFuture = AppStorageGuard.ensureFullAccess();
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('storage_guard_fallback_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(await fallbackFuture, isFalse);
+        expect(await AppStorageGuard.ensureFullAccess(), isFalse);
       },
     );
   });
