@@ -15,35 +15,49 @@ extension PlaybackSessionPersistence on PlaybackController {
     final dbByPath = <String, Track>{for (final t in allDbTracks) t.path: t};
 
     final validQueue = <String>[];
+    final missingPaths = <String>[];
     for (final path in saved.queue) {
-      if (_enableNativeAudio) {
-        if (File(path).existsSync()) {
-          validQueue.add(path);
-        }
-      } else if (_trackLookup(path) != null || dbByPath.containsKey(path)) {
+      final exists = _fileExistsOverride != null
+          ? await _fileExistsOverride!(path)
+          : (_enableNativeAudio
+              ? await File(path).exists()
+              : (_trackLookup(path) != null || dbByPath.containsKey(path)));
+      if (exists) {
         validQueue.add(path);
+      } else {
+        missingPaths.add(path);
       }
     }
 
+    if (missingPaths.isNotEmpty) {
+      for (final path in missingPaths) {
+        await _database.deleteTrack(path);
+        _onMissingTrack?.call(path);
+      }
+      await _database.removeTracksFromAllPlaylists(missingPaths);
+    }
+
     if (validQueue.isEmpty) {
+      _originalQueue.clear();
       _updateSnapshot(
         _snapshot.copyWith(
           queue: const [],
           queueIndex: -1,
           currentTrackPath: () => null,
           positionSeconds: 0.0,
+          durationSeconds: 0.0,
           isPlaying: false,
         ),
       );
+      await _persistSession();
       return;
     }
 
-    int restoredIdx = saved.currentTrackPath != null
+    final savedCurrentIdx = saved.currentTrackPath != null
         ? validQueue.indexOf(saved.currentTrackPath!)
         : -1;
-    if (restoredIdx < 0) {
-      restoredIdx = saved.queueIndex.clamp(0, validQueue.length - 1);
-    }
+    final activeTrackWasMissing = savedCurrentIdx < 0;
+    final restoredIdx = activeTrackWasMissing ? 0 : savedCurrentIdx;
 
     final restoredPath = validQueue[restoredIdx];
     final validOriginal = saved.originalQueue
@@ -55,9 +69,11 @@ extension PlaybackSessionPersistence on PlaybackController {
 
     final restoredTrack = _trackLookup(restoredPath) ?? dbByPath[restoredPath];
     final savedDuration = restoredTrack?.duration ?? 0.0;
-    final clampedPosSec = savedDuration > 0
-        ? saved.positionSeconds.clamp(0.0, savedDuration)
-        : max(0.0, saved.positionSeconds);
+    final clampedPosSec = activeTrackWasMissing
+        ? 0.0
+        : (savedDuration > 0
+            ? saved.positionSeconds.clamp(0.0, savedDuration)
+            : max(0.0, saved.positionSeconds));
 
     _updateSnapshot(
       _snapshot.copyWith(

@@ -187,18 +187,22 @@ class LibraryNotifier extends Notifier<LibraryState> {
           .where((t) => _pathsEqual(t.path, event.path))
           .toList();
       if (matches.isNotEmpty) {
+        final deletedPaths = matches.map((m) => m.path).toList();
         for (final m in matches) {
           unawaited(_db.deleteTrack(m.path));
         }
+        unawaited(() async {
+          await _db.removeTracksFromAllPlaylists(deletedPaths);
+          final refreshedPlaylists = await _db.getAllPlaylists();
+          state = state.copyWith(playlists: refreshedPlaylists);
+        }());
         state = state.copyWith(
           tracks: state.tracks
               .where((t) => !_pathsEqual(t.path, event.path))
               .toList(),
         );
         unawaited(
-          ref.read(playbackControllerProvider).handleDeletedTracks(
-                matches.map((m) => m.path).toList(),
-              ),
+          ref.read(playbackControllerProvider).handleDeletedTracks(deletedPaths),
         );
       }
     }
@@ -280,17 +284,20 @@ class LibraryNotifier extends Notifier<LibraryState> {
       if (summary.added > 0 ||
           summary.updated > 0 ||
           summary.missingPaths.isNotEmpty) {
+        if (summary.missingPaths.isNotEmpty) {
+          await _db.removeTracksFromAllPlaylists(summary.missingPaths);
+        }
         final refreshedTracks = await _db.getAllTracks();
+        final refreshedPlaylists = await _db.getAllPlaylists();
         state = state.copyWith(
           tracks: refreshedTracks,
+          playlists: refreshedPlaylists,
           lastScanSummary: () => summary,
         );
         if (summary.missingPaths.isNotEmpty) {
-          unawaited(
-            ref
-                .read(playbackControllerProvider)
-                .handleDeletedTracks(summary.missingPaths),
-          );
+          await ref
+              .read(playbackControllerProvider)
+              .handleDeletedTracks(summary.missingPaths);
         }
       }
     } catch (_) {}
@@ -353,18 +360,21 @@ class LibraryNotifier extends Notifier<LibraryState> {
         },
       );
 
+      if (summary.missingPaths.isNotEmpty) {
+        await _db.removeTracksFromAllPlaylists(summary.missingPaths);
+      }
       final refreshedTracks = await _db.getAllTracks();
+      final refreshedPlaylists = await _db.getAllPlaylists();
       state = state.copyWith(
         tracks: refreshedTracks,
+        playlists: refreshedPlaylists,
         isScanning: false,
         lastScanSummary: () => summary,
       );
       if (summary.missingPaths.isNotEmpty) {
-        unawaited(
-          ref
-              .read(playbackControllerProvider)
-              .handleDeletedTracks(summary.missingPaths),
-        );
+        await ref
+            .read(playbackControllerProvider)
+            .handleDeletedTracks(summary.missingPaths);
       }
       return summary;
     } catch (_) {
@@ -403,8 +413,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   Future<void> removeTrackFromLibrary(String trackPath) async {
     await _db.deleteTrack(trackPath);
+    await _db.removeTracksFromAllPlaylists([trackPath]);
+    final refreshedPlaylists = await _db.getAllPlaylists();
     state = state.copyWith(
       tracks: state.tracks.where((t) => t.path != trackPath).toList(),
+      playlists: refreshedPlaylists,
     );
   }
 
@@ -417,7 +430,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
   ) async {
     if (trackPaths.isEmpty) return const FileDeletionResult();
 
-    // Release active OS file handle before deletion (critical on Windows).
+    // Capture prior playback state before releasing OS file handle (Windows).
+    final wasPlaying = ref.read(playbackStateProvider).isPlaying;
     await ref
         .read(playbackControllerProvider)
         .releaseFileHandlesIfActive(trackPaths);
@@ -448,9 +462,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
         }).toList(),
         playlists: refreshedPlaylists,
       );
-      await ref
-          .read(playbackControllerProvider)
-          .handleDeletedTracks(deletedPaths);
+      await ref.read(playbackControllerProvider).handleDeletedTracks(
+            deletedPaths,
+            wasPlayingOverride: wasPlaying,
+          );
     }
     return result;
   }

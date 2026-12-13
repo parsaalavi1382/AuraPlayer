@@ -101,6 +101,19 @@ extension PlaybackBackendBridge on PlaybackController {
       }),
     );
 
+    _subscriptions.add(
+      mkPlayer.stream.error.listen((_) {
+        if (_disposed || _isLoadingQueue || _isRecoveringMissing) return;
+        final current = _snapshot.currentTrackPath;
+        if (current == null) return;
+        unawaited(() async {
+          if (!await _checkFileExists(current)) {
+            await _recoverFromMissingPaths([current]);
+          }
+        }());
+      }),
+    );
+
     void syncDevices(List<mk.AudioDevice> devices) {
       final mapped = devices
           .where(
@@ -185,6 +198,22 @@ extension PlaybackBackendBridge on PlaybackController {
             }
           }
         }),
+      );
+
+      _subscriptions.add(
+        player.playbackEventStream.listen(
+          (_) {},
+          onError: (Object _, StackTrace _) {
+            if (_disposed || _isLoadingQueue || _isRecoveringMissing) return;
+            final current = _snapshot.currentTrackPath;
+            if (current == null) return;
+            unawaited(() async {
+              if (!await _checkFileExists(current)) {
+                await _recoverFromMissingPaths([current]);
+              }
+            }());
+          },
+        ),
       );
 
       _subscriptions.add(
@@ -388,6 +417,143 @@ extension PlaybackBackendBridge on PlaybackController {
       _windowSyncPending = false;
       await _syncDesktopNextSlot();
     }
+  }
+
+  /// Explicitly stops and replaces the active audio stream on `media_kit` or
+  /// `just_audio` with `paths[initialIndex]` at `Duration.zero`, flushing any
+  /// buffered audio from a deleted track and enforcing [autoPlay] (`play()` vs
+  /// `pause()`).
+  Future<void> _forceReloadActiveTrackOnBackend(
+    List<String> paths, {
+    required int initialIndex,
+    required bool autoPlay,
+  }) async {
+    if (paths.isEmpty || initialIndex < 0 || initialIndex >= paths.length) {
+      await _forceStopBackend();
+      return;
+    }
+    _windowSyncToken++;
+    _windowSyncPending = false;
+    await _onBackendReloadForTest?.call(
+      paths[initialIndex],
+      autoPlay: autoPlay,
+    );
+
+    if (!_enableNativeAudio) {
+      _updateSnapshot(
+        _snapshot.copyWith(positionSeconds: 0.0, isPlaying: autoPlay),
+      );
+      return;
+    }
+
+    final reqId = ++_playRequestId;
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer != null) {
+      _isLoadingQueue = true;
+      _isSyncingWindow = true;
+      final targetVol = _snapshot.isMuted
+          ? 0.0
+          : _snapshot.volume.clamp(0.0, 1.0).toDouble() * 100.0;
+      try {
+        await mkPlayer.setVolume(0.0);
+        await mkPlayer.pause();
+        await mkPlayer.stop();
+        if (reqId != _playRequestId || _disposed) return;
+
+        final currentUri = Uri.file(paths[initialIndex]).toString();
+        _mkPreQueuedIndex = null;
+        _mkPreQueuedUri = null;
+
+        await mkPlayer.open(
+          mk.Playlist([mk.Media(currentUri)], index: 0),
+          play: false,
+        );
+        if (reqId != _playRequestId || _disposed) return;
+
+        await mkPlayer.setVolume(targetVol);
+
+        final nextIdx = _computeNextIndex(initialIndex);
+        if (reqId == _playRequestId &&
+            !_disposed &&
+            nextIdx != null &&
+            nextIdx < paths.length) {
+          final nextMedia = mk.Media(Uri.file(paths[nextIdx]).toString());
+          _mkPreQueuedIndex = nextIdx;
+          _mkPreQueuedUri = nextMedia.uri;
+          await mkPlayer.add(nextMedia);
+        }
+      } catch (e) {
+        await mkPlayer.setVolume(targetVol);
+        if (reqId == _playRequestId) {
+          _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        }
+        return;
+      } finally {
+        if (reqId == _playRequestId) {
+          _isLoadingQueue = false;
+          _isSyncingWindow = false;
+        }
+      }
+      if (reqId == _playRequestId && !_disposed) {
+        if (autoPlay) {
+          await mkPlayer.play();
+        } else {
+          await mkPlayer.pause();
+        }
+      }
+      return;
+    }
+
+    final player = _player;
+    if (player == null) {
+      _updateSnapshot(
+        _snapshot.copyWith(positionSeconds: 0.0, isPlaying: autoPlay),
+      );
+      return;
+    }
+    _isLoadingQueue = true;
+    final targetVolume =
+        _snapshot.isMuted ? 0.0 : _snapshot.volume.clamp(0.0, 1.0).toDouble();
+    try {
+      await player.setVolume(0.0);
+      if (reqId != _playRequestId || _disposed) return;
+      await player.stop();
+      if (reqId != _playRequestId || _disposed) return;
+      final sources = paths
+          .map((filePath) => AudioSource.file(filePath, tag: filePath))
+          .toList();
+      await player.setAudioSources(
+        sources,
+        initialIndex: initialIndex,
+        initialPosition: Duration.zero,
+        preload: true,
+      );
+      if (reqId != _playRequestId || _disposed) return;
+      await player.seek(Duration.zero, index: initialIndex);
+      if (reqId != _playRequestId || _disposed) return;
+      await player.setVolume(targetVolume);
+      if (autoPlay) {
+        unawaited(player.play());
+      } else {
+        await player.pause();
+      }
+    } catch (e) {
+      if (reqId == _playRequestId && !_disposed) {
+        await player.setVolume(targetVolume);
+        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+      }
+    } finally {
+      if (reqId == _playRequestId) {
+        _isLoadingQueue = false;
+      }
+    }
+  }
+
+  /// Explicitly stops the underlying audio engine (`media_kit` / `just_audio`)
+  /// so no buffered audio can continue playing when the queue becomes empty.
+  Future<void> _forceStopBackend() async {
+    await stop();
+    await _onBackendStopForTest?.call();
   }
 
   Future<void> _loadPlayerQueue(

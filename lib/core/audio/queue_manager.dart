@@ -9,8 +9,12 @@ extension PlaybackQueueManager on PlaybackController {
   }) async {
     if (index < 0 || index >= _snapshot.queue.length) return;
     final path = _snapshot.queue[index];
-    if (_enableNativeAudio && !await File(path).exists()) {
-      await _handleMissingTrack(path);
+    if (!await _checkFileExists(path)) {
+      await _recoverFromMissingPaths(
+        [path],
+        wasPlayingOverride: true,
+        anchorIndexOverride: index,
+      );
       return;
     }
     final track = _trackLookup(path);
@@ -348,78 +352,200 @@ extension PlaybackQueueManager on PlaybackController {
     await stop();
   }
 
-  /// Immediately removes [deletedPaths] from the queue and skips to the next
-  /// valid track if the currently active track was deleted from disk.
-  Future<void> handleDeletedTracks(List<String> deletedPaths) async {
-    if (_disposed || deletedPaths.isEmpty) return;
-    final deletedNorm = deletedPaths.map(_normPath).toSet();
+  /// Immediately removes [deletedPaths] from the queue and recovers playback
+  /// cleanly using forward valid-track traversal, repeat-mode rules, and
+  /// `Playing`/`Paused` state preservation.
+  Future<void> handleDeletedTracks(
+    List<String> deletedPaths, {
+    bool? wasPlayingOverride,
+  }) =>
+      _recoverFromMissingPaths(
+        deletedPaths,
+        wasPlayingOverride: wasPlayingOverride,
+      );
 
-    _originalQueue.removeWhere((path) => deletedNorm.contains(_normPath(path)));
-    final nextQueue = _snapshot.queue
-        .where((path) => !deletedNorm.contains(_normPath(path)))
-        .toList();
+  /// Unified recovery routine when one or more tracks are deleted, moved, or
+  /// renamed externally (or removed by in-app deletion):
+  /// - Non-active missing tracks are pruned silently from the queue without
+  ///   interrupting playback.
+  /// - If the active track (or target [anchorIndexOverride]) is missing:
+  ///   1. Captures whether playback was playing or paused (`wasPlaying`).
+  ///   2. Removes missing track(s) from SQLite, all playlists/Favorites, and UI.
+  ///   3. Advances forward through the queue, verifying `File.exists()` on each
+  ///      candidate and pruning any additional missing tracks encountered.
+  ///   4. Wraps around to index `0` ONLY when `repeatMode == AuraRepeatMode.all`
+  ///      (never wraps on `off` or `one`).
+  ///   5. Loads the first valid track at `Duration.zero` preserving `wasPlaying`,
+  ///      or transitions cleanly to the empty-queue state if none remain.
+  Future<void> _recoverFromMissingPaths(
+    List<String> missingPaths, {
+    bool? wasPlayingOverride,
+    int? anchorIndexOverride,
+  }) async {
+    if (_disposed || missingPaths.isEmpty || _isRecoveringMissing) return;
+    _isRecoveringMissing = true;
+    try {
+      final wasPlaying = wasPlayingOverride ?? _snapshot.isPlaying;
+      final missingNorm = missingPaths.map(_normPath).toSet();
 
-    final current = _snapshot.currentTrackPath;
-    final currentDeleted =
-        current != null && deletedNorm.contains(_normPath(current));
-
-    if (!currentDeleted) {
-      if (nextQueue.length != _snapshot.queue.length) {
-        final nextIdx = current != null ? nextQueue.indexOf(current) : -1;
-        _updateSnapshot(
-          _snapshot.copyWith(queue: nextQueue, queueIndex: nextIdx),
-        );
-        await _persistSession();
+      for (final path in missingPaths) {
+        await _database.deleteTrack(path);
+        _onMissingTrack?.call(path);
       }
-      return;
-    }
+      await _database.removeTracksFromAllPlaylists(missingPaths);
 
-    if (nextQueue.isEmpty) {
-      await stop();
+      final oldQueue = List<String>.of(_snapshot.queue);
+      final current = _snapshot.currentTrackPath;
+      final currentMissing =
+          current != null && missingNorm.contains(_normPath(current));
+      final anchorMissing = anchorIndexOverride != null &&
+          anchorIndexOverride >= 0 &&
+          anchorIndexOverride < oldQueue.length;
+
+      // Case A: Only non-active queued tracks were deleted — prune silently.
+      if (!currentMissing && !anchorMissing) {
+        _originalQueue
+            .removeWhere((path) => missingNorm.contains(_normPath(path)));
+        final nextQueue = oldQueue
+            .where((path) => !missingNorm.contains(_normPath(path)))
+            .toList();
+        if (nextQueue.length != oldQueue.length) {
+          final nextIdx = current != null ? nextQueue.indexOf(current) : -1;
+          _updateSnapshot(
+            _snapshot.copyWith(queue: nextQueue, queueIndex: nextIdx),
+          );
+          await _rebuildSeamlessQueuePreservingPlayback(nextQueue, nextIdx);
+          _syncAudioHandlerQueue(nextQueue);
+          await _persistSession();
+        }
+        return;
+      }
+
+      // Case B: Active track (or requested track) is missing — traverse forward.
+      final startIdx = anchorIndexOverride ??
+          (_snapshot.queueIndex >= 0
+              ? _snapshot.queueIndex
+              : (current != null ? oldQueue.indexOf(current) : -1));
+      final canWrap = _snapshot.repeatMode == AuraRepeatMode.all;
+
+      final candidateIndices = <int>[];
+      if (startIdx >= 0 && startIdx < oldQueue.length) {
+        for (var i = startIdx + 1; i < oldQueue.length; i++) {
+          candidateIndices.add(i);
+        }
+        if (canWrap) {
+          for (var i = 0; i < startIdx; i++) {
+            candidateIndices.add(i);
+          }
+        }
+      } else {
+        for (var i = 0; i < oldQueue.length; i++) {
+          candidateIndices.add(i);
+        }
+      }
+
+      String? validPath;
+      final discoveredMissing = <String>[];
+
+      for (final idx in candidateIndices) {
+        final candidate = oldQueue[idx];
+        final norm = _normPath(candidate);
+        if (missingNorm.contains(norm)) continue;
+
+        final exists = await _checkFileExists(candidate);
+        if (exists) {
+          validPath = candidate;
+          break;
+        }
+        missingNorm.add(norm);
+        discoveredMissing.add(candidate);
+      }
+
+      if (discoveredMissing.isNotEmpty) {
+        for (final path in discoveredMissing) {
+          await _database.deleteTrack(path);
+          _onMissingTrack?.call(path);
+        }
+        await _database.removeTracksFromAllPlaylists(discoveredMissing);
+      }
+
+      _originalQueue
+          .removeWhere((path) => missingNorm.contains(_normPath(path)));
+      final nextQueue = oldQueue
+          .where((path) => !missingNorm.contains(_normPath(path)))
+          .toList();
+
+      // Fallback: no valid track found -> transition to clean empty-queue state.
+      if (validPath == null || nextQueue.isEmpty) {
+        await _enterEmptyQueueState();
+        return;
+      }
+
+      final targetIdx = nextQueue.indexOf(validPath);
+      if (targetIdx < 0) {
+        await _enterEmptyQueueState();
+        return;
+      }
+
+      final track = _trackLookup(validPath);
       _updateSnapshot(
         _snapshot.copyWith(
-          queue: const [],
-          queueIndex: -1,
-          currentTrackPath: () => null,
-          errorMessage: () => 'Current track was deleted from disk',
+          queue: nextQueue,
+          queueIndex: targetIdx,
+          currentTrackPath: () => validPath,
+          positionSeconds: 0.0,
+          durationSeconds: track?.duration ?? 0.0,
+          isPlaying: wasPlaying,
+          transitionDirection: TrackTransitionDirection.forward,
+          transitionId: _snapshot.transitionId + 1,
+          errorMessage: () => null,
         ),
       );
-      await _persistSession();
-      return;
-    }
 
-    final targetIdx = _snapshot.queueIndex.clamp(0, nextQueue.length - 1);
-    _updateSnapshot(
-      _snapshot.copyWith(
-        queue: nextQueue,
-        queueIndex: targetIdx,
-        errorMessage: () =>
-            'Current track was deleted from disk — skipped to next track',
-      ),
-    );
-    await playQueueIndex(targetIdx);
+      _syncAudioHandlerQueue(nextQueue);
+      _audioHandler?.syncMediaItem(track);
+      await _osMediaControls.updateTrack(track);
+
+      await _forceReloadActiveTrackOnBackend(
+        nextQueue,
+        initialIndex: targetIdx,
+        autoPlay: wasPlaying,
+      );
+      if (!wasPlaying) {
+        _updateSnapshot(
+          _snapshot.copyWith(positionSeconds: 0.0, isPlaying: false),
+        );
+        await _osMediaControls.updatePlaybackStatus(isPlaying: false);
+      }
+
+      _syncAudioHandler();
+      await _persistSession();
+    } finally {
+      _isRecoveringMissing = false;
+    }
   }
 
-  Future<void> _handleMissingTrack(String path) async {
-    await _database.deleteTrack(path);
-    _onMissingTrack?.call(path);
-    _originalQueue.remove(path);
-    final nextQueue = List<String>.of(_snapshot.queue)..remove(path);
-    final nextIdx = _snapshot.currentTrackPath == path
-        ? -1
-        : (_snapshot.currentTrackPath != null
-            ? nextQueue.indexOf(_snapshot.currentTrackPath!)
-            : -1);
+  /// Transitions cleanly into AuraPlayer's empty-queue / no-active-track state
+  /// (stopping the audio engine, clearing queue & active track so MiniPlayer
+  /// and Full Player dismiss automatically).
+  Future<void> _enterEmptyQueueState() async {
+    _originalQueue.clear();
+    await _forceStopBackend();
     _updateSnapshot(
       _snapshot.copyWith(
-        queue: nextQueue,
-        queueIndex: nextIdx,
-        currentTrackPath: _snapshot.currentTrackPath == path
-            ? () => null
-            : null,
-        errorMessage: () => 'Track file not found — removed from library',
+        queue: const [],
+        queueIndex: -1,
+        currentTrackPath: () => null,
+        positionSeconds: 0.0,
+        durationSeconds: 0.0,
+        isPlaying: false,
+        errorMessage: () => null,
       ),
     );
+    _syncAudioHandlerQueue(const []);
+    _audioHandler?.syncMediaItem(null);
+    await _osMediaControls.updateTrack(null);
+    _syncAudioHandler(processingStateOverride: AudioProcessingState.idle);
     await _persistSession();
   }
 }

@@ -324,6 +324,11 @@ class MetadataScanner {
     );
   }
 
+  static String _normKey(String path) {
+    final norm = p.normalize(path);
+    return Platform.isWindows ? norm.toLowerCase() : norm;
+  }
+
   /// Scans [folders], deduplicating unchanged files via mtime + size,
   /// persisting new/modified tracks into [database], and flagging vanished
   /// files in scanned folders.
@@ -421,16 +426,15 @@ class MetadataScanner {
     }
 
     // Flag tracks whose source folder was scanned, yet whose file vanished.
-    final discoveredSet = allFiles.toSet();
+    final validFolderKeys = validScannedFolders.map(_normKey).toSet();
+    final discoveredKeys = allFiles.map(_normKey).toSet();
     final newlyMissing = <String>{};
     for (final track in existingTracks) {
-      final normFolder = p.normalize(track.sourceFolder);
-      final normPath = p.normalize(track.path);
-      if (validScannedFolders.contains(normFolder) &&
-          !discoveredSet.contains(normPath)) {
-        if (!track.fileMissing) {
-          newlyMissing.add(track.path);
-        }
+      final normFolder = _normKey(track.sourceFolder);
+      final normPath = _normKey(track.path);
+      if (validFolderKeys.contains(normFolder) &&
+          !discoveredKeys.contains(normPath)) {
+        newlyMissing.add(track.path);
       }
     }
 

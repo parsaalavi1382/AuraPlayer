@@ -172,6 +172,15 @@ class PlaybackController {
 
   bool _disposed = false;
 
+  bool _isRecoveringMissing = false;
+
+  Future<bool> Function(String path)? _fileExistsOverride;
+
+  Future<void> Function(String trackPath, {required bool autoPlay})?
+      _onBackendReloadForTest;
+
+  Future<void> Function()? _onBackendStopForTest;
+
   PlaybackController({
     required AppDatabase database,
     required Track? Function(String path) trackLookup,
@@ -180,7 +189,11 @@ class PlaybackController {
     OsMediaControls? osMediaControls,
     AuraAudioHandler? audioHandler,
     bool enableNativeAudio = true,
-  })  : _osMediaControls = osMediaControls ?? createOsMediaControls() {
+    Future<bool> Function(String path)? fileExistsOverride,
+    Future<void> Function(String trackPath, {required bool autoPlay})?
+        onBackendReloadForTest,
+    Future<void> Function()? onBackendStopForTest,
+  }) : _osMediaControls = osMediaControls ?? createOsMediaControls() {
     _initFields(
       database: database,
       trackLookup: trackLookup,
@@ -188,6 +201,9 @@ class PlaybackController {
       onMissingTrack: onMissingTrack,
       audioHandler: audioHandler,
       enableNativeAudio: enableNativeAudio,
+      fileExistsOverride: fileExistsOverride,
+      onBackendReloadForTest: onBackendReloadForTest,
+      onBackendStopForTest: onBackendStopForTest,
     );
   }
 
@@ -200,6 +216,10 @@ class PlaybackController {
     required void Function(String trackPath)? onMissingTrack,
     required AuraAudioHandler? audioHandler,
     required bool enableNativeAudio,
+    Future<bool> Function(String path)? fileExistsOverride,
+    Future<void> Function(String trackPath, {required bool autoPlay})?
+        onBackendReloadForTest,
+    Future<void> Function()? onBackendStopForTest,
   }) {
     _onMissingTrack = onMissingTrack;
     _database = database;
@@ -207,6 +227,21 @@ class PlaybackController {
     _onTrackStatsUpdated = onTrackStatsUpdated;
     _audioHandler = audioHandler;
     _enableNativeAudio = enableNativeAudio;
+    _fileExistsOverride = fileExistsOverride;
+    _onBackendReloadForTest = onBackendReloadForTest;
+    _onBackendStopForTest = onBackendStopForTest;
+  }
+
+  Future<bool> _checkFileExists(String path) async {
+    if (_fileExistsOverride != null) {
+      return _fileExistsOverride!(path);
+    }
+    if (!_enableNativeAudio) return true;
+    try {
+      return await File(path).exists();
+    } catch (_) {
+      return false;
+    }
   }
 
   PlaybackSnapshot get state => _snapshot;
@@ -287,11 +322,12 @@ class PlaybackController {
     bool shuffle = false,
     String? startTrackPath,
   }) async {
-    if (_enableNativeAudio && startTrackPath != null) {
-      if (!await File(startTrackPath).exists()) {
-        await _handleMissingTrack(startTrackPath);
-        return;
-      }
+    if (startTrackPath != null && !await _checkFileExists(startTrackPath)) {
+      await _recoverFromMissingPaths(
+        [startTrackPath],
+        wasPlayingOverride: true,
+      );
+      return;
     }
 
     final seen = <String>{};
@@ -362,6 +398,14 @@ class PlaybackController {
   }
 
   Future<void> play() async {
+    final activePath = _snapshot.currentTrackPath;
+    if (activePath != null && !await _checkFileExists(activePath)) {
+      await _recoverFromMissingPaths(
+        [activePath],
+        wasPlayingOverride: true,
+      );
+      return;
+    }
     if (_enableNativeAudio) {
       unawaited(FolderPickerService.requestNotificationPermission());
     }

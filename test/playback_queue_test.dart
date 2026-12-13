@@ -435,5 +435,157 @@ void main() {
         expect(container.read(playbackStateProvider).currentTrackPath, isNull);
       },
     );
+
+    test(
+      'External missing-track recovery traverses forward, preserves Playing vs Paused, obeys Repeat Off/One/All, and prunes session restore',
+      () async {
+        sqfliteFfiInit();
+        final db = AppDatabase();
+        await db.open(
+          overridePath: inMemoryDatabasePath,
+          customFactory: databaseFactoryFfiNoIsolate,
+        );
+        addTearDown(db.close);
+
+        final t1 = Track(
+          path: 'C:/music/rec_1.mp3',
+          title: 'Rec One',
+          artists: const ['Artist'],
+          album: 'Album',
+          duration: 180.0,
+        );
+        final t2 = Track(
+          path: 'C:/music/rec_2.mp3',
+          title: 'Rec Two',
+          artists: const ['Artist'],
+          album: 'Album',
+          duration: 190.0,
+        );
+        final t3 = Track(
+          path: 'C:/music/rec_3.mp3',
+          title: 'Rec Three',
+          artists: const ['Artist'],
+          album: 'Album',
+          duration: 200.0,
+        );
+        await db.upsertTracks([t1, t2, t3]);
+
+        final existing = <String>{t1.path, t2.path, t3.path};
+        final tracksByPath = <String, Track>{
+          t1.path: t1,
+          t2.path: t2,
+          t3.path: t3,
+        };
+
+        final backendReloads = <(String, bool)>[];
+        var backendStopCount = 0;
+
+        final ctrl = PlaybackController(
+          database: db,
+          trackLookup: (path) => tracksByPath[path],
+          enableNativeAudio: false,
+          fileExistsOverride: (path) async => existing.contains(path),
+          onBackendReloadForTest: (path, {required bool autoPlay}) async {
+            backendReloads.add((path, autoPlay));
+          },
+          onBackendStopForTest: () async {
+            backendStopCount++;
+          },
+        );
+        addTearDown(ctrl.dispose);
+        await ctrl.initialize();
+
+        // 0. Non-active track deletion prunes queue WITHOUT triggering backend reload or stop
+        await ctrl.playAll([t1.path, t2.path, t3.path], startTrackPath: t1.path);
+        existing.remove(t2.path);
+        await ctrl.handleDeletedTracks([t2.path]);
+        expect(ctrl.state.currentTrackPath, t1.path);
+        expect(ctrl.state.queue, [t1.path, t3.path]);
+        expect(backendReloads, isEmpty);
+        expect(backendStopCount, 0);
+
+        // 1. Paused active track + next track both deleted -> skips forward to t3 at 0:00, stays PAUSED, forces backend reload(autoPlay: false)
+        existing.add(t2.path);
+        await db.upsertTracks([t1, t2, t3]);
+        await ctrl.playAll([t1.path, t2.path, t3.path], startTrackPath: t1.path);
+        await ctrl.pause();
+        expect(ctrl.state.isPlaying, isFalse);
+
+        existing.remove(t1.path);
+        existing.remove(t2.path);
+        await ctrl.handleDeletedTracks([t1.path]);
+        expect(ctrl.state.currentTrackPath, t3.path);
+        expect(ctrl.state.queue, [t3.path]);
+        expect(ctrl.state.positionSeconds, 0.0);
+        expect(ctrl.state.isPlaying, isFalse);
+        expect(backendReloads.last, (t3.path, false));
+
+        // 2. Repeat Off at end of queue does NOT wrap -> enters clean empty-queue state & calls backend stop()
+        existing.addAll([t1.path, t2.path, t3.path]);
+        await db.upsertTracks([t1, t2, t3]);
+        await ctrl.setRepeatMode(AuraRepeatMode.off);
+        await ctrl.playAll([t1.path, t2.path, t3.path], startTrackPath: t3.path);
+        existing.remove(t3.path);
+        await ctrl.handleDeletedTracks([t3.path]);
+        expect(ctrl.state.queue, isEmpty);
+        expect(ctrl.state.currentTrackPath, isNull);
+        expect(ctrl.state.isPlaying, isFalse);
+        expect(backendStopCount, 1);
+
+        // 3. Repeat One at end of queue does NOT wrap -> enters clean empty-queue state & calls backend stop()
+        existing.add(t3.path);
+        await db.upsertTracks([t1, t2, t3]);
+        await ctrl.setRepeatMode(AuraRepeatMode.one);
+        await ctrl.playAll([t1.path, t2.path, t3.path], startTrackPath: t3.path);
+        existing.remove(t3.path);
+        await ctrl.handleDeletedTracks([t3.path]);
+        expect(ctrl.state.queue, isEmpty);
+        expect(ctrl.state.currentTrackPath, isNull);
+        expect(backendStopCount, 2);
+
+        // 4. Repeat All at end of queue wraps around to t1 (or skips missing t1 -> t2) preserving PLAYING & forces backend reload(autoPlay: true)
+        existing
+          ..clear()
+          ..addAll([t2.path, t3.path]);
+        await db.upsertTracks([t1, t2, t3]);
+        await ctrl.setRepeatMode(AuraRepeatMode.all);
+        await ctrl.playAll([t1.path, t2.path, t3.path], startTrackPath: t3.path);
+        expect(ctrl.state.isPlaying, isTrue);
+        existing.remove(t3.path);
+        await ctrl.handleDeletedTracks([t3.path]);
+        expect(ctrl.state.currentTrackPath, t2.path);
+        expect(ctrl.state.queue, [t2.path]);
+        expect(ctrl.state.positionSeconds, 0.0);
+        expect(ctrl.state.isPlaying, isTrue);
+        expect(backendReloads.last, (t2.path, true));
+
+        // 5. Startup session restore prunes missing active track -> loads first valid track PAUSED at 0:00
+        await db.upsertTracks([t1, t2, t3]);
+        await db.savePlayerState(
+          SavedPlayerState(
+            currentTrackPath: t1.path,
+            positionSeconds: 75.0,
+            queue: [t1.path, t2.path, t3.path],
+            originalQueue: [t1.path, t2.path, t3.path],
+            queueIndex: 0,
+          ),
+        );
+        existing
+          ..clear()
+          ..add(t3.path);
+        final ctrlRestore = PlaybackController(
+          database: db,
+          trackLookup: (path) => tracksByPath[path],
+          enableNativeAudio: false,
+          fileExistsOverride: (path) async => existing.contains(path),
+        );
+        addTearDown(ctrlRestore.dispose);
+        await ctrlRestore.initialize();
+        expect(ctrlRestore.state.queue, [t3.path]);
+        expect(ctrlRestore.state.currentTrackPath, t3.path);
+        expect(ctrlRestore.state.positionSeconds, 0.0);
+        expect(ctrlRestore.state.isPlaying, isFalse);
+      },
+    );
   });
 }
