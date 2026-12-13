@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
-import 'package:path/path.dart' as p;
 
 import '../../models/lyric_line.dart';
+import 'lyrics_storage_service.dart';
 
 part 'ttml_lyrics_parser.dart';
 part 'json_lyrics_parser.dart';
@@ -516,136 +516,189 @@ List<LyricLine> parseLrc(String lrcText) {
   return lines;
 }
 
-/// Resolves offline lyrics for [trackPath] following AuraPlayer's priority:
+/// Resolves offline lyrics for [trackPath].
+///
+/// If [preferredSource] is an explicit format (`'ttml'`, `'json'`, `'lrc'`,
+/// `'txt'`, or `'embedded'`) and that source exists with non-empty content, it
+/// is loaded first. Otherwise falls back to AuraPlayer's default priority
+/// (checking both primary sidecar next to the audio file and app-managed
+/// fallback storage for each extension):
 /// 1. `<track_base>.ttml` (Apple Music timed text XML)
-/// 2. `<track_base>.lrc` (synced / enhanced / Apple-style LRC)
-/// 3. `<track_base>.txt` (unsynced plain text)
-/// 4. Embedded audio tags (`USLT`, Vorbis `LYRICS`, MP4 `©lyr`)
-Future<ParsedLyrics> loadLyricsForTrack(String trackPath) async {
+/// 2. `<track_base>.json` (Spicy / JSON synced lyrics)
+/// 3. `<track_base>.lrc` (synced / enhanced / Apple-style LRC)
+/// 4. `<track_base>.txt` (unsynced plain text)
+/// 5. Embedded audio tags (`USLT`, Vorbis `LYRICS`, MP4 `©lyr`)
+Future<ParsedLyrics> loadLyricsForTrack(
+  String trackPath, {
+  String? preferredSource,
+}) async {
   if (trackPath.isEmpty) {
     return const ParsedLyrics();
   }
 
-  final basePath = p.withoutExtension(trackPath);
+  final preferredFormat =
+      (preferredSource != null && preferredSource != 'auto')
+          ? LyricsFormat.fromSource(preferredSource)
+          : null;
 
-  final ttmlFile = File('$basePath.ttml');
-  if (await ttmlFile.exists()) {
-    try {
-      final raw = await ttmlFile.readAsString();
-      final parsed = parseTtml(raw);
-      if (parsed.isNotEmpty) {
-        return ParsedLyrics(
-          lines: parsed,
-          rawText: raw,
-          isSynced: true,
-          source: 'ttml',
-        );
-      }
-    } catch (_) {}
-  }
-
-  final jsonFile = File('$basePath.json');
-  if (await jsonFile.exists()) {
-    try {
-      final raw = await jsonFile.readAsString();
-      final parsed = parseJsonLyrics(raw);
-      if (parsed.isNotEmpty) {
-        return ParsedLyrics(
-          lines: parsed,
-          rawText: raw,
-          isSynced: true,
-          source: 'json',
-        );
-      }
-    } catch (_) {}
-  }
-
-  final lrcFile = File('$basePath.lrc');
-  if (await lrcFile.exists()) {
-    try {
-      final raw = await lrcFile.readAsString();
-      final parsed = parseLrc(raw);
-      if (parsed.isNotEmpty) {
-        return ParsedLyrics(
-          lines: parsed,
-          rawText: raw,
-          isSynced: true,
-          source: 'lrc',
-        );
-      }
-    } catch (_) {}
-  }
-
-  final txtFile = File('$basePath.txt');
-  if (await txtFile.exists()) {
-    try {
-      final raw = await txtFile.readAsString();
-      final lines = _plainTextLines(raw);
-      if (lines.isNotEmpty) {
-        return ParsedLyrics(
-          lines: lines,
-          rawText: raw,
-          isSynced: false,
-          source: 'txt',
-        );
-      }
-    } catch (_) {}
-  }
-
-  // Fallback to embedded metadata lyrics
-  try {
-    final trackFile = File(trackPath);
-    if (await trackFile.exists()) {
-      final meta = readMetadata(trackFile, getImage: false);
-      final raw = meta.lyrics?.trim() ?? '';
-      if (raw.isNotEmpty) {
-        if (raw.contains('<tt') && raw.contains('<p')) {
-          final ttml = parseTtml(raw);
-          if (ttml.isNotEmpty) {
-            return ParsedLyrics(
-              lines: ttml,
-              rawText: raw,
-              isSynced: true,
-              source: 'embedded',
-            );
-          }
-        }
-        if (raw.startsWith('{') || raw.startsWith('[')) {
-          final jsonLyrics = parseJsonLyrics(raw);
-          if (jsonLyrics.isNotEmpty) {
-            return ParsedLyrics(
-              lines: jsonLyrics,
-              rawText: raw,
-              isSynced: true,
-              source: 'embedded',
-            );
-          }
-        }
-        if (_bracketTimestampPattern.hasMatch(raw)) {
-          final synced = parseLrc(raw);
-          if (synced.isNotEmpty) {
-            return ParsedLyrics(
-              lines: synced,
-              rawText: raw,
-              isSynced: true,
-              source: 'embedded',
-            );
-          }
-        }
-        final plain = _plainTextLines(raw);
-        if (plain.isNotEmpty) {
-          return ParsedLyrics(
-            lines: plain,
-            rawText: raw,
-            isSynced: false,
-            source: 'embedded',
-          );
-        }
-      }
+  if (preferredFormat != null) {
+    final preferred = await _tryLoadLyricsFormat(trackPath, preferredFormat);
+    if (preferred != null && preferred.isNotEmpty) {
+      return preferred;
     }
-  } catch (_) {}
+  }
+
+  for (final format in LyricsFormat.values) {
+    if (format == preferredFormat) continue;
+    final loaded = await _tryLoadLyricsFormat(trackPath, format);
+    if (loaded != null && loaded.isNotEmpty) {
+      return loaded;
+    }
+  }
 
   return const ParsedLyrics();
+}
+
+Future<ParsedLyrics?> _tryLoadLyricsFormat(
+  String trackPath,
+  LyricsFormat format,
+) async {
+  switch (format) {
+    case LyricsFormat.ttml:
+      final raw =
+          await LyricsStorageService.readSidecarRaw(trackPath, LyricsFormat.ttml);
+      if (raw != null && raw.trim().isNotEmpty) {
+        try {
+          final parsed = parseTtml(raw);
+          if (parsed.isNotEmpty) {
+            return ParsedLyrics(
+              lines: parsed,
+              rawText: raw,
+              isSynced: true,
+              source: 'ttml',
+            );
+          }
+        } catch (_) {}
+      }
+      return null;
+
+    case LyricsFormat.json:
+      final raw =
+          await LyricsStorageService.readSidecarRaw(trackPath, LyricsFormat.json);
+      if (raw != null && raw.trim().isNotEmpty) {
+        try {
+          final parsed = parseJsonLyrics(raw);
+          if (parsed.isNotEmpty) {
+            return ParsedLyrics(
+              lines: parsed,
+              rawText: raw,
+              isSynced: true,
+              source: 'json',
+            );
+          }
+        } catch (_) {}
+      }
+      return null;
+
+    case LyricsFormat.lrc:
+      final raw =
+          await LyricsStorageService.readSidecarRaw(trackPath, LyricsFormat.lrc);
+      if (raw != null && raw.trim().isNotEmpty) {
+        try {
+          final parsed = parseLrc(raw);
+          if (parsed.isNotEmpty) {
+            return ParsedLyrics(
+              lines: parsed,
+              rawText: raw,
+              isSynced: true,
+              source: 'lrc',
+            );
+          }
+          final plainLrc = _plainTextLines(raw);
+          if (plainLrc.isNotEmpty) {
+            return ParsedLyrics(
+              lines: plainLrc,
+              rawText: raw,
+              isSynced: false,
+              source: 'lrc',
+            );
+          }
+        } catch (_) {}
+      }
+      return null;
+
+    case LyricsFormat.txt:
+      final raw =
+          await LyricsStorageService.readSidecarRaw(trackPath, LyricsFormat.txt);
+      if (raw != null && raw.trim().isNotEmpty) {
+        try {
+          final lines = _plainTextLines(raw);
+          if (lines.isNotEmpty) {
+            return ParsedLyrics(
+              lines: lines,
+              rawText: raw,
+              isSynced: false,
+              source: 'txt',
+            );
+          }
+        } catch (_) {}
+      }
+      return null;
+
+    case LyricsFormat.embedded:
+      try {
+        final trackFile = File(trackPath);
+        if (await trackFile.exists() && await trackFile.length() >= 128) {
+          final meta = readMetadata(trackFile, getImage: false);
+          final raw = meta.lyrics?.trim() ?? '';
+          if (raw.isNotEmpty) {
+            if (raw.contains('<tt') && raw.contains('<p')) {
+              final ttml = parseTtml(raw);
+              if (ttml.isNotEmpty) {
+                return ParsedLyrics(
+                  lines: ttml,
+                  rawText: raw,
+                  isSynced: true,
+                  source: 'embedded',
+                );
+              }
+            }
+            if (raw.startsWith('{') || raw.startsWith('[')) {
+              final jsonLyrics = parseJsonLyrics(raw);
+              if (jsonLyrics.isNotEmpty) {
+                return ParsedLyrics(
+                  lines: jsonLyrics,
+                  rawText: raw,
+                  isSynced: true,
+                  source: 'embedded',
+                );
+              }
+            }
+            if (_bracketTimestampPattern.hasMatch(raw)) {
+              final synced = parseLrc(raw);
+              if (synced.isNotEmpty) {
+                return ParsedLyrics(
+                  lines: synced,
+                  rawText: raw,
+                  isSynced: true,
+                  source: 'embedded',
+                );
+              }
+            }
+            final plain = _plainTextLines(raw);
+            if (plain.isNotEmpty) {
+              return ParsedLyrics(
+                lines: plain,
+                rawText: raw,
+                isSynced: false,
+                source: 'embedded',
+              );
+            }
+          }
+        }
+      } catch (_) {}
+      return null;
+  }
 }
 
 List<LyricLine> _plainTextLines(String raw) {

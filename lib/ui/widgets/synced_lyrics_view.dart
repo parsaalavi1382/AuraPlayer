@@ -12,6 +12,7 @@ import '../../core/lyrics/stash_lyrics_motion.dart';
 import '../../core/providers/app_providers.dart';
 import '../../models/lyric_line.dart';
 import '../theme/aura_theme.dart';
+import 'lyrics/lyrics_editor_modal.dart';
 
 
 part 'lyrics/lyrics_follow_mixin.dart';
@@ -199,17 +200,52 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
       data: (lyrics) {
         if (lyrics.isEmpty) {
           if (_ticker.isActive) _ticker.stop();
+          final activeTrack = ref.watch(currentTrackProvider);
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(
-                'No offline lyrics found.\nPlace a matching .lrc, .ttml, .json, or .txt file next to the audio file, or embed lyrics tags.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: palette.textSecondary,
-                  fontSize: 13,
-                  height: 1.5,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'No offline lyrics found.\nPlace a matching .lrc, .ttml, .json, or .txt file next to the audio file, or embed lyrics tags.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
+                  ),
+                  if (activeTrack != null) ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      key: const Key('lyrics_empty_add_edit_button'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.textPrimary,
+                        backgroundColor:
+                            palette.surface.withValues(alpha: 0.45),
+                        side: BorderSide(color: palette.border),
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                      ),
+                      onPressed: () => showLyricsEditorModal(
+                        context,
+                        track: activeTrack,
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text(
+                        'Add / Edit Lyrics',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           );

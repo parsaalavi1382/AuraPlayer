@@ -118,6 +118,7 @@ final enableNativeAudioProvider = Provider<bool>((ref) => true);
 /// Central library store notifier (Riverpod port of `python/core/library_store.py`).
 class LibraryNotifier extends Notifier<LibraryState> {
   final List<StreamSubscription<FileSystemEvent>> _watchSubscriptions = [];
+  final Map<String, DateTime> _updatingPathsUntil = <String, DateTime>{};
   Timer? _watchDebounceTimer;
   Timer? _resumeDebounceTimer;
   DateTime? _lastResumeSyncAt;
@@ -181,30 +182,87 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
   }
 
-  void _handleWatchEvent(FileSystemEvent event) {
-    if (event is FileSystemDeleteEvent || event is FileSystemMoveEvent) {
-      final matches = state.tracks
-          .where((t) => _pathsEqual(t.path, event.path))
-          .toList();
-      if (matches.isNotEmpty) {
-        final deletedPaths = matches.map((m) => m.path).toList();
-        for (final m in matches) {
-          unawaited(_db.deleteTrack(m.path));
-        }
-        unawaited(() async {
-          await _db.removeTracksFromAllPlaylists(deletedPaths);
-          final refreshedPlaylists = await _db.getAllPlaylists();
-          state = state.copyWith(playlists: refreshedPlaylists);
-        }());
-        state = state.copyWith(
-          tracks: state.tracks
-              .where((t) => !_pathsEqual(t.path, event.path))
-              .toList(),
-        );
-        unawaited(
-          ref.read(playbackControllerProvider).handleDeletedTracks(deletedPaths),
-        );
+  String _normWatchPath(String path) {
+    final normalized = p.normalize(path);
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  /// Temporarily suppresses file-watcher deletion/move handling and background
+  /// missing-track pruning for [trackPath] while AuraPlayer itself rewrites the
+  /// audio file (e.g., saving embedded lyrics tags).
+  void markPathUpdating(String trackPath) {
+    if (trackPath.isEmpty) return;
+    _updatingPathsUntil[_normWatchPath(trackPath)] =
+        DateTime.now().add(const Duration(seconds: 30));
+  }
+
+  /// Ends active write suppression for [trackPath] after a short [cooldown] so
+  /// delayed OS watcher events from atomic file replacement are also ignored.
+  void unmarkPathUpdating(
+    String trackPath, {
+    Duration cooldown = const Duration(seconds: 3),
+  }) {
+    if (trackPath.isEmpty) return;
+    final key = _normWatchPath(trackPath);
+    if (cooldown <= Duration.zero) {
+      _updatingPathsUntil.remove(key);
+    } else {
+      _updatingPathsUntil[key] = DateTime.now().add(cooldown);
+    }
+  }
+
+  /// Returns `true` while [trackPath] is actively being rewritten by the app
+  /// or within its post-write watcher cooldown window.
+  bool isPathUpdating(String trackPath) {
+    if (trackPath.isEmpty || _updatingPathsUntil.isEmpty) return false;
+    final key = _normWatchPath(trackPath);
+    final until = _updatingPathsUntil[key];
+    if (until == null) return false;
+    if (DateTime.now().isAfter(until)) {
+      _updatingPathsUntil.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  /// Test hook to simulate a file-watcher delete/move event for [path].
+  void handleWatchDeleteEventForTest(String path) =>
+      _handleDeletedOrMovedPath(path);
+
+  void _handleDeletedOrMovedPath(String eventPath) {
+    if (isPathUpdating(eventPath)) {
+      return;
+    }
+    final matches = state.tracks
+        .where((t) => _pathsEqual(t.path, eventPath))
+        .toList();
+    if (matches.isNotEmpty) {
+      final deletedPaths = matches.map((m) => m.path).toList();
+      for (final m in matches) {
+        unawaited(_db.deleteTrack(m.path));
       }
+      unawaited(() async {
+        await _db.removeTracksFromAllPlaylists(deletedPaths);
+        final refreshedPlaylists = await _db.getAllPlaylists();
+        state = state.copyWith(playlists: refreshedPlaylists);
+      }());
+      state = state.copyWith(
+        tracks: state.tracks
+            .where((t) => !_pathsEqual(t.path, eventPath))
+            .toList(),
+      );
+      unawaited(
+        ref.read(playbackControllerProvider).handleDeletedTracks(deletedPaths),
+      );
+    }
+  }
+
+  void _handleWatchEvent(FileSystemEvent event) {
+    if (isPathUpdating(event.path)) {
+      return;
+    }
+    if (event is FileSystemDeleteEvent || event is FileSystemMoveEvent) {
+      _handleDeletedOrMovedPath(event.path);
     }
 
     _watchDebounceTimer?.cancel();
@@ -281,11 +339,14 @@ class LibraryNotifier extends Notifier<LibraryState> {
         activeSeparators: state.settings.activeSeparators,
         artworkCacheDir: artworkCacheDir,
       );
+      final effectiveMissingPaths = summary.missingPaths
+          .where((path) => !isPathUpdating(path))
+          .toList(growable: false);
       if (summary.added > 0 ||
           summary.updated > 0 ||
-          summary.missingPaths.isNotEmpty) {
-        if (summary.missingPaths.isNotEmpty) {
-          await _db.removeTracksFromAllPlaylists(summary.missingPaths);
+          effectiveMissingPaths.isNotEmpty) {
+        if (effectiveMissingPaths.isNotEmpty) {
+          await _db.removeTracksFromAllPlaylists(effectiveMissingPaths);
         }
         final refreshedTracks = await _db.getAllTracks();
         final refreshedPlaylists = await _db.getAllPlaylists();
@@ -294,10 +355,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
           playlists: refreshedPlaylists,
           lastScanSummary: () => summary,
         );
-        if (summary.missingPaths.isNotEmpty) {
+        if (effectiveMissingPaths.isNotEmpty) {
           await ref
               .read(playbackControllerProvider)
-              .handleDeletedTracks(summary.missingPaths);
+              .handleDeletedTracks(effectiveMissingPaths);
         }
       }
     } catch (_) {}

@@ -15,9 +15,7 @@ import 'ui/theme/aura_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isAndroid || Platform.isIOS) {
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-    ]);
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
@@ -88,8 +86,7 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
 
   @override
   Widget build(BuildContext context) {
-    final themeKey =
-        ref.watch(libraryProvider.select((s) => s.settings.theme));
+    final themeKey = ref.watch(libraryProvider.select((s) => s.settings.theme));
 
     return MaterialApp(
       title: 'AuraPlayer',

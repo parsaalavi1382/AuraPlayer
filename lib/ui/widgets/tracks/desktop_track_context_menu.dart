@@ -6,6 +6,7 @@ import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artist/choose_artist_sheet.dart';
 import '../genre/choose_genre_sheet.dart';
+import '../lyrics/lyrics_editor_modal.dart';
 import '../playlist/add_to_playlist_picker.dart';
 import 'desktop_properties_window.dart';
 import 'mobile_track_action_sheet.dart';
@@ -23,6 +24,7 @@ Future<void> showDesktopTrackContextMenu({
   bool showGoToAlbum = false,
   bool showGoToArtist = false,
   bool showGoToGenre = false,
+  bool showEditLyrics = false,
   bool hideFavoriteToggle = false,
   String? removeFromPlaylistLabel,
   VoidCallback? onRemoveFromPlaylist,
@@ -107,6 +109,8 @@ Future<void> showDesktopTrackContextMenu({
           isFav ? 'Remove from favorites' : 'Add to favorites',
           iconColor: isFav ? palette.danger : null,
         ),
+      if (showEditLyrics)
+        buildItem('edit_lyrics', Icons.edit_note_rounded, 'Edit lyrics'),
       buildItem('share', Icons.share_outlined, 'Share'),
       const PopupMenuDivider(height: 8),
       buildItem('properties', Icons.info_outline_rounded, 'Properties'),
@@ -165,6 +169,8 @@ Future<void> showDesktopTrackContextMenu({
       );
     case 'favorite':
       ref.read(libraryProvider.notifier).toggleFavorite(track.path);
+    case 'edit_lyrics':
+      await showLyricsEditorModal(context, track: track);
     case 'share':
       await shareAudioFiles([track.path]);
     case 'properties':

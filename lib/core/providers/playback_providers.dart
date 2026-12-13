@@ -62,12 +62,25 @@ final currentTrackProvider = Provider<Track?>((ref) {
   return null;
 });
 
-/// Automatically loads `.lrc` / `.txt` / embedded lyrics for the active track.
+/// Per-track persisted lyrics display source (`'auto'` or `'ttml'`/`'json'`/
+/// `'lrc'`/`'txt'`/`'embedded'`).
+final trackLyricsSourcePrefProvider =
+    FutureProvider.family<String, String>((ref, trackPath) async {
+  if (trackPath.isEmpty) return 'auto';
+  return ref
+      .read(appDatabaseProvider)
+      .getTrackLyricsSourcePreference(trackPath);
+});
+
+/// Automatically loads `.ttml` / `.json` / `.lrc` / `.txt` / embedded lyrics
+/// for the active track, respecting any per-track preferred display source.
 final currentLyricsProvider = FutureProvider<ParsedLyrics>((ref) async {
   final path =
       ref.watch(playbackStateProvider.select((s) => s.currentTrackPath));
   if (path == null || path.isEmpty) {
     return const ParsedLyrics();
   }
-  return loadLyricsForTrack(path);
+  final preferredSource =
+      await ref.watch(trackLyricsSourcePrefProvider(path).future);
+  return loadLyricsForTrack(path, preferredSource: preferredSource);
 });

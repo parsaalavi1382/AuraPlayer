@@ -377,6 +377,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                       ref: ref,
                       track: track,
                       showGoToAlbum: true,
+                      showEditLyrics: true,
                       beforeNavigate: dismissPlayer,
                       skipEntranceAnimation: true,
                     );
@@ -398,6 +399,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                     showGoToAlbum: true,
                     showGoToArtist: true,
                     showGoToGenre: true,
+                    showEditLyrics: true,
                     beforeNavigate: dismissPlayer,
                     skipEntranceAnimation: true,
                   );
@@ -524,6 +526,39 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                             ),
                             tooltip: 'Collapse',
                             onPressed: _dismissPlayer,
+                          ),
+                        ),
+                        const Spacer(),
+                        IgnorePointer(
+                          ignoring: _activePanel != SidePanelTab.lyrics ||
+                              track == null,
+                          child: AnimatedOpacity(
+                            opacity: (_activePanel == SidePanelTab.lyrics &&
+                                    track != null)
+                                ? 1.0
+                                : 0.0,
+                            duration: const Duration(milliseconds: 200),
+                            child: _DesktopHoverScale(
+                              child: IconButton(
+                                key: const Key('fs_edit_lyrics_button'),
+                                style: IconButton.styleFrom(
+                                  enabledMouseCursor: SystemMouseCursors.click,
+                                ),
+                                icon: Icon(
+                                  Icons.edit_outlined,
+                                  size: 21,
+                                  color: palette.textPrimary
+                                      .withValues(alpha: 0.85),
+                                ),
+                                tooltip: 'Edit lyrics',
+                                onPressed: track == null
+                                    ? null
+                                    : () => showLyricsEditorModal(
+                                          context,
+                                          track: track,
+                                        ),
+                              ),
+                            ),
                           ),
                         ),
                       ],

@@ -21,6 +21,7 @@ class AppDatabase {
   static const String _dbFileName = 'auraplayer.db';
   static const String _settingsKey = 'app_settings';
   static const String _playerStateKey = 'player_state';
+  static const String _lyricsSourcePrefsKey = 'lyrics_source_prefs';
 
   static bool _ffiInitialized = false;
 
@@ -529,6 +530,58 @@ class AppDatabase {
         'audio_output_device': state.audioOutputDevice,
       }),
     );
+  }
+
+  static const Set<String> _validLyricsSources = {
+    'ttml',
+    'json',
+    'lrc',
+    'txt',
+    'embedded',
+  };
+
+  String _normLyricsPrefPath(String trackPath) {
+    final normalized = p.normalize(trackPath);
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  /// Returns `'auto'` or an explicit preferred lyrics source (`'ttml'`,
+  /// `'json'`, `'lrc'`, `'txt'`, `'embedded'`) for [trackPath].
+  Future<String> getTrackLyricsSourcePreference(String trackPath) async {
+    if (trackPath.isEmpty) return 'auto';
+    final raw = await _getKv(_lyricsSourcePrefsKey);
+    if (raw == null || raw.isEmpty) return 'auto';
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final val = map[_normLyricsPrefPath(trackPath)] as String?;
+      if (val != null && _validLyricsSources.contains(val)) {
+        return val;
+      }
+    } catch (_) {}
+    return 'auto';
+  }
+
+  /// Persists the preferred lyrics display source for [trackPath]. Passing
+  /// `'auto'` clears any per-track override so default priority order applies.
+  Future<void> setTrackLyricsSourcePreference(
+    String trackPath,
+    String source,
+  ) async {
+    if (trackPath.isEmpty) return;
+    final key = _normLyricsPrefPath(trackPath);
+    Map<String, dynamic> map = <String, dynamic>{};
+    final raw = await _getKv(_lyricsSourcePrefsKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      } catch (_) {}
+    }
+    if (source == 'auto' || !_validLyricsSources.contains(source)) {
+      map.remove(key);
+    } else {
+      map[key] = source;
+    }
+    await _setKv(_lyricsSourcePrefsKey, jsonEncode(map));
   }
 
   Future<String?> _getKv(String key) async {

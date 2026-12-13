@@ -11,6 +11,7 @@ import '../../theme/aura_theme.dart';
 import '../artist/choose_artist_sheet.dart';
 import '../artwork_widget.dart';
 import '../genre/choose_genre_sheet.dart';
+import '../lyrics/lyrics_editor_modal.dart';
 import '../playlist/add_to_playlist_picker.dart';
 import '../selection_action_bar.dart';
 import 'desktop_properties_window.dart';
@@ -117,6 +118,7 @@ Future<void> showMobileTrackActionSheet({
   required WidgetRef ref,
   required Track track,
   bool showGoToAlbum = true,
+  bool showEditLyrics = false,
   bool hideFavoriteToggle = false,
   String? removeFromPlaylistLabel,
   VoidCallback? onRemoveFromPlaylist,
@@ -209,6 +211,15 @@ Future<void> showMobileTrackActionSheet({
                   showAddToPlaylistPicker(context, trackPaths: [track.path]);
                 },
               ),
+              if (showEditLyrics)
+                _SheetActionTile(
+                  icon: Icons.edit_note_rounded,
+                  label: 'Edit lyrics',
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    showLyricsEditorModal(context, track: track);
+                  },
+                ),
               if (!hideFavoriteToggle)
                 _SheetActionTile(
                   icon: isFav

@@ -16,6 +16,7 @@ import 'artwork_widget.dart';
 import 'common/artist_links_text.dart';
 import 'common/hoverable_link_text.dart';
 import 'lottie_icon_button.dart';
+import 'lyrics/lyrics_editor_modal.dart';
 import 'side_panel.dart';
 import 'tracks/desktop_track_context_menu.dart';
 import 'tracks/mobile_track_action_sheet.dart';

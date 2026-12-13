@@ -365,6 +365,61 @@ extension PlaybackQueueManager on PlaybackController {
     await stop();
   }
 
+  /// Safely runs a file-mutating [action] (such as writing embedded audio tags)
+  /// against [targetPath]. If [targetPath] is currently loaded in the audio
+  /// engine, temporarily stops the stream to release OS file locks (critical on
+  /// Windows/libmpv), executes [action], and immediately reloads the queue at
+  /// the exact saved position while restoring `Playing` vs. `Paused` state.
+  Future<T> runWithFileUnlocked<T>(
+    String targetPath,
+    Future<T> Function() action,
+  ) async {
+    final current = _snapshot.currentTrackPath;
+    final isActive = !_disposed &&
+        current != null &&
+        _normPath(current) == _normPath(targetPath);
+
+    if (!isActive || !_enableNativeAudio) {
+      return action();
+    }
+
+    final wasPlaying = _snapshot.isPlaying;
+    final savedPosSec = isNativePlaying
+        ? livePlayerPosition.inMilliseconds / 1000.0
+        : _snapshot.positionSeconds;
+    final savedPos = Duration(milliseconds: (savedPosSec * 1000.0).round());
+    final queueCopy = List<String>.from(_snapshot.queue);
+    final savedIndex = _snapshot.queueIndex;
+
+    await stop();
+    if (Platform.isWindows) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+
+    try {
+      return await action();
+    } finally {
+      if (!_disposed &&
+          queueCopy.isNotEmpty &&
+          savedIndex >= 0 &&
+          savedIndex < queueCopy.length) {
+        await _loadPlayerQueue(
+          queueCopy,
+          initialIndex: savedIndex,
+          initialPosition: savedPos,
+          autoPlay: wasPlaying,
+        );
+        _updateSnapshot(
+          _snapshot.copyWith(
+            isPlaying: wasPlaying,
+            positionSeconds: savedPosSec,
+          ),
+        );
+        _syncAudioHandler();
+      }
+    }
+  }
+
   /// Immediately removes [deletedPaths] from the queue and recovers playback
   /// cleanly using forward valid-track traversal, repeat-mode rules, and
   /// `Playing`/`Paused` state preservation.
