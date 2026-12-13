@@ -6,6 +6,7 @@ import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artist/choose_artist_sheet.dart';
 import '../genre/choose_genre_sheet.dart';
+import '../playlist/add_to_playlist_picker.dart';
 import 'desktop_properties_window.dart';
 import 'mobile_track_action_sheet.dart';
 
@@ -92,6 +93,7 @@ Future<void> showDesktopTrackContextMenu({
       buildItem('play', Icons.play_arrow_rounded, 'Play'),
       buildItem('play_next', Icons.playlist_play_rounded, 'Play next'),
       buildItem('add_queue', Icons.queue_music_rounded, 'Add to queue'),
+      buildItem('add_playlist', Icons.playlist_add_rounded, 'Add to playlist'),
       if (showGoToAlbum)
         buildItem('go_to_album', Icons.album_outlined, 'Go to album'),
       if (showGoToArtist)
@@ -132,6 +134,8 @@ Future<void> showDesktopTrackContextMenu({
       ctrl.playNext(track.path);
     case 'add_queue':
       ctrl.addToQueue(track.path);
+    case 'add_playlist':
+      await showAddToPlaylistPicker(context, trackPaths: [track.path]);
     case 'go_to_album':
       if (onOpenAlbum != null) {
         onOpenAlbum();

@@ -483,13 +483,75 @@ class LibraryNotifier extends Notifier<LibraryState> {
     state = state.copyWith(playlists: playlists);
   }
 
-  Future<void> createPlaylist(String name) async {
+  Future<void> createPlaylist(
+    String name, {
+    List<String> initialTrackPaths = const [],
+  }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final id = 'pl_${DateTime.now().microsecondsSinceEpoch}';
-    await _db.upsertPlaylist(Playlist(id: id, name: trimmed));
+    final seen = <String>{};
+    final deduped = <String>[];
+    for (final path in initialTrackPaths) {
+      if (seen.add(path)) deduped.add(path);
+    }
+    await _db.upsertPlaylist(
+      Playlist(
+        id: id,
+        name: trimmed,
+        trackPaths: deduped,
+        addedTrackPaths: List<String>.of(deduped),
+      ),
+    );
     final playlists = await _db.getAllPlaylists();
     state = state.copyWith(playlists: playlists);
+  }
+
+  /// Appends non-duplicate [trackPaths] to custom playlist [playlistId],
+  /// preserving existing `trackPaths` (custom order) and `addedTrackPaths`
+  /// (insertion order). Ignores smart playlists and returns exact counts.
+  Future<({int addedCount, int duplicateCount})> addTracksToPlaylist(
+    String playlistId,
+    List<String> trackPaths,
+  ) async {
+    if (trackPaths.isEmpty || SmartPlaylistIds.isSmart(playlistId)) {
+      return (addedCount: 0, duplicateCount: 0);
+    }
+    final existing = await _db.getPlaylist(playlistId);
+    if (existing == null) {
+      return (addedCount: 0, duplicateCount: 0);
+    }
+
+    final existingSet = existing.trackPaths.toSet();
+    final nextPaths = List<String>.of(existing.trackPaths);
+    final nextAdded = List<String>.of(existing.addedTrackPaths);
+    var addedCount = 0;
+    var duplicateCount = 0;
+
+    for (final path in trackPaths) {
+      if (existingSet.contains(path)) {
+        duplicateCount++;
+      } else {
+        existingSet.add(path);
+        nextPaths.add(path);
+        if (!nextAdded.contains(path)) {
+          nextAdded.add(path);
+        }
+        addedCount++;
+      }
+    }
+
+    if (addedCount > 0) {
+      await _db.upsertPlaylist(
+        existing.copyWith(
+          trackPaths: nextPaths,
+          addedTrackPaths: nextAdded,
+        ),
+      );
+      final playlists = await _db.getAllPlaylists();
+      state = state.copyWith(playlists: playlists);
+    }
+    return (addedCount: addedCount, duplicateCount: duplicateCount);
   }
 
   Future<void> deletePlaylist(String id) async {

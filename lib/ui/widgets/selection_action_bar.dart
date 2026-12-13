@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/providers/app_providers.dart';
 import '../theme/aura_theme.dart';
+import 'playlist/add_to_playlist_picker.dart';
 import 'tracks/mobile_track_action_sheet.dart';
 
 String resolveAudioMimeType(String filePath) {
@@ -75,8 +76,12 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
         await playbackCtrl.addTracksToQueue(selectedPaths);
         selNotifier.clear();
       case _SelectionMenuAction.addToPlaylist:
-        // Intentionally left as a visible no-op stub to be wired up later.
-        break;
+        if (!context.mounted) return;
+        final added = await showAddToPlaylistPicker(
+          context,
+          trackPaths: selectedPaths,
+        );
+        if (added) selNotifier.clear();
       case _SelectionMenuAction.removeFromPlaylist:
         if (onRemoveFromPlaylist != null) {
           await onRemoveFromPlaylist!(selectedPaths);
@@ -125,123 +130,118 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
       color: palette.surface,
       child: SafeArea(
         bottom: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: height,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    IconButton(
-                      key: const Key('selection_close_button'),
-                      style: IconButton.styleFrom(
-                        enabledMouseCursor: SystemMouseCursors.click,
-                      ),
-                      tooltip: 'Cancel selection',
-                      icon: Icon(Icons.close_rounded, color: palette.textPrimary),
-                      onPressed: () =>
-                          ref.read(trackSelectionProvider.notifier).clear(),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$count Selected',
-                      key: const Key('selection_count_label'),
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (MediaQuery.sizeOf(context).width < 700.0)
-                      IconButton(
-                        key: const Key('selection_overflow_menu'),
-                        tooltip: 'Selection actions',
-                        icon: Icon(
-                          Icons.more_vert_rounded,
-                          color: palette.textPrimary,
-                        ),
-                        onPressed: () {
-                          final visiblePaths = availablePaths ??
-                              ref
-                                  .read(filteredTracksProvider)
-                                  .map((t) => t.path)
-                                  .toList();
-                          final selectedPaths = ref
-                              .read(trackSelectionProvider)
-                              .orderedPaths(visiblePaths);
-                          if (selectedPaths.isEmpty) return;
-                          showMobileMultiSelectActionSheet(
-                            context: context,
-                            ref: ref,
-                            selectedPaths: selectedPaths,
-                            removeFromPlaylistLabel: removeFromPlaylistLabel,
-                            onRemoveFromPlaylist: onRemoveFromPlaylist,
-                          );
-                        },
-                      )
-                    else
-                      PopupMenuButton<_SelectionMenuAction>(
-                      key: const Key('selection_overflow_menu'),
-                      tooltip: 'Selection actions',
-                      icon: Icon(
-                        Icons.more_vert_rounded,
-                        color: palette.textPrimary,
-                      ),
-                      onSelected: (action) => _handleAction(context, ref, action),
-                      itemBuilder: (ctx) {
-                        final p = ctx.auraColors;
-                        return [
-                          const PopupMenuItem(
-                            value: _SelectionMenuAction.playSelected,
-                            child: Text('Play selected'),
-                          ),
-                          const PopupMenuItem(
-                            value: _SelectionMenuAction.playNext,
-                            child: Text('Play next'),
-                          ),
-                          const PopupMenuItem(
-                            value: _SelectionMenuAction.addToQueue,
-                            child: Text('Add to queue'),
-                          ),
-                          const PopupMenuItem(
-                            value: _SelectionMenuAction.addToPlaylist,
-                            child: Text('Add to playlist'),
-                          ),
-                          const PopupMenuItem(
-                            value: _SelectionMenuAction.share,
-                            child: Text('Share'),
-                          ),
-                          const PopupMenuItem(
-                            value: _SelectionMenuAction.selectAll,
-                            child: Text('Select all'),
-                          ),
-                          if (removeFromPlaylistLabel != null &&
-                              onRemoveFromPlaylist != null)
-                            PopupMenuItem(
-                              value: _SelectionMenuAction.removeFromPlaylist,
-                              child: Text(removeFromPlaylistLabel!),
-                            ),
-                          const PopupMenuDivider(),
-                          PopupMenuItem(
-                            value: _SelectionMenuAction.deleteFromDevice,
-                            child: Text(
-                              'Delete files from device',
-                              style: TextStyle(color: p.danger),
-                            ),
-                          ),
-                        ];
-                      },
-                    ),
-                  ],
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: palette.border)),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              IconButton(
+                key: const Key('selection_close_button'),
+                style: IconButton.styleFrom(
+                  enabledMouseCursor: SystemMouseCursors.click,
+                ),
+                tooltip: 'Cancel selection',
+                icon: Icon(Icons.close_rounded, color: palette.textPrimary),
+                onPressed: () =>
+                    ref.read(trackSelectionProvider.notifier).clear(),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '$count Selected',
+                key: const Key('selection_count_label'),
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
-            Divider(height: 1, thickness: 1, color: palette.border),
-          ],
+              const Spacer(),
+              if (MediaQuery.sizeOf(context).width < 700.0)
+                IconButton(
+                  key: const Key('selection_overflow_menu'),
+                  tooltip: 'Selection actions',
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    color: palette.textPrimary,
+                  ),
+                  onPressed: () {
+                    final visiblePaths = availablePaths ??
+                        ref
+                            .read(filteredTracksProvider)
+                            .map((t) => t.path)
+                            .toList();
+                    final selectedPaths = ref
+                        .read(trackSelectionProvider)
+                        .orderedPaths(visiblePaths);
+                    if (selectedPaths.isEmpty) return;
+                    showMobileMultiSelectActionSheet(
+                      context: context,
+                      ref: ref,
+                      selectedPaths: selectedPaths,
+                      removeFromPlaylistLabel: removeFromPlaylistLabel,
+                      onRemoveFromPlaylist: onRemoveFromPlaylist,
+                    );
+                  },
+                )
+              else
+                PopupMenuButton<_SelectionMenuAction>(
+                  key: const Key('selection_overflow_menu'),
+                  tooltip: 'Selection actions',
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    color: palette.textPrimary,
+                  ),
+                  onSelected: (action) => _handleAction(context, ref, action),
+                  itemBuilder: (ctx) {
+                    final p = ctx.auraColors;
+                    return [
+                      const PopupMenuItem(
+                        value: _SelectionMenuAction.playSelected,
+                        child: Text('Play selected'),
+                      ),
+                      const PopupMenuItem(
+                        value: _SelectionMenuAction.playNext,
+                        child: Text('Play next'),
+                      ),
+                      const PopupMenuItem(
+                        value: _SelectionMenuAction.addToQueue,
+                        child: Text('Add to queue'),
+                      ),
+                      const PopupMenuItem(
+                        value: _SelectionMenuAction.addToPlaylist,
+                        child: Text('Add to playlist'),
+                      ),
+                      const PopupMenuItem(
+                        value: _SelectionMenuAction.share,
+                        child: Text('Share'),
+                      ),
+                      const PopupMenuItem(
+                        value: _SelectionMenuAction.selectAll,
+                        child: Text('Select all'),
+                      ),
+                      if (removeFromPlaylistLabel != null &&
+                          onRemoveFromPlaylist != null)
+                        PopupMenuItem(
+                          value: _SelectionMenuAction.removeFromPlaylist,
+                          child: Text(removeFromPlaylistLabel!),
+                        ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: _SelectionMenuAction.deleteFromDevice,
+                        child: Text(
+                          'Delete files from device',
+                          style: TextStyle(color: p.danger),
+                        ),
+                      ),
+                    ];
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );

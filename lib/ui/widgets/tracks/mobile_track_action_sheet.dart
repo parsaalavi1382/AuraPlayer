@@ -11,6 +11,7 @@ import '../../theme/aura_theme.dart';
 import '../artist/choose_artist_sheet.dart';
 import '../artwork_widget.dart';
 import '../genre/choose_genre_sheet.dart';
+import '../playlist/add_to_playlist_picker.dart';
 import '../selection_action_bar.dart';
 import 'desktop_properties_window.dart';
 
@@ -203,7 +204,10 @@ Future<void> showMobileTrackActionSheet({
               _SheetActionTile(
                 icon: Icons.playlist_add_rounded,
                 label: 'Add to playlist',
-                onTap: () => Navigator.of(sheetCtx).pop(),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  showAddToPlaylistPicker(context, trackPaths: [track.path]);
+                },
               ),
               if (!hideFavoriteToggle)
                 _SheetActionTile(
@@ -375,7 +379,14 @@ Future<void> showMobileMultiSelectActionSheet({
             _SheetActionTile(
               icon: Icons.playlist_add_rounded,
               label: 'Add to playlist',
-              onTap: () => Navigator.of(sheetCtx).pop(),
+              onTap: () async {
+                Navigator.of(sheetCtx).pop();
+                final added = await showAddToPlaylistPicker(
+                  context,
+                  trackPaths: selectedPaths,
+                );
+                if (added) selNotifier.clear();
+              },
             ),
             _SheetActionTile(
               icon: Icons.favorite_border_rounded,

@@ -748,5 +748,132 @@ void main() {
         expect(find.text('rock'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Add to Playlist: Desktop picker shows Added badge, adds to target playlist, and Mobile multi-select clears selection',
+      (tester) async {
+        setTestViewport(tester, const Size(430, 860));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/atp_1.mp3',
+              title: 'Track One',
+              artists: ['Artist 1'],
+              album: 'Album 1',
+              genre: 'Pop',
+              duration: 180,
+            ),
+            Track(
+              path: '/music/atp_2.mp3',
+              title: 'Track Two',
+              artists: ['Artist 2'],
+              album: 'Album 2',
+              genre: 'Rock',
+              duration: 200,
+            ),
+          ],
+        );
+        await db.upsertPlaylist(
+          const Playlist(
+            id: 'pl_existing',
+            name: 'Already Has One',
+            trackPaths: ['/music/atp_1.mp3'],
+            addedTrackPaths: ['/music/atp_1.mp3'],
+          ),
+        );
+        await db.upsertPlaylist(
+          const Playlist(id: 'pl_target', name: 'Target Mix'),
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // 1. Mobile single-track `...` -> Add to playlist -> shows Added badge on pl_existing
+        await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add to playlist'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('add_to_playlist_added_pl_existing')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('add_to_playlist_added_pl_target')),
+          findsNothing,
+        );
+
+        // Select Target Mix and tap Add
+        await tester.tap(find.byKey(const Key('add_to_playlist_item_pl_target')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('add_to_playlist_confirm_button')));
+        await tester.pumpAndSettle();
+
+        final targetAfter1 = await db.getPlaylist('pl_target');
+        expect(targetAfter1?.trackPaths, ['/music/atp_1.mp3']);
+
+        // 2. Mobile multi-select -> select both tracks -> Add to playlist -> deduplicates & clears multi-select
+        await tester.longPress(find.text('Track One'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Track Two'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('track_selection_bar')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('selection_overflow_menu')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add to playlist'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('add_to_playlist_item_pl_target')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('add_to_playlist_confirm_button')));
+        await tester.pumpAndSettle();
+
+        // Multi-select exited and Target Mix has [atp_1, atp_2] without duplicates
+        expect(find.byKey(const Key('track_selection_bar')), findsNothing);
+        final targetAfter2 = await db.getPlaylist('pl_target');
+        expect(targetAfter2?.trackPaths, ['/music/atp_1.mp3', '/music/atp_2.mp3']);
+
+        // 3. Inline + New Playlist creates an empty playlist, keeps picker open
+        // and leaves the new playlist unchecked until user selects it & taps Add.
+        await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add to playlist'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('add_to_playlist_new_button')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('create_playlist_name_field')),
+          'Fresh Mix',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('create_playlist_confirm_button')));
+        await tester.pumpAndSettle();
+
+        // Picker remains open; Fresh Mix is created empty and unchecked.
+        final confirmBtn =
+            find.byKey(const Key('add_to_playlist_confirm_button'));
+        expect(confirmBtn, findsOneWidget);
+        expect(tester.widget<FilledButton>(confirmBtn).onPressed, isNull);
+
+        final allPlsBefore = await db.getAllPlaylists();
+        final freshBefore =
+            allPlsBefore.where((p) => p.name == 'Fresh Mix').firstOrNull;
+        expect(freshBefore, isNotNull);
+        expect(freshBefore?.trackPaths, isEmpty);
+
+        // User explicitly checks Fresh Mix and confirms Add.
+        await tester.tap(
+          find.byKey(Key('add_to_playlist_item_${freshBefore!.id}')),
+        );
+        await tester.pump();
+        expect(tester.widget<FilledButton>(confirmBtn).onPressed, isNotNull);
+        await tester.tap(confirmBtn);
+        await tester.pumpAndSettle();
+
+        expect(confirmBtn, findsNothing);
+        final freshAfter = await db.getPlaylist(freshBefore.id);
+        expect(freshAfter?.trackPaths, ['/music/atp_1.mp3']);
+      },
+    );
   });
 }
