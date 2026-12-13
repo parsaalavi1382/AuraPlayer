@@ -6,9 +6,8 @@ import '../theme/aura_theme.dart';
 import '../views/library_secondary_views.dart';
 import '../widgets/ico_logo.dart';
 import '../widgets/navigation/adaptive_tab_switcher.dart';
-import '../widgets/navigation/animated_bottom_nav_slot.dart';
 import '../widgets/navigation/sliding_pill_nav_bar.dart';
-import '../widgets/player_bars.dart';
+import '../widgets/player/mobile_player_morph_overlay.dart';
 import '../widgets/search_overlay.dart';
 import '../widgets/selection_action_bar.dart';
 import 'main_shell.dart';
@@ -113,10 +112,11 @@ class MobileShellLayout extends ConsumerWidget {
         final bool showBottomNav = !isDetailActive && navDepth == 0;
         final canPopRoot = !isMultiSelect && showBottomNav;
 
-        return PopScope(
-          canPop: canPopRoot,
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
+        return MobilePlayerMorphOverlay(
+          showBottomNav: showBottomNav,
+          isMultiSelect: isMultiSelect,
+          canPopUnderlying: canPopRoot,
+          onPopUnderlying: () {
             if (isMultiSelect) {
               ref.read(trackSelectionProvider.notifier).clear();
             } else if (detailStack.isNotEmpty) {
@@ -125,142 +125,96 @@ class MobileShellLayout extends ConsumerWidget {
               rootNavKey.currentState!.pop();
             }
           },
-          child: Scaffold(
-            backgroundColor: palette.bg,
-            resizeToAvoidBottomInset: false,
-            body: Column(
-              children: [
-                Expanded(
-                  child: Navigator(
-                    key: rootNavKey,
-                    observers: [heroController, navDepthObserver],
-                    onGenerateRoute: (_) => PageRouteBuilder<void>(
-                      pageBuilder: (ctx, _, _) => Consumer(
-                        builder: (innerCtx, innerRef, _) {
-                          final locked = innerRef.watch(
-                            trackSelectionProvider.select((s) => s.isActive),
-                          );
-                          return Scaffold(
-                            backgroundColor: palette.bg,
-                            appBar: locked
-                                ? const TrackSelectionBar()
-                                : AppBar(
-                                    title: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                          child: const AuraIcoLogo(size: 26),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Flexible(
-                                          child: Text(
-                                            'AuraPlayer',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+          body: Navigator(
+            key: rootNavKey,
+            observers: [heroController, navDepthObserver],
+            onGenerateRoute: (_) => PageRouteBuilder<void>(
+              pageBuilder: (ctx, _, _) => Consumer(
+                builder: (innerCtx, innerRef, _) {
+                  final locked = innerRef.watch(
+                    trackSelectionProvider.select((s) => s.isActive),
+                  );
+                  return Scaffold(
+                    backgroundColor: palette.bg,
+                    appBar: locked
+                        ? const TrackSelectionBar()
+                        : AppBar(
+                            title: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: const AuraIcoLogo(size: 26),
+                                ),
+                                const SizedBox(width: 8),
+                                const Flexible(
+                                  child: Text(
+                                    'AuraPlayer',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
                                     ),
-                                    actions: [
-                                      IconButton(
-                                        key: const Key(
-                                          'mobile_appbar_search_button',
-                                        ),
-                                        tooltip: 'Search',
-                                        icon: Icon(
-                                          Icons.search_rounded,
-                                          color: palette.textPrimary,
-                                        ),
-                                        onPressed: () {
-                                          Navigator.of(innerCtx).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) =>
-                                                  const MobileSearchPage(),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                      IconButton(
-                                        key: const Key(
-                                          'mobile_appbar_settings_button',
-                                        ),
-                                        tooltip: 'Settings',
-                                        icon: Icon(
-                                          Icons.settings_rounded,
-                                          color: palette.textPrimary,
-                                        ),
-                                        onPressed: () {
-                                          Navigator.of(innerCtx).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) => Scaffold(
-                                                backgroundColor: palette.bg,
-                                                appBar: AppBar(
-                                                  title: const Text('Settings'),
-                                                ),
-                                                body: const SettingsView(),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ],
                                   ),
-                            body: MobileSwipeTabSwitcher(
-                              controller: pageController,
-                              swipeLocked: locked,
-                              onPageChanged: onPageChanged,
-                              children: tabPages,
+                                ),
+                              ],
                             ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                // Flush bottom-docked MiniPlayer (+ coordinated sliding BottomNavBar)
-                // properly respecting SafeArea(top: false) with zero gap.
-                ColoredBox(
-                  color: palette.surface,
-                  child: SafeArea(
-                    top: false,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IgnorePointer(
-                          ignoring: isMultiSelect,
-                          child: Opacity(
-                            opacity: isMultiSelect ? 0.45 : 1.0,
-                            child: const MobileMiniPlayerBar(),
-                          ),
-                        ),
-                        AnimatedBottomNavSlot(
-                          visible: showBottomNav,
-                          child: IgnorePointer(
-                            ignoring: isMultiSelect,
-                            child: Opacity(
-                              opacity: isMultiSelect ? 0.45 : 1.0,
-                              child: MobileSlidingPillNavBar(
-                                destinations: destinations,
-                                selectedIndex: mobileIndex,
-                                pageController: pageController,
-                                onDestinationSelected: onTabTap,
+                            actions: [
+                              IconButton(
+                                key: const Key('mobile_appbar_search_button'),
+                                tooltip: 'Search',
+                                icon: Icon(
+                                  Icons.search_rounded,
+                                  color: palette.textPrimary,
+                                ),
+                                onPressed: () {
+                                  Navigator.of(innerCtx).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => const MobileSearchPage(),
+                                    ),
+                                  );
+                                },
                               ),
-                            ),
+                              IconButton(
+                                key: const Key('mobile_appbar_settings_button'),
+                                tooltip: 'Settings',
+                                icon: Icon(
+                                  Icons.settings_rounded,
+                                  color: palette.textPrimary,
+                                ),
+                                onPressed: () {
+                                  Navigator.of(innerCtx).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => Scaffold(
+                                        backgroundColor: palette.bg,
+                                        appBar: AppBar(
+                                          title: const Text('Settings'),
+                                        ),
+                                        body: const SettingsView(),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                    body: MobileSwipeTabSwitcher(
+                      controller: pageController,
+                      swipeLocked: locked,
+                      onPageChanged: onPageChanged,
+                      children: tabPages,
                     ),
-                  ),
-                ),
-              ],
+                  );
+                },
+              ),
             ),
+          ),
+          bottomNavBar: MobileSlidingPillNavBar(
+            destinations: destinations,
+            selectedIndex: mobileIndex,
+            pageController: pageController,
+            onDestinationSelected: onTabTap,
           ),
         );
       },

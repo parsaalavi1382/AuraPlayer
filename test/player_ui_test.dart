@@ -1,6 +1,7 @@
 import 'package:auraplayer/core/lyrics/lrc_parser.dart';
 import 'package:auraplayer/core/lyrics/stash_lyrics_motion.dart';
 import 'package:auraplayer/core/providers/app_providers.dart';
+import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/models/lyric_line.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
 import 'package:auraplayer/ui/widgets/player_bars.dart';
@@ -554,6 +555,66 @@ void main() {
         final stack = container.read(detailNavigationProvider);
         expect(stack.length, 1);
         expect(stack.first, isA<AlbumDetailRouteEntry>());
+      },
+    );
+
+    testWidgets(
+      'Mobile unified MiniPlayer-to-Player-Screen morph expands Edge-to-Edge, pushes BottomNavBar down, and supports interactive drag-to-dismiss',
+      (tester) async {
+        setTestViewport(tester, const Size(420, 840));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: '/music/morph1.mp3',
+              title: 'Morph Track',
+              artists: ['Aura Artist'],
+              album: 'Aura Album',
+              genre: 'Electronic',
+              duration: 210,
+            ),
+          ],
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // Start playback by tapping the track row so MobileMiniPlayerBar docks
+        await tester.tap(find.text('Morph Track'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final containerFinder =
+            find.byKey(const Key('mobile_morph_player_container'));
+        expect(containerFinder, findsOneWidget);
+
+        // Collapsed state: MiniPlayer docked above bottom nav, not full height
+        final collapsedRect = tester.getRect(containerFinder);
+        expect(collapsedRect.height, closeTo(62.0, 2.0));
+        expect(collapsedRect.top, greaterThan(650.0));
+
+        // Tap MiniPlayer to expand into Edge-to-Edge Player Screen
+        await tester.tap(containerFinder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        // Mid-transition: flying cover art is visible
+        expect(
+          find.byKey(const Key('mobile_morph_flying_cover')),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Fully expanded: covers 100% of screen (0..840) Edge-to-Edge
+        final expandedRect = tester.getRect(containerFinder);
+        expect(expandedRect.top, closeTo(0.0, 0.5));
+        expect(expandedRect.bottom, closeTo(840.0, 0.5));
+        expect(find.byKey(const Key('fs_collapse_button')), findsOneWidget);
+
+        // Interactive downward drag dismisses back to docked MiniPlayer
+        await tester.fling(containerFinder, const Offset(0, 420), 900);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+
+        final reCollapsedRect = tester.getRect(containerFinder);
+        expect(reCollapsedRect.height, closeTo(62.0, 2.0));
       },
     );
   });

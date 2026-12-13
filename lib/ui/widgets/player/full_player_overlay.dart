@@ -2,8 +2,17 @@ part of '../player_bars.dart';
 
 class FullScreenPlayerSheet extends ConsumerStatefulWidget {
   final SidePanelTab? initialPanel;
+  final VoidCallback? onDismiss;
+  final bool hideBackground;
+  final bool hideCoverArtwork;
 
-  const FullScreenPlayerSheet({super.key, this.initialPanel});
+  const FullScreenPlayerSheet({
+    super.key,
+    this.initialPanel,
+    this.onDismiss,
+    this.hideBackground = false,
+    this.hideCoverArtwork = false,
+  });
 
   @override
   ConsumerState<FullScreenPlayerSheet> createState() =>
@@ -25,13 +34,21 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
     });
   }
 
+  void _dismissPlayer() {
+    if (widget.onDismiss != null) {
+      widget.onDismiss!();
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
   void _navigateToAlbumFromPlayer(Track track) {
     ref.read(detailNavigationProvider.notifier).openAlbum(
           track.albumKey,
           enableHeroTransition: false,
           skipEntranceAnimation: true,
         );
-    Navigator.of(context).pop();
+    _dismissPlayer();
   }
 
   void _navigateToArtistFromPlayer(String artistName) {
@@ -40,7 +57,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
           enableHeroTransition: false,
           skipEntranceAnimation: true,
         );
-    Navigator.of(context).pop();
+    _dismissPlayer();
   }
 
   Widget _buildTitleAndArtist(
@@ -100,7 +117,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                       context: context,
                       ref: ref,
                       track: track,
-                      beforeNavigate: () => Navigator.of(context).pop(),
+                      beforeNavigate: _dismissPlayer,
                       skipEntranceAnimation: true,
                     )
                 : null,
@@ -352,11 +369,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
           onPressed: track == null
               ? null
               : () {
-                  void dismissPlayer() {
-                    if (Navigator.of(context).canPop()) {
-                      Navigator.of(context).pop();
-                    }
-                  }
+                  void dismissPlayer() => _dismissPlayer();
 
                   if (!isDesktop) {
                     showMobileTrackActionSheet(
@@ -458,25 +471,35 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
     final isFav = track != null && favorites.contains(track.path);
     final ctrl = ref.read(playbackControllerProvider);
 
-    final isDesktopWindow = MediaQuery.sizeOf(context).width >= 700.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarContrastEnforced: false,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
 
-    return ClipRRect(
-      borderRadius: isDesktopWindow
-          ? BorderRadius.zero
-          : const BorderRadius.vertical(top: Radius.circular(20)),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
       child: Scaffold(
-        backgroundColor: palette.bg,
+        backgroundColor:
+            widget.hideBackground ? Colors.transparent : palette.bg,
         body: Stack(
           fit: StackFit.expand,
           children: [
             // Dynamic blurred album-art backdrop with content-hash cross-fade
             // and rapid-skip debounce, isolated in a single RepaintBoundary.
-            _BlurredCoverBackdrop(
-              artworkPath: track?.artworkPath,
-              bgColor: palette.bg,
-            ),
+            if (!widget.hideBackground)
+              _BlurredCoverBackdrop(
+                artworkPath: track?.artworkPath,
+                bgColor: palette.bg,
+              ),
 
-            // Foreground player layout
+            // Foreground player layout inside SafeArea so header sits below
+            // Status Bar and bottom controls sit above system Navigation Bar.
             SafeArea(
               child: Column(
                 children: [
@@ -500,7 +523,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                               color: palette.textPrimary,
                             ),
                             tooltip: 'Collapse',
-                            onPressed: () => Navigator.of(context).pop(),
+                            onPressed: _dismissPlayer,
                           ),
                         ),
                       ],
@@ -560,6 +583,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                           utilityActionRow: utilityActionRow,
                           onNavigateToAlbum: _navigateToAlbumFromPlayer,
                           onNavigateToArtist: _navigateToArtistFromPlayer,
+                          hideCoverArtwork: widget.hideCoverArtwork,
                         );
                       },
                     ),

@@ -12,6 +12,7 @@ class _MobileFullPlayerLayout extends StatelessWidget {
   final Widget utilityActionRow;
   final ValueChanged<Track> onNavigateToAlbum;
   final ValueChanged<String> onNavigateToArtist;
+  final bool hideCoverArtwork;
 
   const _MobileFullPlayerLayout({
     required this.activePanel,
@@ -22,6 +23,7 @@ class _MobileFullPlayerLayout extends StatelessWidget {
     required this.utilityActionRow,
     required this.onNavigateToAlbum,
     required this.onNavigateToArtist,
+    this.hideCoverArtwork = false,
   });
 
   @override
@@ -51,11 +53,14 @@ class _MobileFullPlayerLayout extends StatelessWidget {
                                 artBox.maxHeight,
                               )
                               .clamp(160.0, 320.0);
-                          return _AnimatedCoverCarousel(
-                            track: track,
-                            size: artDim,
-                            borderRadius: 16,
-                            fullWidthMobile: true,
+                          return Opacity(
+                            opacity: hideCoverArtwork ? 0.0 : 1.0,
+                            child: _AnimatedCoverCarousel(
+                              track: track,
+                              size: artDim,
+                              borderRadius: 16,
+                              fullWidthMobile: true,
+                            ),
                           );
                         },
                       ),

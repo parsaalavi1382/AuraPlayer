@@ -1,5 +1,23 @@
 part of '../player_bars.dart';
 
+/// Public wrapper around the debounced blurred album-art backdrop so
+/// `MobilePlayerMorphOverlay` can reuse it directly during container expansion.
+class AuraBlurredCoverBackdrop extends StatelessWidget {
+  final String? artworkPath;
+  final Color bgColor;
+
+  const AuraBlurredCoverBackdrop({
+    super.key,
+    required this.artworkPath,
+    required this.bgColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _BlurredCoverBackdrop(artworkPath: artworkPath, bgColor: bgColor);
+  }
+}
+
 class _BlurredCoverBackdrop extends StatefulWidget {
   final String? artworkPath;
   final Color bgColor;

@@ -1,8 +1,18 @@
 part of '../player_bars.dart';
 
+/// Fixed height of the docked Mobile mini-player bar (including progress bar).
+const double kMobileMiniPlayerHeight = 62.0;
+
 /// Compact docked mini-player bar shown above bottom navigation on Mobile (`< 700px`).
 class MobileMiniPlayerBar extends ConsumerWidget {
-  const MobileMiniPlayerBar({super.key});
+  final VoidCallback? onExpand;
+  final bool hideCoverArtwork;
+
+  const MobileMiniPlayerBar({
+    super.key,
+    this.onExpand,
+    this.hideCoverArtwork = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -16,8 +26,10 @@ class MobileMiniPlayerBar extends ConsumerWidget {
     final ctrl = ref.read(playbackControllerProvider);
 
     return GestureDetector(
-      onTap: () => openFullScreenPlayerModal(context),
+      behavior: HitTestBehavior.opaque,
+      onTap: onExpand ?? () => openFullScreenPlayerModal(context),
       child: Container(
+        height: kMobileMiniPlayerHeight,
         margin: EdgeInsets.zero,
         decoration: BoxDecoration(
           color: palette.surface,
@@ -28,15 +40,19 @@ class MobileMiniPlayerBar extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 6, 6),
-              child: Row(
-                children: [
-                  _buildActiveCoverHero(
-                    track: currentTrack,
-                    size: 44,
-                    borderRadius: 8,
-                  ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 7, 6, 5),
+                child: Row(
+                  children: [
+                    Opacity(
+                      opacity: hideCoverArtwork ? 0.0 : 1.0,
+                      child: _buildActiveCoverHero(
+                        track: currentTrack,
+                        size: 44,
+                        borderRadius: 8,
+                      ),
+                    ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -120,7 +136,8 @@ class MobileMiniPlayerBar extends ConsumerWidget {
                     tooltip: 'Next',
                     onPressed: ctrl.nextTrack,
                   ),
-                ],
+                  ],
+                ),
               ),
             ),
             _MobileMiniProgressBar(currentTrack: currentTrack),

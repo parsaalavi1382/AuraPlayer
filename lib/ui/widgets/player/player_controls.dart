@@ -221,8 +221,8 @@ void openFullScreenPlayerModal(
     PageRouteBuilder<void>(
       opaque: false,
       barrierDismissible: false,
-      transitionDuration: const Duration(milliseconds: 380),
-      reverseTransitionDuration: const Duration(milliseconds: 320),
+      transitionDuration: const Duration(milliseconds: 360),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (context, animation, secondaryAnimation) {
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
@@ -231,7 +231,7 @@ void openFullScreenPlayerModal(
               Navigator.of(context).pop();
             }
           },
-          child: SafeArea(
+          child: SizedBox.expand(
             child: FullScreenPlayerSheet(initialPanel: initialPanel),
           ),
         );
