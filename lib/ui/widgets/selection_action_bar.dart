@@ -106,49 +106,12 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
         selNotifier.selectAll(visiblePaths);
       case _SelectionMenuAction.deleteFromDevice:
         if (!context.mounted) return;
-        final count = selectedPaths.length;
-        final confirmed = await showDialog<bool>(
+        await confirmAndDeleteTrackFiles(
           context: context,
-          builder: (dialogCtx) {
-            final palette = dialogCtx.auraColors;
-            return AlertDialog(
-              title: const Text('Delete files from device'),
-              content: Text(
-                'Delete $count ${count == 1 ? 'file' : 'files'} permanently from device?',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: palette.danger,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () => Navigator.of(dialogCtx).pop(true),
-                  child: const Text('Delete'),
-                ),
-              ],
-            );
-          },
+          ref: ref,
+          paths: selectedPaths,
         );
-        if (confirmed == true) {
-          final deleted = await ref
-              .read(libraryProvider.notifier)
-              .deleteTrackFilesFromDevice(selectedPaths);
-          selNotifier.clear();
-          if (context.mounted && deleted > 0) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Deleted $deleted ${deleted == 1 ? 'file' : 'files'} from device.',
-                ),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          }
-        }
+        selNotifier.clear();
     }
   }
 

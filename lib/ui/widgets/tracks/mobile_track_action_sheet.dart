@@ -75,20 +75,37 @@ Future<bool> confirmAndDeleteTrackFiles({
   );
   if (confirmed != true) return false;
 
-  final deleted = await ref
+  final result = await ref
       .read(libraryProvider.notifier)
       .deleteTrackFilesFromDevice(paths);
-  if (context.mounted && deleted > 0) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Deleted $deleted ${deleted == 1 ? 'file' : 'files'} from device.',
+
+  if (context.mounted) {
+    final String? snackMessage;
+    if (result.cancelled) {
+      snackMessage = 'Deletion cancelled.';
+    } else if (result.hasFailures && result.hasDeleted) {
+      snackMessage =
+          'Deleted ${result.deletedCount} ${result.deletedCount == 1 ? 'file' : 'files'}; ${result.failedCount} could not be deleted.';
+    } else if (result.hasFailures) {
+      snackMessage =
+          result.errorMessage ?? 'Could not delete selected files.';
+    } else if (result.hasDeleted) {
+      snackMessage =
+          'Deleted ${result.deletedCount} ${result.deletedCount == 1 ? 'file' : 'files'} from device.';
+    } else {
+      snackMessage = null;
+    }
+
+    if (snackMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(snackMessage),
+          behavior: SnackBarBehavior.floating,
         ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+      );
+    }
   }
-  return true;
+  return result.hasDeleted;
 }
 
 /// Unified Mobile single-track `...` bottom sheet shared across `TracksView`,
@@ -402,12 +419,12 @@ Future<void> showMobileMultiSelectActionSheet({
               isDestructive: true,
               onTap: () async {
                 Navigator.of(sheetCtx).pop();
-                final deleted = await confirmAndDeleteTrackFiles(
+                await confirmAndDeleteTrackFiles(
                   context: context,
                   ref: ref,
                   paths: selectedPaths,
                 );
-                if (deleted) selNotifier.clear();
+                selNotifier.clear();
               },
             ),
           ],

@@ -1,13 +1,16 @@
 package io.github.parsaalavi1382.auraplayer
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaRouter2
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -22,6 +25,11 @@ class MainActivity : AudioServiceActivity() {
   private val channelName = "com.auraplayer/audio_output"
   private var channel: MethodChannel? = null
   private var deviceCallback: AudioDeviceCallback? = null
+
+  private val reqDeleteMedia = 9104
+  private var pendingDeleteResult: MethodChannel.Result? = null
+  private var pendingDeleteMediaPaths: List<String> = emptyList()
+  private var pendingDeleteDirectPaths: List<String> = emptyList()
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
@@ -62,6 +70,16 @@ class MainActivity : AudioServiceActivity() {
         } else {
           result.success(null)
         }
+      } else {
+        result.notImplemented()
+      }
+    }
+
+    val fileOpsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.auraplayer/file_ops")
+    fileOpsChannel.setMethodCallHandler { call, result ->
+      if (call.method == "deleteAudioFiles") {
+        val paths = call.argument<List<String>>("paths") ?: emptyList()
+        deleteAudioFiles(paths, result)
       } else {
         result.notImplemented()
       }
@@ -248,6 +266,188 @@ class MainActivity : AudioServiceActivity() {
       true
     } catch (_: Exception) {
       false
+    }
+  }
+
+  private fun deleteAudioFiles(paths: List<String>, result: MethodChannel.Result) {
+    if (paths.isEmpty()) {
+      result.success(mapOf("deleted" to emptyList<String>(), "failed" to emptyList<String>(), "cancelled" to false))
+      return
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val mediaUris = ArrayList<Uri>()
+      val mediaPaths = ArrayList<String>()
+      val directPaths = ArrayList<String>()
+
+      for (path in paths) {
+        val uri = resolveMediaStoreAudioUri(path) ?: resolveMediaStoreFileUri(path)
+        if (uri != null) {
+          mediaUris.add(uri)
+          mediaPaths.add(path)
+        } else {
+          directPaths.add(path)
+        }
+      }
+
+      if (mediaUris.isNotEmpty()) {
+        if (pendingDeleteResult != null) {
+          result.success(
+            mapOf(
+              "deleted" to emptyList<String>(),
+              "failed" to paths,
+              "cancelled" to false,
+              "error" to "Another deletion request is already in progress."
+            )
+          )
+          return
+        }
+        try {
+          val pendingIntent = MediaStore.createDeleteRequest(contentResolver, mediaUris)
+          pendingDeleteResult = result
+          pendingDeleteMediaPaths = mediaPaths
+          pendingDeleteDirectPaths = directPaths
+          @Suppress("DEPRECATION")
+          startIntentSenderForResult(
+            pendingIntent.intentSender,
+            reqDeleteMedia,
+            null,
+            0,
+            0,
+            0
+          )
+        } catch (e: IntentSender.SendIntentException) {
+          pendingDeleteResult = null
+          pendingDeleteMediaPaths = emptyList()
+          pendingDeleteDirectPaths = emptyList()
+          result.success(
+            mapOf(
+              "deleted" to emptyList<String>(),
+              "failed" to paths,
+              "cancelled" to false,
+              "error" to (e.message ?: "Failed to launch system delete dialog.")
+            )
+          )
+        }
+        return
+      }
+
+      // No MediaStore entries found: attempt direct file deletion (e.g. app-private files)
+      val deleted = ArrayList<String>()
+      val failed = ArrayList<String>()
+      for (path in directPaths) {
+        if (deleteFileDirectlyAndCleanup(path)) {
+          deleted.add(path)
+        } else {
+          failed.add(path)
+        }
+      }
+      result.success(mapOf("deleted" to deleted, "failed" to failed, "cancelled" to false))
+      return
+    }
+
+    // Android 10 (API 29) and below: ContentResolver.delete + File.delete
+    val deleted = ArrayList<String>()
+    val failed = ArrayList<String>()
+    for (path in paths) {
+      val uri = resolveMediaStoreAudioUri(path) ?: resolveMediaStoreFileUri(path)
+      if (uri != null) {
+        try {
+          contentResolver.delete(uri, null, null)
+        } catch (_: Exception) {}
+      }
+      if (deleteFileDirectlyAndCleanup(path)) {
+        deleted.add(path)
+      } else {
+        failed.add(path)
+      }
+    }
+    result.success(mapOf("deleted" to deleted, "failed" to failed, "cancelled" to false))
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != reqDeleteMedia) return
+
+    val callback = pendingDeleteResult ?: return
+    val mediaPaths = pendingDeleteMediaPaths
+    val directPaths = pendingDeleteDirectPaths
+    pendingDeleteResult = null
+    pendingDeleteMediaPaths = emptyList()
+    pendingDeleteDirectPaths = emptyList()
+
+    if (resultCode != Activity.RESULT_OK) {
+      callback.success(
+        mapOf(
+          "deleted" to emptyList<String>(),
+          "failed" to emptyList<String>(),
+          "cancelled" to true
+        )
+      )
+      return
+    }
+
+    val deleted = ArrayList<String>()
+    val failed = ArrayList<String>()
+    for (path in mediaPaths) {
+      val f = File(path)
+      if (!f.exists()) {
+        deleted.add(path)
+      } else if (deleteFileDirectlyAndCleanup(path)) {
+        deleted.add(path)
+      } else {
+        failed.add(path)
+      }
+    }
+    for (path in directPaths) {
+      if (deleteFileDirectlyAndCleanup(path)) {
+        deleted.add(path)
+      } else {
+        failed.add(path)
+      }
+    }
+    callback.success(mapOf("deleted" to deleted, "failed" to failed, "cancelled" to false))
+  }
+
+  private fun deleteFileDirectlyAndCleanup(path: String): Boolean {
+    return try {
+      val file = File(path)
+      val removed = if (file.exists()) file.delete() else true
+      if (removed || !file.exists()) {
+        try {
+          MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+        } catch (_: Exception) {}
+        true
+      } else {
+        false
+      }
+    } catch (_: Exception) {
+      !File(path).exists()
+    }
+  }
+
+  private fun resolveMediaStoreFileUri(filePath: String): Uri? {
+    return try {
+      val filesUri = MediaStore.Files.getContentUri("external")
+      val projection = arrayOf(MediaStore.Files.FileColumns._ID)
+      val selection = "${MediaStore.MediaColumns.DATA}=?"
+      contentResolver.query(
+        filesUri,
+        projection,
+        selection,
+        arrayOf(filePath),
+        null
+      )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val id = cursor.getLong(0)
+          Uri.withAppendedPath(filesUri, id.toString())
+        } else {
+          null
+        }
+      }
+    } catch (_: Exception) {
+      null
     }
   }
 

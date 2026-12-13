@@ -335,6 +335,19 @@ extension PlaybackQueueManager on PlaybackController {
     await _persistSession();
   }
 
+  /// Releases the active audio player's OS file handle if the currently active
+  /// track is in [targetPaths] (prevents Windows sharing-violation errors when
+  /// deleting the currently playing file). Keeps queue intact until deletion is
+  /// confirmed via [handleDeletedTracks].
+  Future<void> releaseFileHandlesIfActive(List<String> targetPaths) async {
+    if (_disposed || targetPaths.isEmpty) return;
+    final current = _snapshot.currentTrackPath;
+    if (current == null) return;
+    final targetNorm = targetPaths.map(_normPath).toSet();
+    if (!targetNorm.contains(_normPath(current))) return;
+    await stop();
+  }
+
   /// Immediately removes [deletedPaths] from the queue and skips to the next
   /// valid track if the currently active track was deleted from disk.
   Future<void> handleDeletedTracks(List<String> deletedPaths) async {

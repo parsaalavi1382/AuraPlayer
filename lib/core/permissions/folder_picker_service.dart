@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 
 /// Platform-safe directory picker, audio storage, and Android notification
@@ -115,14 +116,19 @@ class FolderPickerService {
       } catch (_) {}
     }
 
-    final uri = await FilePicker.pickDirectory(
-      dialogTitle: 'Select Music Folder',
-    );
+    Uri? uri;
+    try {
+      uri = await FilePicker.pickDirectory(
+        dialogTitle: 'Select Music Folder',
+      );
+    } catch (_) {
+      return null;
+    }
     if (uri == null) return null;
 
     if (uri.scheme == 'file') {
       final resolved = uri.toFilePath(windows: Platform.isWindows);
-      return resolved.isNotEmpty ? resolved : null;
+      return resolved.isNotEmpty ? p.normalize(resolved) : null;
     }
 
     // Android Storage Access Framework `content://` tree URI conversion for
@@ -136,8 +142,8 @@ class FolderPickerService {
       }
     }
 
-    // Handle iOS sandbox paths or raw file paths cleanly.
+    // Handle iOS/macOS/Linux raw file paths cleanly.
     final decodedPath = Uri.decodeFull(uri.path);
-    return decodedPath.isNotEmpty ? decodedPath : null;
+    return decodedPath.isNotEmpty ? p.normalize(decodedPath) : null;
   }
 }

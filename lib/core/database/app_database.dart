@@ -287,6 +287,53 @@ class AppDatabase {
     await _database.delete('playlists', where: 'id = ?', whereArgs: [id]);
   }
 
+  /// Removes [trackPaths] from every stored playlist (both custom playlists
+  /// and `SmartPlaylistIds.favorites`) in a single atomic transaction.
+  Future<void> removeTracksFromAllPlaylists(List<String> trackPaths) async {
+    if (trackPaths.isEmpty) return;
+    final removeNorm = trackPaths
+        .map(
+          (path) => Platform.isWindows
+              ? p.normalize(path).toLowerCase()
+              : p.normalize(path),
+        )
+        .toSet();
+    final playlists = await getAllPlaylists();
+    final modified = <Playlist>[];
+    for (final pl in playlists) {
+      final nextPaths = pl.trackPaths.where((path) {
+        final norm = Platform.isWindows
+            ? p.normalize(path).toLowerCase()
+            : p.normalize(path);
+        return !removeNorm.contains(norm);
+      }).toList();
+      final nextAdded = pl.addedTrackPaths.where((path) {
+        final norm = Platform.isWindows
+            ? p.normalize(path).toLowerCase()
+            : p.normalize(path);
+        return !removeNorm.contains(norm);
+      }).toList();
+      if (nextPaths.length != pl.trackPaths.length ||
+          nextAdded.length != pl.addedTrackPaths.length) {
+        modified.add(
+          pl.copyWith(trackPaths: nextPaths, addedTrackPaths: nextAdded),
+        );
+      }
+    }
+    if (modified.isEmpty) return;
+    await _database.transaction((txn) async {
+      final batch = txn.batch();
+      for (final pl in modified) {
+        batch.insert(
+          'playlists',
+          pl.toDbMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
   Future<bool> toggleFavorite(String trackPath) async {
     final current = await getPlaylist(SmartPlaylistIds.favorites) ??
         const Playlist(id: SmartPlaylistIds.favorites, name: 'Favorites');

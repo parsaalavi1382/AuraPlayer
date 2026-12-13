@@ -13,6 +13,7 @@ import '../../audio/playback_controller.dart';
 import '../../database/app_database.dart';
 import '../../metadata/metadata_scanner.dart';
 import '../../permissions/folder_picker_service.dart';
+import '../../services/file_deletion_service.dart';
 import '../playback_providers.dart';
 
 /// Sort columns for the Tracks view.
@@ -151,7 +152,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   void _setupDirectoryWatchers(List<String> folders) {
     _disposeWatchers();
-    if (!FileSystemEntity.isWatchSupported) return;
+    // iOS document-provider folders do not reliably support recursive
+    // FileSystemEvent watchers; iOS relies on startup + onAppResumed scans.
+    if (Platform.isIOS || !FileSystemEntity.isWatchSupported) return;
 
     for (final rawFolder in folders) {
       final dir = Directory(p.normalize(rawFolder));
@@ -162,7 +165,19 @@ class LibraryNotifier extends Notifier<LibraryState> {
           onError: (Object _) {},
         );
         _watchSubscriptions.add(sub);
-      } catch (_) {}
+      } catch (_) {
+        // On Linux (inotify watch limits) or restricted macOS folders, fall
+        // back to a non-recursive watch or rely on startup/manual scans.
+        if (Platform.isLinux || Platform.isMacOS) {
+          try {
+            final sub = dir.watch(recursive: false).listen(
+              _handleWatchEvent,
+              onError: (Object _) {},
+            );
+            _watchSubscriptions.add(sub);
+          } catch (_) {}
+        }
+      }
     }
   }
 
@@ -393,31 +408,30 @@ class LibraryNotifier extends Notifier<LibraryState> {
     );
   }
 
-  /// Permanently deletes [trackPaths] from disk, removes them from SQLite and
-  /// the library UI, and notifies [PlaybackController.handleDeletedTracks].
-  Future<int> deleteTrackFilesFromDevice(List<String> trackPaths) async {
-    if (trackPaths.isEmpty) return 0;
-    var deletedCount = 0;
-    final deletedPaths = <String>[];
+  /// Permanently deletes [trackPaths] from disk across all platforms
+  /// (Android Scoped Storage via MediaStore, Desktop/iOS direct delete with
+  /// active file-handle release), and ONLY removes confirmed deleted files
+  /// from SQLite, all playlists/Favorites, UI state, and `QueueManager`.
+  Future<FileDeletionResult> deleteTrackFilesFromDevice(
+    List<String> trackPaths,
+  ) async {
+    if (trackPaths.isEmpty) return const FileDeletionResult();
 
-    for (final path in trackPaths) {
-      try {
-        final file = File(path);
-        if (await file.exists()) {
-          await file.delete();
-        }
-        deletedCount++;
-        deletedPaths.add(path);
-      } catch (_) {
-        if (!File(path).existsSync()) {
-          deletedCount++;
-          deletedPaths.add(path);
-        }
-      }
-      await _db.deleteTrack(path);
-    }
+    // Release active OS file handle before deletion (critical on Windows).
+    await ref
+        .read(playbackControllerProvider)
+        .releaseFileHandlesIfActive(trackPaths);
+
+    final result = await FileDeletionService.deleteAudioFiles(trackPaths);
+    final deletedPaths = result.deletedPaths;
 
     if (deletedPaths.isNotEmpty) {
+      for (final path in deletedPaths) {
+        await _db.deleteTrack(path);
+      }
+      await _db.removeTracksFromAllPlaylists(deletedPaths);
+      final refreshedPlaylists = await _db.getAllPlaylists();
+
       final normDeleted = deletedPaths
           .map(
             (x) => Platform.isWindows
@@ -432,10 +446,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
               : p.normalize(t.path);
           return !normDeleted.contains(nt);
         }).toList(),
+        playlists: refreshedPlaylists,
       );
-      await ref.read(playbackControllerProvider).handleDeletedTracks(deletedPaths);
+      await ref
+          .read(playbackControllerProvider)
+          .handleDeletedTracks(deletedPaths);
     }
-    return deletedCount;
+    return result;
   }
 
   void applyUpdatedTrack(Track updated) {

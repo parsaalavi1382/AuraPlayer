@@ -4,7 +4,9 @@ import 'package:auraplayer/core/audio/aura_audio_handler.dart';
 import 'package:auraplayer/core/audio/os_media_controls.dart';
 import 'package:auraplayer/core/database/app_database.dart';
 import 'package:auraplayer/core/providers/app_providers.dart';
+import 'package:auraplayer/core/services/file_deletion_service.dart';
 import 'package:auraplayer/models/player_state_model.dart';
+import 'package:auraplayer/models/playlist.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -342,5 +344,96 @@ void main() {
       expect(resumed.isPlaying, isTrue);
       expect(resumed.positionSeconds, closeTo(105.0, 0.01));
     });
+
+    test(
+      'deleteTrackFilesFromDevice preserves state on cancel and cleans DB, playlists, Favorites, and Queue on confirmed delete',
+      () async {
+        sqfliteFfiInit();
+        final db = AppDatabase();
+        await db.open(
+          overridePath: inMemoryDatabasePath,
+          customFactory: databaseFactoryFfiNoIsolate,
+        );
+        addTearDown(() async {
+          FileDeletionService.testOverride = null;
+          await db.close();
+        });
+
+        final t1 = Track(
+          path: 'C:/music/del_1.mp3',
+          title: 'Del One',
+          artists: const ['Artist'],
+          album: 'Album',
+          duration: 180.0,
+        );
+        final t2 = Track(
+          path: 'C:/music/del_2.mp3',
+          title: 'Del Two',
+          artists: const ['Artist'],
+          album: 'Album',
+          duration: 200.0,
+        );
+        await db.upsertTracks([t1, t2]);
+        await db.toggleFavorite(t1.path);
+        await db.upsertPlaylist(
+          Playlist(
+            id: 'pl_del',
+            name: 'Delete Mix',
+            trackPaths: [t1.path, t2.path],
+            addedTrackPaths: [t1.path, t2.path],
+          ),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.read(libraryProvider);
+        for (var i = 0; i < 20; i++) {
+          if (container.read(libraryProvider).isInitialized) break;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+
+        final ctrl = container.read(playbackControllerProvider);
+        await ctrl.playAll([t1.path, t2.path], startTrackPath: t1.path);
+        expect(container.read(playbackStateProvider).currentTrackPath, t1.path);
+
+        // 1. Cancelled deletion (e.g. Android MediaStore dialog cancelled) keeps everything intact
+        FileDeletionService.testOverride = (_) async =>
+            const FileDeletionResult(cancelled: true);
+        final cancelRes = await container
+            .read(libraryProvider.notifier)
+            .deleteTrackFilesFromDevice([t1.path]);
+        expect(cancelRes.cancelled, isTrue);
+        expect(container.read(libraryProvider).tracks.length, 2);
+        expect(container.read(libraryProvider).favoritePaths, contains(t1.path));
+
+        // 2. Confirmed deletion of active track removes from DB, playlists, Favorites, and skips to t2
+        FileDeletionService.testOverride = (paths) async =>
+            FileDeletionResult(deletedPaths: paths);
+        final okRes = await container
+            .read(libraryProvider.notifier)
+            .deleteTrackFilesFromDevice([t1.path]);
+        expect(okRes.deletedPaths, [t1.path]);
+        expect(container.read(libraryProvider).tracks.map((t) => t.path), [t2.path]);
+        expect(container.read(libraryProvider).favoritePaths, isEmpty);
+        final plAfter = await db.getPlaylist('pl_del');
+        expect(plAfter?.trackPaths, [t2.path]);
+        expect(container.read(playbackStateProvider).queue, [t2.path]);
+        expect(container.read(playbackStateProvider).currentTrackPath, t2.path);
+
+        // 3. Deleting the last remaining track clears queue and currentTrackPath (hides MiniPlayer)
+        await container
+            .read(libraryProvider.notifier)
+            .deleteTrackFilesFromDevice([t2.path]);
+        expect(container.read(libraryProvider).tracks, isEmpty);
+        expect(container.read(playbackStateProvider).queue, isEmpty);
+        expect(container.read(playbackStateProvider).currentTrackPath, isNull);
+      },
+    );
   });
 }
