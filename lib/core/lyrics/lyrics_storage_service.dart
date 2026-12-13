@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:xml/xml.dart';
 
+import 'embedded_lyrics_writer.dart';
+
 /// Supported lyrics storage sources in resolution priority order.
 enum LyricsFormat {
   ttml('TTML', 'ttml'),
@@ -83,14 +85,14 @@ class LyricsFormatDetection {
 class LyricsStorageService {
   LyricsStorageService._();
 
-  /// Audio container extensions supported by `audio_metadata_reader`'s pure-Dart
-  /// `updateMetadata` writer for embedded lyrics across all 5 OS platforms.
+  /// Audio container extensions supported by [EmbeddedLyricsWriter] for
+  /// embedded lyrics across all 5 OS platforms.
   static const Set<String> kEmbeddedTagWritableExtensions = {
     '.mp3',
     '.flac',
     '.m4a',
+    '.mp4',
     '.aac',
-    '.ape',
   };
 
   /// Optional test hook to override the fallback documents directory.
@@ -401,7 +403,21 @@ class LyricsStorageService {
         if (embeddedTagWriterOverride != null) {
           await embeddedTagWriterOverride!(trackPath, nextLyrics);
         } else {
-          updateMetadata(file, (meta) => meta.setLyrics(nextLyrics));
+          EmbeddedLyricsWriter.write(file, nextLyrics);
+
+          // Post-write verification: read back embedded lyrics from disk to
+          // confirm the tag actually persisted before reporting success.
+          final verifiedMeta = readMetadata(file, getImage: false);
+          final actualTrimmed = verifiedMeta.lyrics?.trim() ?? '';
+          final expectedTrimmed = nextLyrics?.trim() ?? '';
+          if (actualTrimmed != expectedTrimmed) {
+            return const LyricsOperationResult(
+              success: false,
+              embeddedUnavailable: true,
+              error:
+                  'Embedded lyrics tag write could not be verified on disk. Save as a sidecar .lrc or .txt file instead.',
+            );
+          }
         }
 
         return LyricsOperationResult(

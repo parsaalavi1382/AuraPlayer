@@ -393,7 +393,7 @@ extension PlaybackQueueManager on PlaybackController {
 
     await stop();
     if (Platform.isWindows) {
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
     }
 
     try {

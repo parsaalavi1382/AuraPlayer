@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -233,6 +236,65 @@ void main() {
         expect(container.read(playbackStateProvider).queue, [trackPath]);
       },
     );
+
+    test(
+      'writeEmbeddedLyrics persists & verifies real MP3 (ID3v2.3 USLT) and FLAC (Vorbis LYRICS) while preserving existing tags and artwork',
+      () async {
+        // 1. Real MP3 round-trip (ID3v2.3 with title/artist/album/cover)
+        final mp3Path = p.join(tempRoot.path, 'real_tagged.mp3');
+        await File(mp3Path).writeAsBytes(
+          buildMinimalTaggedMp3(
+            title: 'Keep Title',
+            artist: 'Keep Artist',
+            album: 'Keep Album',
+          ),
+        );
+
+        final mp3Save = await LyricsStorageService.writeEmbeddedLyrics(
+          mp3Path,
+          '[00:05.00] Embedded MP3 Line',
+        );
+        expect(mp3Save.success, isTrue, reason: mp3Save.error);
+
+        final mp3Meta = readMetadata(File(mp3Path), getImage: true);
+        expect(mp3Meta.lyrics?.trim(), '[00:05.00] Embedded MP3 Line');
+        expect(mp3Meta.title, 'Keep Title');
+        expect(mp3Meta.artist, 'Keep Artist');
+        expect(mp3Meta.album, 'Keep Album');
+        expect(mp3Meta.pictures, isNotEmpty);
+
+        // Clear embedded lyrics on MP3 -> removes USLT, preserves other tags
+        final mp3Clear =
+            await LyricsStorageService.writeEmbeddedLyrics(mp3Path, '');
+        expect(mp3Clear.success, isTrue, reason: mp3Clear.error);
+        final mp3ClearedMeta = readMetadata(File(mp3Path), getImage: false);
+        expect(mp3ClearedMeta.lyrics?.trim() ?? '', isEmpty);
+        expect(mp3ClearedMeta.title, 'Keep Title');
+
+        // 2. Real FLAC round-trip (STREAMINFO + Vorbis comments)
+        final flacPath = p.join(tempRoot.path, 'real_tagged.flac');
+        await File(flacPath).writeAsBytes(_buildMinimalFlac());
+
+        final flacSave = await LyricsStorageService.writeEmbeddedLyrics(
+          flacPath,
+          '[00:03.00] Embedded FLAC Line',
+        );
+        expect(flacSave.success, isTrue, reason: flacSave.error);
+
+        final flacMeta = readMetadata(File(flacPath), getImage: false);
+        expect(flacMeta.lyrics?.trim(), '[00:03.00] Embedded FLAC Line');
+        expect(flacMeta.title, 'Flac Song');
+        expect(flacMeta.artist, 'Flac Artist');
+
+        // Clear embedded lyrics on FLAC -> removes LYRICS, preserves TITLE/ARTIST
+        final flacClear =
+            await LyricsStorageService.writeEmbeddedLyrics(flacPath, '');
+        expect(flacClear.success, isTrue, reason: flacClear.error);
+        final flacClearedMeta = readMetadata(File(flacPath), getImage: false);
+        expect(flacClearedMeta.lyrics?.trim() ?? '', isEmpty);
+        expect(flacClearedMeta.title, 'Flac Song');
+      },
+    );
   });
 
   group('Edit Lyrics Modal & FullPlayer Entry Points', () {
@@ -383,4 +445,51 @@ void main() {
       },
     );
   });
+}
+
+/// Builds a minimal valid FLAC file with STREAMINFO + Vorbis comments
+/// (`TITLE=Flac Song`, `ARTIST=Flac Artist`) and dummy audio payload.
+Uint8List _buildMinimalFlac() {
+  final out = BytesBuilder();
+  out.add(const [0x66, 0x4C, 0x61, 0x43]); // 'fLaC'
+
+  // Block 0: STREAMINFO (34 bytes, not last)
+  final streamInfo = Uint8List(34);
+  // 44100 Hz (20 bits), 2 channels (3 bits), 16 bps (5 bits)
+  streamInfo[10] = 0x0A;
+  streamInfo[11] = 0xC4;
+  streamInfo[12] = 0x42;
+  streamInfo[13] = 0xF0;
+  out.add([0x00, 0x00, 0x00, 34]);
+  out.add(streamInfo);
+
+  // Block 4: VORBIS_COMMENT (last block)
+  final vc = BytesBuilder();
+  void addLE32(int v) => vc.add([
+        v & 0xFF,
+        (v >> 8) & 0xFF,
+        (v >> 16) & 0xFF,
+        (v >> 24) & 0xFF,
+      ]);
+  final vendor = utf8.encode('test');
+  addLE32(vendor.length);
+  vc.add(vendor);
+  final comments = [utf8.encode('TITLE=Flac Song'), utf8.encode('ARTIST=Flac Artist')];
+  addLE32(comments.length);
+  for (final c in comments) {
+    addLE32(c.length);
+    vc.add(c);
+  }
+  final vcBytes = vc.takeBytes();
+  out.add([
+    0x84, // last=1, type=4
+    (vcBytes.length >> 16) & 0xFF,
+    (vcBytes.length >> 8) & 0xFF,
+    vcBytes.length & 0xFF,
+  ]);
+  out.add(vcBytes);
+
+  // Dummy audio frame bytes (>= 128 total file length)
+  out.add(Uint8List(128));
+  return out.takeBytes();
 }

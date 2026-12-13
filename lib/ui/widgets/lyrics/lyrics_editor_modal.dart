@@ -184,7 +184,11 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
     });
   }
 
-  void _showSnack(String message, {bool isError = false}) {
+  void _showSnack(
+    String message, {
+    bool isError = false,
+    SnackBarAction? action,
+  }) {
     if (!mounted) return;
     final palette = context.auraColors;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -192,6 +196,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
         content: Text(message),
         backgroundColor: isError ? palette.danger : null,
         behavior: SnackBarBehavior.floating,
+        action: action,
       ),
     );
   }
@@ -256,6 +261,8 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
       setState(() => _busy = false);
       _showSnack(res.message ?? 'Saved ${target.label} lyrics');
     } else {
+      // Never wipe or overwrite the user's typed text on failure.
+      _drafts[target] = content;
       setState(() {
         _busy = false;
         if (res.embeddedUnavailable) {
@@ -265,6 +272,14 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
       _showSnack(
         res.error ?? 'Failed to save ${target.label} lyrics',
         isError: true,
+        action: res.embeddedUnavailable
+            ? SnackBarAction(
+                label: 'Save as .lrc',
+                textColor: Colors.white,
+                onPressed: () =>
+                    _saveCurrentFormat(overrideFormat: LyricsFormat.lrc),
+              )
+            : null,
       );
     }
   }
