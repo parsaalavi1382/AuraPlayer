@@ -1,14 +1,44 @@
 import 'dart:convert';
 
 /// Supported local audio file extensions (lowercase, leading dot).
-/// Mirrors `SUPPORTED_EXTENSIONS` from `python/core/models.py`.
+/// Includes standard and lossless/hi-res formats supported by `media_kit` / ExoPlayer.
 const Set<String> kSupportedAudioExtensions = {
   '.mp3',
   '.flac',
   '.m4a',
   '.wav',
   '.ogg',
+  '.opus',
+  '.aac',
+  '.aiff',
+  '.aif',
+  '.wv',
+  '.ape',
+  '.dsf',
+  '.dff',
 };
+
+/// Subset of [kSupportedAudioExtensions] natively supported by iOS `AVPlayer`.
+const Set<String> kIosSupportedAudioExtensions = {
+  '.mp3',
+  '.flac',
+  '.m4a',
+  '.wav',
+  '.aac',
+  '.aiff',
+  '.aif',
+};
+
+/// Returns whether a lowercase file extension (including leading `.`) is
+/// supported on the target platform.
+bool isAudioExtensionSupportedOnPlatform(
+  String extensionLower, {
+  required bool isIos,
+}) {
+  return isIos
+      ? kIosSupportedAudioExtensions.contains(extensionLower)
+      : kSupportedAudioExtensions.contains(extensionLower);
+}
 
 /// Formats a duration in seconds as `m:ss` (or `--:--` when non-positive).
 String formatTrackDuration(double seconds) {

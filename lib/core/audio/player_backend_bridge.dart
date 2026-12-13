@@ -2,16 +2,29 @@ part of 'playback_controller.dart';
 
 /// Platform backend initialization, audio output routing, and seamless queue loading.
 extension PlaybackBackendBridge on PlaybackController {
-  Future<void> _initDesktopMediaKit(SavedPlayerState saved) async {
+  Future<void> _initDesktopMediaKit(
+    SavedPlayerState saved, {
+    bool exclusiveAudioMode = false,
+  }) async {
     final mkPlayer = mk.Player();
     _mkPlayer = mkPlayer;
     if (mkPlayer.platform is mk.NativePlayer) {
       final native = mkPlayer.platform as mk.NativePlayer;
+      // Enforce bit-transparent libmpv pipeline across Windows, macOS, Linux.
+      await native.setProperty('replaygain', 'no');
+      await native.setProperty('audio-pitch-correction', 'no');
       await native.setProperty('gapless-audio', 'yes');
       await native.setProperty('prefetch-playlist', 'no');
       await native.setProperty('audio-buffer', '0.1');
       await native.setProperty('audio-stream-silence', 'yes');
+      if (exclusiveAudioMode) {
+        final ok = await _applyExclusiveProperties(native, enabled: true);
+        if (!ok) {
+          await _applyExclusiveProperties(native, enabled: false);
+        }
+      }
     }
+    await mkPlayer.setRate(1.0);
     await mkPlayer.setVolume(saved.volume.clamp(0.0, 1.0) * 100.0);
     // Keep mpv in PlaylistMode.none; Dart's 2-slot sliding window manages
     // Repeat Off / All / One deterministically with zero index desync.
@@ -152,9 +165,159 @@ extension PlaybackBackendBridge on PlaybackController {
     }
   }
 
+  Future<bool> _applyExclusiveProperties(
+    mk.NativePlayer native, {
+    required bool enabled,
+  }) async {
+    try {
+      await native.setProperty('audio-exclusive', enabled ? 'yes' : 'no');
+      if (Platform.isMacOS) {
+        await native.setProperty(
+          'coreaudio-change-physical-format',
+          enabled ? 'yes' : 'no',
+        );
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Toggles Desktop Exclusive / Bit-Perfect audio output mode with mandatory
+  /// safe fallback: if the audio device rejects exclusive mode (busy or
+  /// unsupported), automatically reverts to Shared mode (`audio-exclusive=no`)
+  /// so playback continues uninterrupted and returns `false`.
+  Future<bool> setExclusiveAudioMode(bool enabled) async {
+    final mkPlayer = _mkPlayer;
+    if (mkPlayer == null || mkPlayer.platform is! mk.NativePlayer) {
+      return true;
+    }
+    final native = mkPlayer.platform as mk.NativePlayer;
+    final wasPlaying = _snapshot.isPlaying;
+    final currentPos = livePlayerPosition;
+    final currentIdx = _snapshot.queueIndex;
+    final currentQueue = List<String>.of(_snapshot.queue);
+
+    if (!enabled) {
+      await _applyExclusiveProperties(native, enabled: false);
+      if (currentQueue.isNotEmpty &&
+          currentIdx >= 0 &&
+          currentIdx < currentQueue.length) {
+        await _loadPlayerQueue(
+          currentQueue,
+          initialIndex: currentIdx,
+          initialPosition: currentPos,
+          autoPlay: wasPlaying,
+        );
+      }
+      return true;
+    }
+
+    var exclusiveError = false;
+    final errSub = mkPlayer.stream.error.listen((msg) {
+      final lower = msg.toLowerCase();
+      if (lower.contains('audio') ||
+          lower.contains('exclusive') ||
+          lower.contains('wasapi') ||
+          lower.contains('coreaudio') ||
+          lower.contains('alsa') ||
+          lower.contains('ao')) {
+        exclusiveError = true;
+      }
+    });
+
+    try {
+      final applied = await _applyExclusiveProperties(native, enabled: true);
+      if (!applied) {
+        await _applyExclusiveProperties(native, enabled: false);
+        return false;
+      }
+
+      if (currentQueue.isNotEmpty &&
+          currentIdx >= 0 &&
+          currentIdx < currentQueue.length) {
+        await _loadPlayerQueue(
+          currentQueue,
+          initialIndex: currentIdx,
+          initialPosition: currentPos,
+          autoPlay: wasPlaying,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+
+      if (exclusiveError) {
+        await _applyExclusiveProperties(native, enabled: false);
+        if (currentQueue.isNotEmpty &&
+            currentIdx >= 0 &&
+            currentIdx < currentQueue.length) {
+          await _loadPlayerQueue(
+            currentQueue,
+            initialIndex: currentIdx,
+            initialPosition: currentPos,
+            autoPlay: wasPlaying,
+          );
+        }
+        return false;
+      }
+      return true;
+    } catch (_) {
+      await _applyExclusiveProperties(native, enabled: false);
+      if (currentQueue.isNotEmpty &&
+          currentIdx >= 0 &&
+          currentIdx < currentQueue.length) {
+        await _loadPlayerQueue(
+          currentQueue,
+          initialIndex: currentIdx,
+          initialPosition: currentPos,
+          autoPlay: wasPlaying,
+        );
+      }
+      return false;
+    } finally {
+      await errSub.cancel();
+    }
+  }
+
   Future<void> _initMobileJustAudio(SavedPlayerState saved) async {
-      final player = AudioPlayer();
+      // Configure pure music audio session on Android & iOS (avoiding voice
+      // DSP filters on iOS and setting MUSIC/MEDIA attributes on Android).
+      try {
+        final session = await AudioSession.instance;
+        await session.configure(
+          const AudioSessionConfiguration(
+            avAudioSessionCategory: AVAudioSessionCategory.playback,
+            avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions.none,
+            avAudioSessionMode: AVAudioSessionMode.defaultMode,
+            avAudioSessionRouteSharingPolicy:
+                AVAudioSessionRouteSharingPolicy.defaultPolicy,
+            avAudioSessionSetActiveOptions:
+                AVAudioSessionSetActiveOptions.none,
+            androidAudioAttributes: AndroidAudioAttributes(
+              contentType: AndroidAudioContentType.music,
+              usage: AndroidAudioUsage.media,
+            ),
+            androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+            androidWillPauseWhenDucked: true,
+          ),
+        );
+      } catch (_) {}
+
+      final player = AudioPlayer(
+        audioLoadConfiguration: const AudioLoadConfiguration(
+          androidLoadControl: AndroidLoadControl(
+            minBufferDuration: Duration(seconds: 30),
+            maxBufferDuration: Duration(seconds: 90),
+            bufferForPlaybackDuration: Duration(milliseconds: 1500),
+            bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
+          ),
+        ),
+        androidApplyAudioAttributes: true,
+        androidAudioOffloadPreferences: const AndroidAudioOffloadPreferences(
+          audioOffloadMode: AndroidAudioOffloadMode.disabled,
+        ),
+      );
       _player = player;
+      await player.setSpeed(1.0);
       await player.setVolume(saved.volume.clamp(0.0, 1.0));
       await _applyRepeatModeToPlayer(saved.repeatMode);
 

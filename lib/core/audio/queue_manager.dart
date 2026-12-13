@@ -9,6 +9,19 @@ extension PlaybackQueueManager on PlaybackController {
   }) async {
     if (index < 0 || index >= _snapshot.queue.length) return;
     final path = _snapshot.queue[index];
+    if (Platform.isIOS &&
+        !isAudioExtensionSupportedOnPlatform(
+          p.extension(path).toLowerCase(),
+          isIos: true,
+        )) {
+      _updateSnapshot(
+        _snapshot.copyWith(
+          errorMessage: () =>
+              'Unsupported audio format on iOS: ${p.extension(path).toLowerCase()}',
+        ),
+      );
+      return;
+    }
     if (!await _checkFileExists(path)) {
       await _recoverFromMissingPaths(
         [path],

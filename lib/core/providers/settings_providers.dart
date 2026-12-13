@@ -32,6 +32,11 @@ final sidePanelWidthProvider = Provider<double>((ref) {
   return ref.watch(libraryProvider.select((s) => s.settings.sidePanelWidth));
 });
 
+/// Persisted Desktop Exclusive / Bit-Perfect audio output mode (default `false`).
+final exclusiveAudioModeProvider = Provider<bool>((ref) {
+  return ref.watch(libraryProvider.select((s) => s.settings.exclusiveAudioMode));
+});
+
 /// Persisted preference mutations on [LibraryNotifier] (theme, artist
 /// separators, tab view modes, sort fields, and desktop column widths).
 extension LibrarySettingsPreferences on LibraryNotifier {
@@ -306,6 +311,13 @@ extension LibrarySettingsPreferences on LibraryNotifier {
     }
     return persistSettings(
       currentState.settings.copyWith(sidePanelWidth: clamped),
+    );
+  }
+
+  Future<void> setExclusiveAudioMode(bool enabled) async {
+    if (currentState.settings.exclusiveAudioMode == enabled) return;
+    await persistSettings(
+      currentState.settings.copyWith(exclusiveAudioMode: enabled),
     );
   }
 }

@@ -39,6 +39,7 @@ dependencies:
   just_audio: ^0.10.6
   just_audio_windows: ^0.2.4
   audio_service: ^0.18.19
+  audio_session: ^0.2.4
   audio_metadata_reader: ^1.8.1
   file_picker: ^13.4.1
   permission_handler: ^13.0.2

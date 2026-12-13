@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -170,6 +172,59 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             );
           }).toList(),
         ),
+
+        if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) ...[
+          const SizedBox(height: 28),
+          Text(
+            'AUDIO OUTPUT',
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: SwitchListTile(
+              key: const Key('settings_exclusive_audio_switch'),
+              title: Text(
+                'Exclusive / Bit-Perfect Output',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                'Bypasses the OS audio mixer for direct DAC sample-rate matching.',
+                style: TextStyle(color: palette.textSecondary, fontSize: 12),
+              ),
+              value: lib.settings.exclusiveAudioMode,
+              activeThumbColor: palette.accent,
+              onChanged: (next) async {
+                final ok = await ref
+                    .read(playbackControllerProvider)
+                    .setExclusiveAudioMode(next);
+                if (ok) {
+                  await notifier.setExclusiveAudioMode(next);
+                } else {
+                  await notifier.setExclusiveAudioMode(false);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Exclusive audio mode unavailable (device busy or unsupported). Reverted to Shared mode.',
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                }
+              },
+            ),
+          ),
+        ],
 
         const SizedBox(height: 28),
         Text(

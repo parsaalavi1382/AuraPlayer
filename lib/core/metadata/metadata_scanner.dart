@@ -63,7 +63,7 @@ class MetadataScanner {
     await for (final entity in stream) {
       if (entity is File) {
         final ext = p.extension(entity.path).toLowerCase();
-        if (kSupportedAudioExtensions.contains(ext)) {
+        if (isAudioExtensionSupportedOnPlatform(ext, isIos: Platform.isIOS)) {
           found.add(p.normalize(entity.path));
         }
       }

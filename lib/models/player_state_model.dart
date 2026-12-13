@@ -250,6 +250,7 @@ class AppSettings {
   final bool playlistSortAscending;
   final Map<String, PlaylistDetailSortConfig> playlistDetailSorts;
   final double sidePanelWidth;
+  final bool exclusiveAudioMode;
 
   const AppSettings({
     this.musicFolders = const [],
@@ -275,6 +276,7 @@ class AppSettings {
     this.playlistSortAscending = true,
     this.playlistDetailSorts = const {},
     this.sidePanelWidth = kDefaultSidePanelWidth,
+    this.exclusiveAudioMode = false,
   });
 
   /// Returns all configured separators minus disabled ones, preserving order.
@@ -306,6 +308,7 @@ class AppSettings {
     bool? playlistSortAscending,
     Map<String, PlaylistDetailSortConfig>? playlistDetailSorts,
     double? sidePanelWidth,
+    bool? exclusiveAudioMode,
   }) {
     return AppSettings(
       musicFolders: musicFolders ?? this.musicFolders,
@@ -338,6 +341,7 @@ class AppSettings {
           playlistSortAscending ?? this.playlistSortAscending,
       playlistDetailSorts: playlistDetailSorts ?? this.playlistDetailSorts,
       sidePanelWidth: sidePanelWidth ?? this.sidePanelWidth,
+      exclusiveAudioMode: exclusiveAudioMode ?? this.exclusiveAudioMode,
     );
   }
 }

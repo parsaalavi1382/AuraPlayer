@@ -425,6 +425,7 @@ class AppDatabase {
         sidePanelWidth: ((map['side_panel_width'] as num?)?.toDouble() ??
                 kDefaultSidePanelWidth)
             .clamp(kMinSidePanelWidth, kMaxSidePanelWidth),
+        exclusiveAudioMode: (map['exclusive_audio_mode'] as bool?) ?? false,
       );
     } catch (_) {
       return const AppSettings();
@@ -464,6 +465,7 @@ class AppDatabase {
             },
         },
         'side_panel_width': settings.sidePanelWidth,
+        'exclusive_audio_mode': settings.exclusiveAudioMode,
       }),
     );
   }

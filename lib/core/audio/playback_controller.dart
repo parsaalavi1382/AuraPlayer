@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart' show AudioProcessingState;
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:media_kit/media_kit.dart' as mk;
@@ -267,6 +268,7 @@ class PlaybackController {
     _audioHandler?.attachController(this);
 
     final saved = await _database.loadPlayerState();
+    final savedSettings = await _database.loadSettings();
     if (_disposed || _snapshot.queue.isNotEmpty) return;
     _originalQueue = List<String>.of(saved.originalQueue);
     _preMuteVolume = saved.volume > 0 ? saved.volume : 0.7;
@@ -292,7 +294,10 @@ class PlaybackController {
 
     try {
       if (_isDesktopPlatform) {
-        await _initDesktopMediaKit(saved);
+        await _initDesktopMediaKit(
+          saved,
+          exclusiveAudioMode: savedSettings.exclusiveAudioMode,
+        );
       } else {
         await _initMobileJustAudio(saved);
       }

@@ -587,5 +587,57 @@ void main() {
         expect(ctrlRestore.state.isPlaying, isFalse);
       },
     );
+
+    test(
+      'Expanded hi-res extensions, iOS AVPlayer guard, and exclusiveAudioMode persistence work cleanly',
+      () async {
+        // Desktop / Android supports all expanded hi-res extensions
+        for (final ext in [
+          '.mp3',
+          '.flac',
+          '.m4a',
+          '.wav',
+          '.ogg',
+          '.opus',
+          '.aac',
+          '.aiff',
+          '.aif',
+          '.wv',
+          '.ape',
+          '.dsf',
+          '.dff',
+        ]) {
+          expect(
+            isAudioExtensionSupportedOnPlatform(ext, isIos: false),
+            isTrue,
+            reason: '$ext should be supported on Desktop/Android',
+          );
+        }
+
+        // iOS allows AVPlayer-native formats and guards unsupported containers
+        for (final ext in ['.flac', '.m4a', '.wav', '.mp3', '.aac', '.aiff', '.aif']) {
+          expect(isAudioExtensionSupportedOnPlatform(ext, isIos: true), isTrue);
+        }
+        for (final ext in ['.ogg', '.opus', '.wv', '.ape', '.dsf', '.dff']) {
+          expect(isAudioExtensionSupportedOnPlatform(ext, isIos: true), isFalse);
+        }
+
+        // AppSettings exclusiveAudioMode defaults to false and persists cleanly
+        sqfliteFfiInit();
+        final db = AppDatabase();
+        await db.open(
+          overridePath: inMemoryDatabasePath,
+          customFactory: databaseFactoryFfiNoIsolate,
+        );
+        addTearDown(db.close);
+
+        final initial = await db.loadSettings();
+        expect(initial.exclusiveAudioMode, isFalse);
+
+        await db.saveSettings(initial.copyWith(exclusiveAudioMode: true));
+        final reloaded = await db.loadSettings();
+        expect(reloaded.exclusiveAudioMode, isTrue);
+      },
+    );
   });
 }
