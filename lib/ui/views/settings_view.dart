@@ -424,28 +424,6 @@ class _SettingsViewState extends ConsumerState<SettingsView>
           ),
         ),
         const SizedBox(height: 10),
-        Card(
-          margin: EdgeInsets.zero,
-          child: SwitchListTile(
-            key: const Key('settings_multi_genre_switch'),
-            title: Text(
-              'Multi-Genre Splitting',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Text(
-              'Split multi-genre tags into individual genres. When disabled, each track keeps a single genre.',
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
-            ),
-            value: lib.settings.multiGenreEnabled,
-            activeThumbColor: palette.accent,
-            onChanged: (next) => notifier.setMultiGenreEnabled(next),
-          ),
-        ),
-        const SizedBox(height: 10),
         Text(
           'Active separators automatically split multi-genre tags across the Genres tab and track chips (tracks edited via Edit Metadata always split only on ";").',
           style: TextStyle(color: palette.textSecondary, fontSize: 12),
