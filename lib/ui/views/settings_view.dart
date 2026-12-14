@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,10 @@ import '../../core/providers/app_providers.dart';
 import '../../core/storage/app_storage_guard.dart';
 import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
+
+const String kAuraPlayerVersion = 'v2.0.0-beta.1';
+const String kAuraPlayerLicense = 'GPL-3.0';
+const String kAuraPlayerRepoUrl = 'https://github.com/parsaalavi1382/AuraPlayer';
 
 /// Settings view: Music Folders, Theme Selector (4 palettes), and Artist Separators.
 class SettingsView extends ConsumerStatefulWidget {
@@ -525,6 +530,80 @@ class _SettingsViewState extends ConsumerState<SettingsView>
               label: const Text('Reset'),
             ),
           ],
+        ),
+
+        const SizedBox(height: 32),
+        Text(
+          'ABOUT',
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          key: const Key('settings_about_card'),
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(
+                  Icons.music_note_rounded,
+                  color: palette.accent,
+                ),
+                title: Text(
+                  'AuraPlayer',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Text(
+                  'Version $kAuraPlayerVersion • License: $kAuraPlayerLicense',
+                  style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
+                ),
+              ),
+              Divider(height: 1, color: palette.border),
+              ListTile(
+                key: const Key('settings_about_github_tile'),
+                leading: Icon(
+                  Icons.code_rounded,
+                  color: palette.textSecondary,
+                ),
+                title: Text(
+                  'GitHub Repository',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  kAuraPlayerRepoUrl,
+                  style: TextStyle(color: palette.accent, fontSize: 12.5),
+                ),
+                trailing: Icon(
+                  Icons.copy_rounded,
+                  size: 18,
+                  color: palette.textSecondary,
+                ),
+                onTap: () async {
+                  await Clipboard.setData(
+                    const ClipboardData(text: kAuraPlayerRepoUrl),
+                  );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('GitHub repository URL copied to clipboard.'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -265,7 +265,8 @@ class AuraAudioHandler extends BaseAudioHandler
       final handler = await AudioService.init(
         builder: AuraAudioHandler.new,
         config: AudioServiceConfig(
-          androidNotificationChannelId: 'com.example.auraplayer.channel.audio',
+          androidNotificationChannelId:
+              'io.github.parsaalavi1382.auraplayer.channel.audio',
           androidNotificationChannelName: 'AuraPlayer Playback',
           androidNotificationChannelDescription:
               'Music playback controls and active track information',
