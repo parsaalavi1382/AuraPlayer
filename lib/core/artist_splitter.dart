@@ -28,17 +28,18 @@ List<String> _splitOneString(String raw, RegExp? pattern) {
 /// Splits a raw artist tag (`String` or `Iterable<String>`) into individual
 /// artist names using the user's active [separators].
 ///
-/// Handles both:
-/// 1. Single delimited strings:
-///    `"Daft Punk & Pharrell Williams feat. Nile Rodgers"`
-///    -> `["Daft Punk", "Pharrell Williams", "Nile Rodgers"]`
-/// 2. Multi-value tag lists (each entry also run through separator splitting):
-///    `["Travis Scott", "Future", "2 Chainz;"]`
-///    -> `["Travis Scott", "Future", "2 Chainz"]`
-///
-/// Deduplicates case-insensitively while preserving first-seen casing and order,
-/// falling back to `["Unknown Artist"]` when empty.
-List<String> splitArtists(Object? raw, List<String> separators) {
+/// Semicolon / User-Edited Standard:
+/// - If [userEdited] is `true` OR the raw tag contains `;` (e.g.
+///   `"Simon & Garfunkel; AC/DC"`), **only** splits on `;` and never splits on
+///   `&`, `/`, `,`, or `feat.`, preserving artist names that contain those
+///   characters.
+/// - Otherwise (untouched files without `;`), applies the full [separators]
+///   list for initial scanning.
+List<String> splitArtists(
+  Object? raw,
+  List<String> separators, {
+  bool userEdited = false,
+}) {
   if (raw == null) {
     return const ['Unknown Artist'];
   }
@@ -46,9 +47,22 @@ List<String> splitArtists(Object? raw, List<String> separators) {
     return const ['Unknown Artist'];
   }
 
+  // Detect whether any raw entry uses the `;` standard (excluding a lone
+  // trailing semicolon left by legacy single-artist tags like "2 Chainz;").
+  bool hasInternalSemicolon(String s) {
+    final trimmed = s.trim().replaceAll(RegExp(r';+$'), '').trim();
+    return trimmed.contains(';');
+  }
+
+  final bool semicolonOnly = userEdited ||
+      (raw is Iterable
+          ? raw.any((e) => e != null && hasInternalSemicolon(e.toString()))
+          : hasInternalSemicolon(raw.toString()));
+
   // Sort longest-first so multi-char tokens like "feat." are matched before
   // any shorter overlapping separator.
-  final sortedSeps = separators
+  final effectiveSeparators = semicolonOnly ? const [';'] : separators;
+  final sortedSeps = effectiveSeparators
       .map((s) => s.trim())
       .where((s) => s.isNotEmpty)
       .toList()

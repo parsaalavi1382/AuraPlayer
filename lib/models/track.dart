@@ -91,6 +91,7 @@ class Track {
   final int playCount;
   final int? fileMtimeMs;
   final int? fileSize;
+  final bool isMetadataUserEdited;
 
   const Track({
     required this.path,
@@ -112,6 +113,7 @@ class Track {
     this.playCount = 0,
     this.fileMtimeMs,
     this.fileSize,
+    this.isMetadataUserEdited = false,
   });
 
   /// Group key for albums: `album::primaryAlbumArtist`.
@@ -136,6 +138,13 @@ class Track {
 
   String get formattedDuration => formatTrackDuration(duration);
 
+  /// Basename of the audio file (e.g. `"01 - Song.flac"`).
+  String get fileName {
+    final normalized = path.replaceAll('\\', '/');
+    final idx = normalized.lastIndexOf('/');
+    return idx >= 0 ? normalized.substring(idx + 1) : normalized;
+  }
+
   Track copyWith({
     String? path,
     String? title,
@@ -156,6 +165,7 @@ class Track {
     int? playCount,
     int? Function()? fileMtimeMs,
     int? Function()? fileSize,
+    bool? isMetadataUserEdited,
   }) {
     return Track(
       path: path ?? this.path,
@@ -177,6 +187,7 @@ class Track {
       playCount: playCount ?? this.playCount,
       fileMtimeMs: fileMtimeMs != null ? fileMtimeMs() : this.fileMtimeMs,
       fileSize: fileSize != null ? fileSize() : this.fileSize,
+      isMetadataUserEdited: isMetadataUserEdited ?? this.isMetadataUserEdited,
     );
   }
 
@@ -201,6 +212,7 @@ class Track {
       'play_count': playCount,
       'file_mtime_ms': fileMtimeMs,
       'file_size': fileSize,
+      'is_metadata_user_edited': isMetadataUserEdited ? 1 : 0,
     };
   }
 
@@ -250,6 +262,8 @@ class Track {
       playCount: (map['play_count'] as num?)?.toInt() ?? 0,
       fileMtimeMs: (map['file_mtime_ms'] as num?)?.toInt(),
       fileSize: (map['file_size'] as num?)?.toInt(),
+      isMetadataUserEdited:
+          ((map['is_metadata_user_edited'] as num?)?.toInt() ?? 0) != 0,
     );
   }
 
@@ -260,20 +274,36 @@ class Track {
           runtimeType == other.runtimeType &&
           path == other.path &&
           title == other.title &&
+          artistsDisplay == other.artistsDisplay &&
           album == other.album &&
+          albumArtistsDisplay == other.albumArtistsDisplay &&
+          year == other.year &&
+          genre == other.genre &&
+          discNumber == other.discNumber &&
+          trackNumber == other.trackNumber &&
+          hasEmbeddedArt == other.hasEmbeddedArt &&
           artworkPath == other.artworkPath &&
           fileMissing == other.fileMissing &&
           playCount == other.playCount &&
-          lastPlayed == other.lastPlayed;
+          lastPlayed == other.lastPlayed &&
+          isMetadataUserEdited == other.isMetadataUserEdited;
 
   @override
   int get hashCode => Object.hash(
         path,
         title,
+        artistsDisplay,
         album,
+        albumArtistsDisplay,
+        year,
+        genre,
+        discNumber,
+        trackNumber,
+        hasEmbeddedArt,
         artworkPath,
         fileMissing,
         playCount,
         lastPlayed,
+        isMetadataUserEdited,
       );
 }

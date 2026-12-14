@@ -12,6 +12,7 @@ import '../artist/choose_artist_sheet.dart';
 import '../artwork_widget.dart';
 import '../genre/choose_genre_sheet.dart';
 import '../lyrics/lyrics_editor_modal.dart';
+import '../metadata/metadata_editor_modal.dart';
 import '../playlist/add_to_playlist_picker.dart';
 import '../selection_action_bar.dart';
 import 'desktop_properties_window.dart';
@@ -277,6 +278,14 @@ Future<void> showMobileTrackActionSheet({
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
                   shareAudioFiles([track.path]);
+                },
+              ),
+              _SheetActionTile(
+                icon: Icons.edit_outlined,
+                label: 'Edit metadata',
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  showMetadataEditorModal(context, track: track);
                 },
               ),
               if (showEditLyrics)

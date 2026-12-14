@@ -7,6 +7,7 @@ import '../../theme/aura_theme.dart';
 import '../artist/choose_artist_sheet.dart';
 import '../genre/choose_genre_sheet.dart';
 import '../lyrics/lyrics_editor_modal.dart';
+import '../metadata/metadata_editor_modal.dart';
 import '../playlist/add_to_playlist_picker.dart';
 import 'desktop_properties_window.dart';
 import 'mobile_track_action_sheet.dart';
@@ -111,6 +112,7 @@ Future<void> showDesktopTrackContextMenu({
         ),
       buildItem('share', Icons.share_outlined, 'Share'),
       const PopupMenuDivider(height: 8),
+      buildItem('edit_metadata', Icons.edit_outlined, 'Edit metadata'),
       if (showEditLyrics)
         buildItem('edit_lyrics', Icons.edit_note_outlined, 'Edit lyrics'),
       buildItem('properties', Icons.info_outline_rounded, 'Properties'),
@@ -169,6 +171,8 @@ Future<void> showDesktopTrackContextMenu({
       );
     case 'favorite':
       ref.read(libraryProvider.notifier).toggleFavorite(track.path);
+    case 'edit_metadata':
+      await showMetadataEditorModal(context, track: track);
     case 'edit_lyrics':
       await showLyricsEditorModal(context, track: track);
     case 'share':

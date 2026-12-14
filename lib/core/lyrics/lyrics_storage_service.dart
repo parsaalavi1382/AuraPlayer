@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:xml/xml.dart';
 
+import '../metadata/pending_tag_write_service.dart';
 import '../storage/app_storage_guard.dart';
 import 'embedded_lyrics_writer.dart';
 
@@ -202,9 +203,14 @@ class LyricsStorageService {
     }
   }
 
-  /// Reads embedded lyrics from the audio file via `audio_metadata_reader`.
+  /// Reads embedded lyrics from the audio file via `audio_metadata_reader`
+  /// (checking [PendingTagWriteService] first so deferred edits on the active
+  /// playing track appear immediately).
   static Future<String?> readEmbeddedRaw(String trackPath) async {
     if (trackPath.isEmpty) return null;
+    if (PendingTagWriteService.hasPendingEmbeddedLyrics(trackPath)) {
+      return PendingTagWriteService.getPendingEmbeddedLyrics(trackPath);
+    }
     try {
       final trackFile = File(trackPath);
       if (!trackFile.existsSync()) return null;

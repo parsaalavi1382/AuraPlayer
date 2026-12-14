@@ -6,6 +6,7 @@ import '../../models/lyric_line.dart';
 import '../../models/track.dart';
 import '../audio/playback_controller.dart';
 import '../lyrics/lrc_parser.dart';
+import '../metadata/pending_tag_write_service.dart';
 import 'library_providers.dart';
 
 /// Singleton [PlaybackController] wired to [AppDatabase] and [LibraryNotifier].
@@ -33,14 +34,44 @@ final playbackControllerProvider = Provider<PlaybackController>((ref) {
 });
 
 /// Reactive [PlaybackSnapshot] stream exposed to UI widgets.
+/// Also triggers deferred tag-write flushes (Trigger A) whenever the active
+/// track changes or playback stops and releases the previous file handle.
 class PlaybackStateNotifier extends Notifier<PlaybackSnapshot> {
+  String? _lastActivePath;
+  Timer? _flushTimer;
+
   @override
   PlaybackSnapshot build() {
     final controller = ref.watch(playbackControllerProvider);
+    _lastActivePath = controller.state.currentTrackPath;
     final sub = controller.stream.listen((next) {
+      final prevPath = _lastActivePath;
+      final nextPath = next.currentTrackPath;
+      _lastActivePath = nextPath;
       state = next;
+
+      if (prevPath != null && prevPath != nextPath) {
+        final db = ref.read(appDatabaseProvider);
+        final libNotifier = ref.read(libraryProvider.notifier);
+        _flushTimer?.cancel();
+        _flushTimer = Timer(const Duration(milliseconds: 150), () {
+          if (controller.state.currentTrackPath == prevPath) return;
+          unawaited(
+            PendingTagWriteService.flushPath(
+              db,
+              prevPath,
+              markPathUpdating: libNotifier.markPathUpdating,
+              unmarkPathUpdating: libNotifier.unmarkPathUpdating,
+            ),
+          );
+        });
+      }
     });
-    ref.onDispose(sub.cancel);
+    ref.onDispose(() {
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      sub.cancel();
+    });
     return controller.state;
   }
 }

@@ -17,7 +17,7 @@ import '../../models/track.dart';
 /// native `sqflite` on Mobile (`Android`, `iOS`).
 /// Completely decoupled from Flutter UI widgets.
 class AppDatabase {
-  static const int _schemaVersion = 1;
+  static const int _schemaVersion = 2;
   static const String _dbFileName = 'auraplayer.db';
   static const String _settingsKey = 'app_settings';
   static const String _playerStateKey = 'player_state';
@@ -93,7 +93,8 @@ class AppDatabase {
             last_played TEXT,
             play_count INTEGER NOT NULL DEFAULT 0,
             file_mtime_ms INTEGER,
-            file_size INTEGER
+            file_size INTEGER,
+            is_metadata_user_edited INTEGER NOT NULL DEFAULT 0
           )
         ''');
 
@@ -121,6 +122,14 @@ class AppDatabase {
           )
         ''');
 
+        await db.execute('''
+          CREATE TABLE pending_tag_writes (
+            track_path TEXT PRIMARY KEY,
+            payload_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        ''');
+
         // Seed built-in Favorites playlist matching legacy `library_cache.json`.
         await db.insert(
           'playlists',
@@ -130,6 +139,22 @@ class AppDatabase {
           ).toDbMap(),
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          try {
+            await db.execute(
+              'ALTER TABLE tracks ADD COLUMN is_metadata_user_edited INTEGER NOT NULL DEFAULT 0',
+            );
+          } catch (_) {}
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS pending_tag_writes (
+              track_path TEXT PRIMARY KEY,
+              payload_json TEXT NOT NULL,
+              updated_at INTEGER NOT NULL
+            )
+          ''');
+        }
       },
     );
   }
@@ -582,6 +607,64 @@ class AppDatabase {
       map[key] = source;
     }
     await _setKv(_lyricsSourcePrefsKey, jsonEncode(map));
+  }
+
+  Future<void> upsertPendingTagWrite(
+    String trackPath,
+    Map<String, dynamic> payload,
+  ) async {
+    await _database.insert(
+      'pending_tag_writes',
+      {
+        'track_path': trackPath,
+        'payload_json': jsonEncode(payload),
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<Map<String, dynamic>?> getPendingTagWrite(String trackPath) async {
+    final rows = await _database.query(
+      'pending_tag_writes',
+      columns: ['payload_json'],
+      where: 'track_path = ?',
+      whereArgs: [trackPath],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    try {
+      return Map<String, dynamic>.from(
+        jsonDecode(rows.first['payload_json'] as String) as Map,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, Map<String, dynamic>>> getAllPendingTagWrites() async {
+    final rows = await _database.query(
+      'pending_tag_writes',
+      orderBy: 'updated_at ASC',
+    );
+    final result = <String, Map<String, dynamic>>{};
+    for (final row in rows) {
+      final trackPath = row['track_path'] as String?;
+      final raw = row['payload_json'] as String?;
+      if (trackPath == null || raw == null) continue;
+      try {
+        result[trackPath] = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      } catch (_) {}
+    }
+    return result;
+  }
+
+  Future<void> deletePendingTagWrite(String trackPath) async {
+    await _database.delete(
+      'pending_tag_writes',
+      where: 'track_path = ?',
+      whereArgs: [trackPath],
+    );
   }
 
   Future<String?> _getKv(String key) async {

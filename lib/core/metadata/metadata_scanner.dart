@@ -265,19 +265,26 @@ class MetadataScanner {
       }
     }
 
+    final isUserEdited = previousTrack?.isMetadataUserEdited ?? false;
     final title = rawTitle ?? filenameStem;
     final artists = rawArtists != null
-        ? splitArtists(rawArtists, artistSeparators)
+        ? splitArtists(rawArtists, artistSeparators, userEdited: isUserEdited)
         : const ['Unknown Artist'];
     final album = rawAlbum ?? 'Unknown Album';
     final albumArtists = rawAlbumArtists != null
-        ? splitArtists(rawAlbumArtists, artistSeparators)
+        ? splitArtists(
+            rawAlbumArtists,
+            artistSeparators,
+            userEdited: isUserEdited,
+          )
         : artists;
+    final hasSemicolonGenre =
+        isUserEdited || genres.any((g) => g.contains(';'));
     final genreStr = genres
         .map((g) => g.trim())
         .where((g) => g.isNotEmpty)
         .toSet()
-        .join(', ');
+        .join(hasSemicolonGenre ? '; ' : ', ');
 
     final picBytes = chosenPicture?.bytes ?? fallbackPictureBytes;
     final hasArt = picBytes != null && picBytes.isNotEmpty;
@@ -321,6 +328,7 @@ class MetadataScanner {
       playCount: previousTrack?.playCount ?? 0,
       fileMtimeMs: mtimeMs,
       fileSize: fileSize,
+      isMetadataUserEdited: isUserEdited,
     );
   }
 

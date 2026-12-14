@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/lyrics/lyrics_storage_service.dart';
+import '../../../core/metadata/embedded_metadata_writer.dart';
+import '../../../core/metadata/pending_tag_write_service.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../models/track.dart';
 import '../../shell/main_shell.dart';
@@ -243,18 +245,47 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
         );
       }
     } else {
-      final ctrl = ref.read(playbackControllerProvider);
-      final libNotifier = ref.read(libraryProvider.notifier);
-      libNotifier.markPathUpdating(widget.track.path);
-      try {
-        res = await LyricsStorageService.writeEmbeddedLyrics(
-          widget.track.path,
-          content,
-          runUnlocked: <T>(action) =>
-              ctrl.runWithFileUnlocked<T>(widget.track.path, action),
-        );
-      } finally {
-        libNotifier.unmarkPathUpdating(widget.track.path);
+      final isActivePlaying =
+          ref.read(playbackStateProvider).currentTrackPath == widget.track.path;
+      if (isActivePlaying) {
+        if (!EmbeddedMetadataWriter.isSupportedPath(widget.track.path)) {
+          res = const LyricsOperationResult(
+            success: false,
+            embeddedUnavailable: true,
+            error:
+                'Direct embedded tag writing is not supported for this file format. Save as a sidecar .lrc or .txt file instead.',
+          );
+        } else {
+          await PendingTagWriteService.enqueue(
+            ref.read(appDatabaseProvider),
+            widget.track.path,
+            MetadataPatch(
+              updateEmbeddedLyrics: true,
+              embeddedLyrics: content,
+            ),
+          );
+          res = LyricsOperationResult(
+            success: true,
+            savedPath: widget.track.path,
+            message: content.trim().isEmpty
+                ? 'Cleared embedded lyrics (will write to file when track changes)'
+                : 'Saved embedded lyrics (will write to file when track changes)',
+          );
+        }
+      } else {
+        final ctrl = ref.read(playbackControllerProvider);
+        final libNotifier = ref.read(libraryProvider.notifier);
+        libNotifier.markPathUpdating(widget.track.path);
+        try {
+          res = await LyricsStorageService.writeEmbeddedLyrics(
+            widget.track.path,
+            content,
+            runUnlocked: <T>(action) =>
+                ctrl.runWithFileUnlocked<T>(widget.track.path, action),
+          );
+        } finally {
+          libNotifier.unmarkPathUpdating(widget.track.path);
+        }
       }
     }
 
@@ -307,18 +338,37 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
         _selectedFormat,
       );
     } else {
-      final ctrl = ref.read(playbackControllerProvider);
-      final libNotifier = ref.read(libraryProvider.notifier);
-      libNotifier.markPathUpdating(widget.track.path);
-      try {
-        res = await LyricsStorageService.writeEmbeddedLyrics(
+      final isActivePlaying =
+          ref.read(playbackStateProvider).currentTrackPath == widget.track.path;
+      if (isActivePlaying) {
+        await PendingTagWriteService.enqueue(
+          ref.read(appDatabaseProvider),
           widget.track.path,
-          '',
-          runUnlocked: <T>(action) =>
-              ctrl.runWithFileUnlocked<T>(widget.track.path, action),
+          const MetadataPatch(
+            updateEmbeddedLyrics: true,
+            embeddedLyrics: null,
+          ),
         );
-      } finally {
-        libNotifier.unmarkPathUpdating(widget.track.path);
+        res = LyricsOperationResult(
+          success: true,
+          savedPath: widget.track.path,
+          message:
+              'Cleared embedded lyrics (will write to file when track changes)',
+        );
+      } else {
+        final ctrl = ref.read(playbackControllerProvider);
+        final libNotifier = ref.read(libraryProvider.notifier);
+        libNotifier.markPathUpdating(widget.track.path);
+        try {
+          res = await LyricsStorageService.writeEmbeddedLyrics(
+            widget.track.path,
+            '',
+            runUnlocked: <T>(action) =>
+                ctrl.runWithFileUnlocked<T>(widget.track.path, action),
+          );
+        } finally {
+          libNotifier.unmarkPathUpdating(widget.track.path);
+        }
       }
     }
 

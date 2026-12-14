@@ -336,19 +336,27 @@ String normalizeGenreName(String input) {
       .join(' ');
 }
 
-/// Splits a raw comma-separated genre string into trimmed, deduplicated genre
-/// names (case-insensitive deduplication, preserving first-seen order).
+/// Splits a raw genre string into trimmed, deduplicated genre names
+/// (case-insensitive deduplication, preserving first-seen order).
+///
+/// Semicolon / User-Edited Standard:
+/// - If [userEdited] is `true` OR [rawGenre] contains `;`, **only** splits on
+///   `;` (preserving names like `"Rap/Hip Hop"` or `"R&B, Soul"`).
+/// - Otherwise splits on `,` for legacy comma-separated tags.
 ///
 /// Set [normalizeTitleCase] to `true` to match canonical `GenreGroup.name`
 /// values produced by [buildGenreGroups].
 List<String> splitGenres(
   String rawGenre, {
   bool normalizeTitleCase = false,
+  bool userEdited = false,
 }) {
   if (rawGenre.trim().isEmpty) return const [];
+  final bool semicolonOnly = userEdited || rawGenre.contains(';');
+  final parts = semicolonOnly ? rawGenre.split(';') : rawGenre.split(',');
   final seen = <String>{};
   final result = <String>[];
-  for (final raw in rawGenre.split(',')) {
+  for (final raw in parts) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) continue;
     if (seen.add(trimmed.toLowerCase())) {
@@ -363,7 +371,11 @@ List<GenreGroup> buildGenreGroups(List<Track> tracks) {
   final grouped = <String, List<Track>>{};
 
   for (final track in tracks) {
-    final parts = splitGenres(track.genre, normalizeTitleCase: true);
+    final parts = splitGenres(
+      track.genre,
+      normalizeTitleCase: true,
+      userEdited: track.isMetadataUserEdited,
+    );
     if (parts.isEmpty) {
       grouped.putIfAbsent('Unknown Genre', () => <Track>[]).add(track);
     } else {

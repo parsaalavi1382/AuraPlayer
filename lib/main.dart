@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'core/audio/aura_audio_handler.dart';
 import 'core/database/app_database.dart';
+import 'core/metadata/pending_tag_write_service.dart';
 import 'core/permissions/folder_picker_service.dart';
 import 'core/providers/app_providers.dart';
 import 'core/storage/app_storage_guard.dart';
@@ -33,6 +35,10 @@ Future<void> main() async {
 
   final database = AppDatabase();
   await database.open();
+
+  // Trigger C (App Startup Fallback): flush any leftover pending tag writes
+  // before library scanning or playback restoration begins.
+  await PendingTagWriteService.flushAll(database);
 
   final audioHandler = await AuraAudioHandler.initIfSupported();
 
@@ -75,6 +81,22 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
   }
 
   @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    // Trigger B (App Exit / Window Close): release active player file handle
+    // and flush any remaining deferred tag writes before process exit.
+    try {
+      final ctrl = ref.read(playbackControllerProvider);
+      await ctrl.saveSessionNow();
+      await ctrl.stop();
+      if (Platform.isWindows) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      await PendingTagWriteService.flushAll(ref.read(appDatabaseProvider));
+    } catch (_) {}
+    return AppExitResponse.exit;
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(libraryProvider.notifier).onAppResumed();
@@ -82,6 +104,9 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       ref.read(playbackControllerProvider).saveSessionNow();
+      if (state == AppLifecycleState.detached) {
+        PendingTagWriteService.flushAll(ref.read(appDatabaseProvider));
+      }
     }
   }
 

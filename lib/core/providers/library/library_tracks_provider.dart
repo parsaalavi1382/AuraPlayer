@@ -11,7 +11,9 @@ import '../../artist_splitter.dart';
 import '../../audio/aura_audio_handler.dart';
 import '../../audio/playback_controller.dart';
 import '../../database/app_database.dart';
+import '../../metadata/embedded_metadata_writer.dart';
 import '../../metadata/metadata_scanner.dart';
+import '../../metadata/pending_tag_write_service.dart';
 import '../../permissions/folder_picker_service.dart';
 import '../../services/file_deletion_service.dart';
 import '../../storage/app_storage_guard.dart';
@@ -533,6 +535,143 @@ class LibraryNotifier extends Notifier<LibraryState> {
           );
     }
     return result;
+  }
+
+  /// Applies user-edited metadata and artwork immediately in SQLite and all
+  /// active UI providers (`isMetadataUserEdited: true`), then either writes
+  /// directly to the audio file on disk (when not currently playing) or
+  /// enqueues a persistent deferred write via [PendingTagWriteService] (when
+  /// currently playing) so playback and the queue are never interrupted.
+  Future<({bool success, bool deferred, String? error})> saveTrackMetadata({
+    required Track track,
+    required MetadataPatch patch,
+  }) async {
+    String? nextArtworkPath = track.artworkPath;
+    bool nextHasArt = track.hasEmbeddedArt;
+    String? persistedCoverFile = patch.coverFilePath;
+
+    if (patch.updateCover) {
+      if (patch.removeCover) {
+        nextArtworkPath = null;
+        nextHasArt = false;
+        persistedCoverFile = null;
+      } else if (patch.coverFilePath != null &&
+          File(patch.coverFilePath!).existsSync()) {
+        try {
+          final cacheDir = await _db.getArtworkCacheDirectory();
+          await Directory(cacheDir).create(recursive: true);
+          final ext = p.extension(patch.coverFilePath!).toLowerCase();
+          final safeExt = (ext == '.png' || ext == '.webp') ? ext : '.jpg';
+          final dest = File(
+            p.join(
+              cacheDir,
+              'edited_${DateTime.now().millisecondsSinceEpoch}_${track.path.hashCode.abs()}$safeExt',
+            ),
+          );
+          await File(patch.coverFilePath!).copy(dest.path);
+          nextArtworkPath = dest.path;
+          persistedCoverFile = dest.path;
+          nextHasArt = true;
+        } catch (_) {
+          nextArtworkPath = patch.coverFilePath;
+          nextHasArt = true;
+        }
+      }
+    }
+
+    final effectivePatch = MetadataPatch(
+      title: patch.title,
+      artists: patch.artists,
+      album: patch.album,
+      albumArtists: patch.albumArtists,
+      genres: patch.genres,
+      year: patch.year,
+      updateTrackNumber: patch.updateTrackNumber,
+      trackNumber: patch.trackNumber,
+      updateDiscNumber: patch.updateDiscNumber,
+      discNumber: patch.discNumber,
+      updateCover: patch.updateCover,
+      removeCover: patch.removeCover,
+      coverFilePath: persistedCoverFile,
+      coverMime: patch.coverMime,
+      updateEmbeddedLyrics: patch.updateEmbeddedLyrics,
+      embeddedLyrics: patch.embeddedLyrics,
+    );
+
+    final updatedTrack = track.copyWith(
+      title: patch.title ?? track.title,
+      artists: (patch.artists != null && patch.artists!.isNotEmpty)
+          ? patch.artists!
+          : track.artists,
+      album: patch.album ?? track.album,
+      albumArtists:
+          (patch.albumArtists != null && patch.albumArtists!.isNotEmpty)
+              ? patch.albumArtists!
+              : ((patch.artists != null && patch.artists!.isNotEmpty)
+                  ? patch.artists!
+                  : track.albumArtists),
+      genre: patch.genres != null ? patch.genres!.join('; ') : track.genre,
+      year: patch.year ?? track.year,
+      trackNumber: patch.updateTrackNumber
+          ? () => patch.trackNumber
+          : () => track.trackNumber,
+      discNumber: patch.updateDiscNumber
+          ? (patch.discNumber ?? 0)
+          : track.discNumber,
+      hasEmbeddedArt: nextHasArt,
+      artworkPath: () => nextArtworkPath,
+      isMetadataUserEdited: true,
+    );
+
+    // 1. Persist immediately in SQLite & refresh all reactive UI providers.
+    await _db.upsertTracks([updatedTrack]);
+    applyUpdatedTrack(updatedTrack);
+
+    // 2. Determine whether disk write must be deferred or executed immediately.
+    final activePath = ref.read(playbackStateProvider).currentTrackPath;
+    final isCurrentlyPlaying =
+        activePath != null && _pathsEqual(activePath, track.path);
+
+    if (!EmbeddedMetadataWriter.isSupportedPath(track.path)) {
+      return (
+        success: true,
+        deferred: false,
+        error:
+            'Updated in library (direct tag writing is not supported for ${p.extension(track.path)} files).',
+      );
+    }
+
+    if (isCurrentlyPlaying) {
+      await PendingTagWriteService.enqueue(_db, track.path, effectivePatch);
+      return (success: true, deferred: true, error: null);
+    }
+
+    markPathUpdating(track.path);
+    try {
+      await AppStorageGuard.runWithWriteAccess<void>(
+        action: (_) async {
+          EmbeddedMetadataWriter.write(File(track.path), effectivePatch);
+        },
+      );
+      try {
+        final stat = File(track.path).statSync();
+        final synced = updatedTrack.copyWith(
+          fileMtimeMs: () => stat.modified.millisecondsSinceEpoch,
+          fileSize: () => stat.size,
+        );
+        await _db.upsertTracks([synced]);
+        applyUpdatedTrack(synced);
+      } catch (_) {}
+      return (success: true, deferred: false, error: null);
+    } catch (e) {
+      return (
+        success: false,
+        deferred: false,
+        error: 'Updated in library, but could not write file tags: $e',
+      );
+    } finally {
+      unmarkPathUpdating(track.path);
+    }
   }
 
   void applyUpdatedTrack(Track updated) {

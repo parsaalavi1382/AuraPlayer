@@ -1,8 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
-
-import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 
 import '../../models/lyric_line.dart';
 import 'lyrics_storage_service.dart';
@@ -647,53 +644,51 @@ Future<ParsedLyrics?> _tryLoadLyricsFormat(
 
     case LyricsFormat.embedded:
       try {
-        final trackFile = File(trackPath);
-        if (await trackFile.exists() && await trackFile.length() >= 128) {
-          final meta = readMetadata(trackFile, getImage: false);
-          final raw = meta.lyrics?.trim() ?? '';
-          if (raw.isNotEmpty) {
-            if (raw.contains('<tt') && raw.contains('<p')) {
-              final ttml = parseTtml(raw);
-              if (ttml.isNotEmpty) {
-                return ParsedLyrics(
-                  lines: ttml,
-                  rawText: raw,
-                  isSynced: true,
-                  source: 'embedded',
-                );
-              }
-            }
-            if (raw.startsWith('{') || raw.startsWith('[')) {
-              final jsonLyrics = parseJsonLyrics(raw);
-              if (jsonLyrics.isNotEmpty) {
-                return ParsedLyrics(
-                  lines: jsonLyrics,
-                  rawText: raw,
-                  isSynced: true,
-                  source: 'embedded',
-                );
-              }
-            }
-            if (_bracketTimestampPattern.hasMatch(raw)) {
-              final synced = parseLrc(raw);
-              if (synced.isNotEmpty) {
-                return ParsedLyrics(
-                  lines: synced,
-                  rawText: raw,
-                  isSynced: true,
-                  source: 'embedded',
-                );
-              }
-            }
-            final plain = _plainTextLines(raw);
-            if (plain.isNotEmpty) {
+        final raw =
+            (await LyricsStorageService.readEmbeddedRaw(trackPath))?.trim() ??
+                '';
+        if (raw.isNotEmpty) {
+          if (raw.contains('<tt') && raw.contains('<p')) {
+            final ttml = parseTtml(raw);
+            if (ttml.isNotEmpty) {
               return ParsedLyrics(
-                lines: plain,
+                lines: ttml,
                 rawText: raw,
-                isSynced: false,
+                isSynced: true,
                 source: 'embedded',
               );
             }
+          }
+          if (raw.startsWith('{') || raw.startsWith('[')) {
+            final jsonLyrics = parseJsonLyrics(raw);
+            if (jsonLyrics.isNotEmpty) {
+              return ParsedLyrics(
+                lines: jsonLyrics,
+                rawText: raw,
+                isSynced: true,
+                source: 'embedded',
+              );
+            }
+          }
+          if (_bracketTimestampPattern.hasMatch(raw)) {
+            final synced = parseLrc(raw);
+            if (synced.isNotEmpty) {
+              return ParsedLyrics(
+                lines: synced,
+                rawText: raw,
+                isSynced: true,
+                source: 'embedded',
+              );
+            }
+          }
+          final plain = _plainTextLines(raw);
+          if (plain.isNotEmpty) {
+            return ParsedLyrics(
+              lines: plain,
+              rawText: raw,
+              isSynced: false,
+              source: 'embedded',
+            );
           }
         }
       } catch (_) {}
