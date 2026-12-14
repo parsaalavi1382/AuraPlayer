@@ -113,13 +113,36 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
   @override
   Widget build(BuildContext context) {
     final themeKey = ref.watch(libraryProvider.select((s) => s.settings.theme));
+    final palette = AuraPalette.byKey(themeKey);
+    final isLight = palette.brightness == Brightness.light;
+    final themeData = buildAuraTheme(themeKey);
+
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarContrastEnforced: false,
+      statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+      statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
+      systemNavigationBarIconBrightness:
+          isLight ? Brightness.dark : Brightness.light,
+    );
+
+    if (Platform.isAndroid || Platform.isIOS) {
+      SystemChrome.setSystemUIOverlayStyle(overlayStyle);
+    }
 
     return MaterialApp(
       navigatorKey: AppStorageGuard.rootNavigatorKey,
       title: 'AuraPlayer',
       debugShowCheckedModeBanner: false,
-      theme: buildAuraTheme(themeKey),
-      home: const MainShell(),
+      themeMode: isLight ? ThemeMode.light : ThemeMode.dark,
+      theme: themeData,
+      darkTheme: themeData,
+      home: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child: const MainShell(),
+      ),
     );
   }
 }

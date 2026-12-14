@@ -115,9 +115,30 @@ class _BlurredCoverBackdropState extends State<_BlurredCoverBackdrop> {
     });
   }
 
+  /// Standard Rec. 709 luminance-preserving saturation boost matrix.
+  static List<double> _saturationMatrix(double s) {
+    const lumR = 0.2126;
+    const lumG = 0.7152;
+    const lumB = 0.0722;
+    final inv = 1.0 - s;
+    final r = inv * lumR;
+    final g = inv * lumG;
+    final b = inv * lumB;
+    return <double>[
+      r + s, g, b, 0, 0,
+      r, g + s, b, 0, 0,
+      r, g, b + s, 0, 0,
+      0, 0, 0, 1, 0,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final bg = widget.bgColor;
+    final theme = Theme.of(context);
+    final isLight = theme.brightness == Brightness.light;
+    final surface = theme.colorScheme.surface;
+
     final Widget artChild = (_activeKey == 'no_artwork' || _activePath == null)
         ? ColoredBox(key: const ValueKey('no_artwork'), color: bg)
         : Image.file(
@@ -130,20 +151,52 @@ class _BlurredCoverBackdropState extends State<_BlurredCoverBackdrop> {
             errorBuilder: (_, _, _) => ColoredBox(color: bg),
           );
 
+    Widget blurredLayer = ImageFiltered(
+      imageFilter: ImageFilter.blur(sigmaX: 45, sigmaY: 45),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 600),
+        switchInCurve: Curves.easeInOut,
+        switchOutCurve: Curves.easeInOut,
+        child: artChild,
+      ),
+    );
+
+    if (isLight) {
+      blurredLayer = ColorFiltered(
+        key: const Key('light_player_saturation_filter'),
+        colorFilter: ColorFilter.matrix(_saturationMatrix(1.30)),
+        child: blurredLayer,
+      );
+    }
+
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 45, sigmaY: 45),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 600),
-              switchInCurve: Curves.easeInOut,
-              switchOutCurve: Curves.easeInOut,
-              child: artChild,
+          blurredLayer,
+          if (isLight) ...[
+            ColoredBox(
+              key: const Key('light_player_washout_scrim'),
+              color: bg.withValues(alpha: 0.42),
             ),
-          ),
-          ColoredBox(color: bg.withValues(alpha: 0.72)),
+            DecoratedBox(
+              key: const Key('light_player_readability_gradient'),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.42, 0.74, 1.0],
+                  colors: [
+                    Colors.transparent,
+                    Colors.transparent,
+                    surface.withValues(alpha: 0.52),
+                    surface.withValues(alpha: 0.72),
+                  ],
+                ),
+              ),
+            ),
+          ] else
+            ColoredBox(color: bg.withValues(alpha: 0.72)),
         ],
       ),
     );

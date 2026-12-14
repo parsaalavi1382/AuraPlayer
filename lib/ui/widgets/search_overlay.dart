@@ -233,13 +233,12 @@ class _CategorizedSearchResultsState
             enableHeroTransition: false,
           );
     } else {
-      final palette = context.auraColors;
       Navigator.of(context).push(
         PageRouteBuilder<void>(
           transitionDuration: const Duration(milliseconds: 320),
           reverseTransitionDuration: const Duration(milliseconds: 260),
           pageBuilder: (routeCtx, _, _) => Scaffold(
-            backgroundColor: palette.bg,
+            backgroundColor: routeCtx.auraColors.bg,
             body: AlbumDetailView(
               albumKey: album.albumKey,
               enableHeroTransition: false,
@@ -433,7 +432,7 @@ class _CategorizedSearchResultsState
                       reverseTransitionDuration:
                           const Duration(milliseconds: 260),
                       pageBuilder: (routeCtx, _, _) => Scaffold(
-                        backgroundColor: palette.bg,
+                        backgroundColor: routeCtx.auraColors.bg,
                         body: ArtistDetailView(
                           artistName: artist.name,
                           enableHeroTransition: false,
@@ -546,7 +545,7 @@ class _CategorizedSearchResultsState
                       reverseTransitionDuration:
                           const Duration(milliseconds: 260),
                       pageBuilder: (routeCtx, _, _) => Scaffold(
-                        backgroundColor: palette.bg,
+                        backgroundColor: routeCtx.auraColors.bg,
                         body: GenreDetailView(
                           genreName: genre.name,
                           enableHeroTransition: false,

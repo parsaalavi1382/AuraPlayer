@@ -96,7 +96,6 @@ class MobileShellLayout extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.auraColors;
     final isMultiSelect = ref.watch(
       trackSelectionProvider.select((s) => s.isActive),
     );
@@ -131,11 +130,12 @@ class MobileShellLayout extends ConsumerWidget {
             onGenerateRoute: (_) => PageRouteBuilder<void>(
               pageBuilder: (ctx, _, _) => Consumer(
                 builder: (innerCtx, innerRef, _) {
+                  final innerPalette = innerCtx.auraColors;
                   final locked = innerRef.watch(
                     trackSelectionProvider.select((s) => s.isActive),
                   );
                   return Scaffold(
-                    backgroundColor: palette.bg,
+                    backgroundColor: innerPalette.bg,
                     appBar: locked
                         ? const TrackSelectionBar()
                         : AppBar(
@@ -166,7 +166,7 @@ class MobileShellLayout extends ConsumerWidget {
                                 tooltip: 'Search',
                                 icon: Icon(
                                   Icons.search_rounded,
-                                  color: palette.textPrimary,
+                                  color: innerPalette.textPrimary,
                                 ),
                                 onPressed: () {
                                   Navigator.of(innerCtx).push(
@@ -181,13 +181,14 @@ class MobileShellLayout extends ConsumerWidget {
                                 tooltip: 'Settings',
                                 icon: Icon(
                                   Icons.settings_rounded,
-                                  color: palette.textPrimary,
+                                  color: innerPalette.textPrimary,
                                 ),
                                 onPressed: () {
                                   Navigator.of(innerCtx).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) => Scaffold(
-                                        backgroundColor: palette.bg,
+                                      builder: (settingsCtx) => Scaffold(
+                                        backgroundColor:
+                                            settingsCtx.auraColors.bg,
                                         appBar: AppBar(
                                           title: const Text('Settings'),
                                         ),

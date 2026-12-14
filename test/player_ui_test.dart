@@ -1,6 +1,7 @@
 import 'package:auraplayer/core/lyrics/lrc_parser.dart';
 import 'package:auraplayer/core/lyrics/stash_lyrics_motion.dart';
 import 'package:auraplayer/core/providers/app_providers.dart';
+import 'package:auraplayer/main.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/models/lyric_line.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
@@ -682,6 +683,93 @@ void main() {
 
         final reCollapsedRect = tester.getRect(containerFinder);
         expect(reCollapsedRect.height, closeTo(94.0, 1.0));
+      },
+    );
+
+    testWidgets(
+      'Mobile Light theme switching updates MaterialApp ThemeMode.light & Settings Scaffold live, and Light Player backdrop applies saturation boost + localized readability gradient',
+      (tester) async {
+        setTestViewport(tester, const Size(412, 915));
+        final db = await openTestDatabase();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              enableNativeAudioProvider.overrideWithValue(false),
+            ],
+            child: const AuraPlayerApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Starts in dark mode
+        final appBefore =
+            tester.widget<MaterialApp>(find.byType(MaterialApp));
+        expect(appBefore.themeMode, ThemeMode.dark);
+
+        // Open Mobile Settings and tap Light theme chip
+        await tester.tap(find.byKey(const Key('mobile_appbar_settings_button')));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.widgetWithText(ChoiceChip, 'Light'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Light'));
+        await tester.pumpAndSettle();
+
+        final appAfter = tester.widget<MaterialApp>(find.byType(MaterialApp));
+        expect(appAfter.themeMode, ThemeMode.light);
+
+        // Settings Scaffold background must immediately update to AuraPalette.light.bg
+        final scaffolds = tester.widgetList<Scaffold>(find.byType(Scaffold));
+        expect(
+          scaffolds.any((s) => s.backgroundColor == AuraPalette.light.bg),
+          isTrue,
+        );
+
+        // Verify AuraBlurredCoverBackdrop Light mode vs Dark mode layers
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAuraTheme('light'),
+            home: Scaffold(
+              body: AuraBlurredCoverBackdrop(
+                artworkPath: null,
+                bgColor: AuraPalette.light.bg,
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.byKey(const Key('light_player_saturation_filter')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('light_player_washout_scrim')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('light_player_readability_gradient')),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAuraTheme('dark'),
+            home: Scaffold(
+              body: AuraBlurredCoverBackdrop(
+                artworkPath: null,
+                bgColor: AuraPalette.dark.bg,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('light_player_saturation_filter')),
+          findsNothing,
+        );
       },
     );
   });
