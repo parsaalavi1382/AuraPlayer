@@ -14,7 +14,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
+import com.ryanheise.audioservice.AudioService
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -39,6 +41,9 @@ class MainActivity : AudioServiceActivity() {
         }
         "openSystemOutputSwitcher" -> {
           result.success(openSystemOutputSwitcher())
+        }
+        "dismissMediaNotification" -> {
+          result.success(dismissMediaNotification())
         }
         else -> result.notImplemented()
       }
@@ -114,6 +119,18 @@ class MainActivity : AudioServiceActivity() {
       deviceCallback = null
     }
     super.onDestroy()
+  }
+
+  private fun dismissMediaNotification(): Boolean {
+    return try {
+      val nm = NotificationManagerCompat.from(this)
+      nm.cancel(1124)
+      nm.cancelAll()
+      stopService(Intent(this, AudioService::class.java))
+      true
+    } catch (_: Throwable) {
+      false
+    }
   }
 
   private fun getOutputDevices(): List<Map<String, String>> {

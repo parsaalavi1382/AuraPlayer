@@ -281,8 +281,11 @@ extension PlaybackBackendBridge on PlaybackController {
   Future<void> _initMobileJustAudio(SavedPlayerState saved) async {
       // Configure pure music audio session on Android & iOS (avoiding voice
       // DSP filters on iOS and setting MUSIC/MEDIA attributes on Android).
+      // `androidWillPauseWhenDucked: false` ensures incoming notification
+      // sounds duck smoothly without pausing or stuttering playback.
+      AudioSession? session;
       try {
-        final session = await AudioSession.instance;
+        session = await AudioSession.instance;
         await session.configure(
           const AudioSessionConfiguration(
             avAudioSessionCategory: AVAudioSessionCategory.playback,
@@ -297,12 +300,14 @@ extension PlaybackBackendBridge on PlaybackController {
               usage: AndroidAudioUsage.media,
             ),
             androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
-            androidWillPauseWhenDucked: true,
+            androidWillPauseWhenDucked: false,
           ),
         );
       } catch (_) {}
 
       final player = AudioPlayer(
+        handleInterruptions: false,
+        handleAudioSessionActivation: false,
         audioLoadConfiguration: const AudioLoadConfiguration(
           androidLoadControl: AndroidLoadControl(
             minBufferDuration: Duration(seconds: 30),
@@ -320,6 +325,17 @@ extension PlaybackBackendBridge on PlaybackController {
       await player.setSpeed(1.0);
       await player.setVolume(saved.volume.clamp(0.0, 1.0));
       await _applyRepeatModeToPlayer(saved.repeatMode);
+
+      if (session != null) {
+        _subscriptions.add(
+          session.interruptionEventStream.listen(
+            (event) => unawaited(handleAudioInterruption(event)),
+          ),
+        );
+        _subscriptions.add(
+          session.becomingNoisyEventStream.listen((_) => unawaited(pause())),
+        );
+      }
 
       _subscriptions.add(
         player.playingStream.listen((playing) {
@@ -696,7 +712,8 @@ extension PlaybackBackendBridge on PlaybackController {
       if (reqId != _playRequestId || _disposed) return;
       await player.setVolume(targetVolume);
       if (autoPlay) {
-        unawaited(player.play());
+        unawaited(AudioSession.instance.then((s) => s.setActive(true)));
+      unawaited(player.play());
       } else {
         await player.pause();
       }
@@ -838,6 +855,7 @@ extension PlaybackBackendBridge on PlaybackController {
     }
 
     if (autoPlay && reqId == _playRequestId && !_disposed) {
+      unawaited(AudioSession.instance.then((s) => s.setActive(true)));
       unawaited(player.play());
     }
   }

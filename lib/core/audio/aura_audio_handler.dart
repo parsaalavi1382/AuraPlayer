@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Color;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:path/path.dart' as p;
@@ -12,10 +13,58 @@ import 'playback_controller.dart';
 /// (`audio_service_win`), macOS (Now Playing), and Linux (MPRIS).
 class AuraAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
+  static const String kActionToggleShuffle = 'toggle_shuffle';
+  static const String kActionCycleRepeat = 'cycle_repeat';
+
   PlaybackController? _controller;
+  Color? _notificationColor;
+
+  Color? get notificationColor => _notificationColor;
 
   void attachController(PlaybackController controller) {
     _controller = controller;
+  }
+
+  /// Tracks the active theme accent color (used at init for
+  /// `AudioServiceConfig.notificationColor` and kept in sync on theme changes).
+  void updateNotificationColor(Color color) {
+    _notificationColor = color;
+  }
+
+  /// Builds the 5-button Android MediaStyle control list in exact order:
+  /// `[0: Shuffle, 1: Previous, 2: Play/Pause, 3: Next, 4: Repeat]`.
+  static List<MediaControl> buildControls({
+    required bool isPlaying,
+    required bool shuffleEnabled,
+    required AuraRepeatMode repeatMode,
+  }) {
+    final repeatIcon = switch (repeatMode) {
+      AuraRepeatMode.off => 'drawable/ic_repeat_off',
+      AuraRepeatMode.all => 'drawable/ic_repeat_all',
+      AuraRepeatMode.one => 'drawable/ic_repeat_one',
+    };
+    final repeatLabel = switch (repeatMode) {
+      AuraRepeatMode.off => 'Repeat Off',
+      AuraRepeatMode.all => 'Repeat All',
+      AuraRepeatMode.one => 'Repeat One',
+    };
+    return [
+      MediaControl.custom(
+        androidIcon: shuffleEnabled
+            ? 'drawable/ic_shuffle_on'
+            : 'drawable/ic_shuffle_off',
+        label: shuffleEnabled ? 'Shuffle On' : 'Shuffle Off',
+        name: kActionToggleShuffle,
+      ),
+      MediaControl.skipToPrevious,
+      if (isPlaying) MediaControl.pause else MediaControl.play,
+      MediaControl.skipToNext,
+      MediaControl.custom(
+        androidIcon: repeatIcon,
+        label: repeatLabel,
+        name: kActionCycleRepeat,
+      ),
+    ];
   }
 
   /// Resolves a verified `file://` [Uri] for local album artwork so Android
@@ -92,12 +141,11 @@ class AuraAudioHandler extends BaseAudioHandler
 
     playbackState.add(
       PlaybackState(
-        controls: [
-          MediaControl.skipToPrevious,
-          if (isPlaying) MediaControl.pause else MediaControl.play,
-          MediaControl.skipToNext,
-          MediaControl.stop,
-        ],
+        controls: buildControls(
+          isPlaying: isPlaying,
+          shuffleEnabled: shuffleEnabled,
+          repeatMode: repeatMode,
+        ),
         systemActions: const {
           MediaAction.play,
           MediaAction.pause,
@@ -108,8 +156,10 @@ class AuraAudioHandler extends BaseAudioHandler
           MediaAction.seek,
           MediaAction.seekForward,
           MediaAction.seekBackward,
+          MediaAction.setShuffleMode,
+          MediaAction.setRepeatMode,
         },
-        androidCompactActionIndices: const [0, 1, 2],
+        androidCompactActionIndices: const [1, 2, 3],
         processingState: resolvedProcessingState,
         playing: isPlaying,
         updatePosition: position,
@@ -129,6 +179,23 @@ class AuraAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> pause() async => _controller?.pause();
+
+  @override
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    switch (name) {
+      case kActionToggleShuffle:
+        await _controller?.toggleShuffle();
+        return null;
+      case kActionCycleRepeat:
+        await _controller?.cycleRepeatMode();
+        return null;
+      default:
+        return super.customAction(name, extras);
+    }
+  }
 
   @override
   Future<void> stop() async {
@@ -191,23 +258,31 @@ class AuraAudioHandler extends BaseAudioHandler
 
   /// Safely initializes `AudioService` across all 5 target platforms
   /// (Android, iOS, Windows via `audio_service_win`, macOS, and Linux MPRIS).
-  static Future<AuraAudioHandler?> initIfSupported() async {
+  static Future<AuraAudioHandler?> initIfSupported({
+    Color? notificationColor,
+  }) async {
     try {
-      return await AudioService.init(
+      final handler = await AudioService.init(
         builder: AuraAudioHandler.new,
-        config: const AudioServiceConfig(
+        config: AudioServiceConfig(
           androidNotificationChannelId: 'com.example.auraplayer.channel.audio',
           androidNotificationChannelName: 'AuraPlayer Playback',
           androidNotificationChannelDescription:
               'Music playback controls and active track information',
-          androidNotificationIcon: 'mipmap/ic_launcher',
+          androidNotificationIcon: 'drawable/ic_notification',
+          notificationColor: notificationColor,
           androidNotificationClickStartsActivity: true,
-          androidNotificationOngoing: true,
-          androidStopForegroundOnPause: true,
+          androidResumeOnClick: false,
+          androidNotificationOngoing: false,
+          androidStopForegroundOnPause: false,
           artDownscaleWidth: 512,
           artDownscaleHeight: 512,
         ),
       );
+      if (notificationColor != null) {
+        handler.updateNotificationColor(notificationColor);
+      }
+      return handler;
     } catch (_) {
       return null;
     }

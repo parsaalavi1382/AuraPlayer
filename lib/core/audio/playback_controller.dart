@@ -175,6 +175,14 @@ class PlaybackController {
 
   bool _isRecoveringMissing = false;
 
+  bool _isDucked = false;
+
+  bool _pausedByTransientInterruption = false;
+
+  double? _preDuckVolume;
+
+  bool get isDucked => _isDucked;
+
   Future<bool> Function(String path)? _fileExistsOverride;
 
   Future<void> Function(String trackPath, {required bool autoPlay})?
@@ -444,11 +452,16 @@ class PlaybackController {
     if (player.processingState == ProcessingState.completed) {
       await player.seek(Duration.zero, index: 0);
     }
+    _pausedByTransientInterruption = false;
+    unawaited(AudioSession.instance.then((s) => s.setActive(true)));
     unawaited(player.play());
     _syncAudioHandler();
   }
 
-  Future<void> pause() async {
+  Future<void> pause({bool fromTransientInterruption = false}) async {
+    if (!fromTransientInterruption) {
+      _pausedByTransientInterruption = false;
+    }
     final mkPlayer = _mkPlayer;
     if (mkPlayer != null) {
       await mkPlayer.pause();
@@ -458,6 +471,55 @@ class PlaybackController {
       _updateSnapshot(_snapshot.copyWith(isPlaying: false));
     }
     await _persistSession();
+  }
+
+  /// Handles OS audio focus interruptions from `audio_session`:
+  /// - `duck`: lowers player volume smoothly (35%) without ever pausing, and
+  ///   restores full volume when the notification ends.
+  /// - `pause`: pauses for transient interruptions (e.g. phone calls) and
+  ///   auto-resumes only if this interruption caused the pause.
+  /// - `unknown`: pauses for permanent focus loss (e.g. another media app) and
+  ///   never auto-resumes.
+  Future<void> handleAudioInterruption(AudioInterruptionEvent event) async {
+    if (_disposed) return;
+    if (event.begin) {
+      switch (event.type) {
+        case AudioInterruptionType.duck:
+          if (!_isDucked) {
+            _preDuckVolume = _snapshot.volume;
+            _isDucked = true;
+          }
+          final ducked =
+              ((_preDuckVolume ?? _snapshot.volume) * 0.35).clamp(0.0, 1.0);
+          unawaited(_player?.setVolume(ducked));
+        case AudioInterruptionType.pause:
+          if (_snapshot.isPlaying) {
+            _pausedByTransientInterruption = true;
+            await pause(fromTransientInterruption: true);
+          }
+        case AudioInterruptionType.unknown:
+          _pausedByTransientInterruption = false;
+          if (_snapshot.isPlaying) {
+            await pause();
+          }
+      }
+    } else {
+      switch (event.type) {
+        case AudioInterruptionType.duck:
+          final restored =
+              (_preDuckVolume ?? _snapshot.volume).clamp(0.0, 1.0);
+          _isDucked = false;
+          _preDuckVolume = null;
+          unawaited(_player?.setVolume(restored));
+        case AudioInterruptionType.pause:
+          if (_pausedByTransientInterruption) {
+            _pausedByTransientInterruption = false;
+            await play();
+          }
+        case AudioInterruptionType.unknown:
+          _pausedByTransientInterruption = false;
+      }
+    }
   }
 
   Future<void> togglePlayPause() async {
@@ -514,10 +576,14 @@ class PlaybackController {
       _snapshot.copyWith(volume: v, isMuted: v == 0.0),
     );
     // Apply volume immediately without waiting for DB persistence.
+    if (_isDucked) {
+      _preDuckVolume = v;
+    }
+    final appliedMobileVolume = _isDucked ? (v * 0.35).clamp(0.0, 1.0) : v;
     if (_mkPlayer != null) {
       unawaited(_mkPlayer!.setVolume(v * 100.0));
     } else {
-      unawaited(_player?.setVolume(v));
+      unawaited(_player?.setVolume(appliedMobileVolume));
     }
     unawaited(_persistSession());
   }

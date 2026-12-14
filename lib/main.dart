@@ -40,7 +40,11 @@ Future<void> main() async {
   // before library scanning or playback restoration begins.
   await PendingTagWriteService.flushAll(database);
 
-  final audioHandler = await AuraAudioHandler.initIfSupported();
+  final initialSettings = await database.loadSettings();
+  final initialPalette = AuraPalette.byKey(initialSettings.theme);
+  final audioHandler = await AuraAudioHandler.initIfSupported(
+    notificationColor: initialPalette.accent,
+  );
 
   runApp(
     ProviderScope(
@@ -124,13 +128,15 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
       systemNavigationBarContrastEnforced: false,
       statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
       statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
-      systemNavigationBarIconBrightness:
-          isLight ? Brightness.dark : Brightness.light,
+      systemNavigationBarIconBrightness: isLight
+          ? Brightness.dark
+          : Brightness.light,
     );
 
     if (Platform.isAndroid || Platform.isIOS) {
       SystemChrome.setSystemUIOverlayStyle(overlayStyle);
     }
+    ref.read(auraAudioHandlerProvider)?.updateNotificationColor(palette.accent);
 
     return MaterialApp(
       navigatorKey: AppStorageGuard.rootNavigatorKey,

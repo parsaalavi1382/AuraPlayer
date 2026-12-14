@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:auraplayer/core/audio/aura_audio_handler.dart';
 import 'package:auraplayer/core/audio/os_media_controls.dart';
 import 'package:auraplayer/core/database/app_database.dart';
@@ -48,7 +50,7 @@ void main() {
           queueIndex: 0,
         );
         expect(handler.playbackState.value.playing, isTrue);
-        expect(handler.playbackState.value.androidCompactActionIndices, [0, 1, 2]);
+        expect(handler.playbackState.value.androidCompactActionIndices, [1, 2, 3]);
       } finally {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);
@@ -637,6 +639,178 @@ void main() {
         await db.saveSettings(initial.copyWith(exclusiveAudioMode: true));
         final reloaded = await db.loadSettings();
         expect(reloaded.exclusiveAudioMode, isTrue);
+      },
+    );
+
+    test(
+      'AuraAudioHandler exposes 5-button MediaStyle layout [Shuffle, Prev, Play/Pause, Next, Repeat], compact indices [1,2,3], and state-synced custom actions',
+      () async {
+        sqfliteFfiInit();
+        final db = AppDatabase();
+        await db.open(
+          overridePath: inMemoryDatabasePath,
+          customFactory: databaseFactoryFfiNoIsolate,
+        );
+        addTearDown(db.close);
+
+        final tempDir =
+            await Directory.systemTemp.createTemp('aura_handler_controls_');
+        addTearDown(() async {
+          if (await tempDir.exists()) await tempDir.delete(recursive: true);
+        });
+        final trackFile = File('${tempDir.path}/song.flac')
+          ..writeAsBytesSync([0x66, 0x4C, 0x61, 0x43]);
+        final track = Track(
+          path: trackFile.path,
+          title: 'Song',
+          artists: const ['Artist'],
+          album: 'Album',
+        );
+        await db.upsertTracks([track]);
+
+        final handler = AuraAudioHandler();
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            auraAudioHandlerProvider.overrideWithValue(handler),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final ctrl = container.read(playbackControllerProvider);
+        await ctrl.playAll([track.path], startTrackPath: track.path);
+
+        // Verify exact 5-button order and compact indices [1, 2, 3]
+        final state1 = handler.playbackState.value;
+        expect(state1.controls.length, 5);
+        expect(state1.controls[0].androidIcon, 'drawable/ic_shuffle_off');
+        expect(state1.controls[1], MediaControl.skipToPrevious);
+        expect(state1.controls[2], MediaControl.pause);
+        expect(state1.controls[3], MediaControl.skipToNext);
+        expect(state1.controls[4].androidIcon, 'drawable/ic_repeat_off');
+        expect(state1.androidCompactActionIndices, const [1, 2, 3]);
+
+        // Tapping Shuffle custom action toggles shuffle ON and updates icon
+        await handler.customAction(AuraAudioHandler.kActionToggleShuffle);
+        expect(ctrl.state.shuffle, isTrue);
+        expect(
+          handler.playbackState.value.controls[0].androidIcon,
+          'drawable/ic_shuffle_on',
+        );
+
+        // Tapping Repeat custom action cycles off -> all -> one -> off
+        await handler.customAction(AuraAudioHandler.kActionCycleRepeat);
+        expect(ctrl.state.repeatMode, AuraRepeatMode.all);
+        expect(
+          handler.playbackState.value.controls[4].androidIcon,
+          'drawable/ic_repeat_all',
+        );
+
+        await handler.customAction(AuraAudioHandler.kActionCycleRepeat);
+        expect(ctrl.state.repeatMode, AuraRepeatMode.one);
+        expect(
+          handler.playbackState.value.controls[4].androidIcon,
+          'drawable/ic_repeat_one',
+        );
+
+        await handler.customAction(AuraAudioHandler.kActionCycleRepeat);
+        expect(ctrl.state.repeatMode, AuraRepeatMode.off);
+        expect(
+          handler.playbackState.value.controls[4].androidIcon,
+          'drawable/ic_repeat_off',
+        );
+
+        // Verify required Android vector drawables & notification icon exist
+        for (final name in [
+          'ic_shuffle_off.xml',
+          'ic_shuffle_on.xml',
+          'ic_repeat_off.xml',
+          'ic_repeat_all.xml',
+          'ic_repeat_one.xml',
+          'ic_notification.png',
+        ]) {
+          expect(
+            File('android/app/src/main/res/drawable/$name').existsSync(),
+            isTrue,
+            reason: 'Missing Android drawable $name',
+          );
+        }
+      },
+    );
+
+    test(
+      'Audio Focus interruptions duck without pausing, auto-resume transient pause, and stay paused on permanent loss',
+      () async {
+        sqfliteFfiInit();
+        final db = AppDatabase();
+        await db.open(
+          overridePath: inMemoryDatabasePath,
+          customFactory: databaseFactoryFfiNoIsolate,
+        );
+        addTearDown(db.close);
+
+        final tempDir =
+            await Directory.systemTemp.createTemp('aura_focus_test_');
+        addTearDown(() async {
+          if (await tempDir.exists()) await tempDir.delete(recursive: true);
+        });
+        final trackFile = File('${tempDir.path}/focus_test.flac')
+          ..writeAsBytesSync([0x66, 0x4C, 0x61, 0x43]);
+        final t1 = Track(
+          path: trackFile.path,
+          title: 'Focus Track',
+          artists: const ['Artist'],
+          album: 'Album',
+        );
+        await db.upsertTracks([t1]);
+
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final ctrl = container.read(playbackControllerProvider);
+        await ctrl.playAll([t1.path], startTrackPath: t1.path);
+        expect(ctrl.state.isPlaying, isTrue);
+
+        // 1. Incoming notification (duck) -> NEVER pauses, sets isDucked true then false
+        await ctrl.handleAudioInterruption(
+          AudioInterruptionEvent(true, AudioInterruptionType.duck),
+        );
+        expect(ctrl.state.isPlaying, isTrue);
+        expect(ctrl.isDucked, isTrue);
+
+        await ctrl.handleAudioInterruption(
+          AudioInterruptionEvent(false, AudioInterruptionType.duck),
+        );
+        expect(ctrl.state.isPlaying, isTrue);
+        expect(ctrl.isDucked, isFalse);
+
+        // 2. Transient interruption (pause, e.g. phone call) -> pauses & auto-resumes
+        await ctrl.handleAudioInterruption(
+          AudioInterruptionEvent(true, AudioInterruptionType.pause),
+        );
+        expect(ctrl.state.isPlaying, isFalse);
+
+        await ctrl.handleAudioInterruption(
+          AudioInterruptionEvent(false, AudioInterruptionType.pause),
+        );
+        expect(ctrl.state.isPlaying, isTrue);
+
+        // 3. Permanent focus loss (unknown, e.g. another media app) -> pauses & does NOT auto-resume
+        await ctrl.handleAudioInterruption(
+          AudioInterruptionEvent(true, AudioInterruptionType.unknown),
+        );
+        expect(ctrl.state.isPlaying, isFalse);
+
+        await ctrl.handleAudioInterruption(
+          AudioInterruptionEvent(false, AudioInterruptionType.unknown),
+        );
+        expect(ctrl.state.isPlaying, isFalse);
       },
     );
   });

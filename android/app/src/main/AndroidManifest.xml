@@ -45,6 +45,7 @@
         <!-- audio_service foreground media playback service -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"
+            android:icon="@drawable/ic_notification"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true"
             tools:ignore="Instantiatable">
