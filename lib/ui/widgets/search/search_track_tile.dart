@@ -91,9 +91,7 @@ class _SearchTrackTileState extends ConsumerState<SearchTrackTile> {
     final selNotifier = ref.read(trackSelectionProvider.notifier);
     final bgColor = widget.isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
-        : (widget.isCurrent
-            ? palette.surfaceSelected
-            : (_hovered ? palette.surfaceHover : Colors.transparent));
+        : (_hovered ? palette.surfaceHover : Colors.transparent);
 
     final heartButton = AuraFavoriteHeartButton(
       key: ValueKey('search_track_heart_${widget.track.path}'),
@@ -167,10 +165,11 @@ class _SearchTrackTileState extends ConsumerState<SearchTrackTile> {
                     track: widget.track,
                     size: 42,
                     borderRadius: 6,
-                    isPlayingOverlay: widget.isPlaying,
+                    isPlayingOverlay: widget.isCurrent,
+                    isPlaying: widget.isPlaying,
                     isHoverPlayOverlay: widget.isDesktop &&
                         _hovered &&
-                        !widget.isPlaying &&
+                        !widget.isCurrent &&
                         !widget.isMultiSelectMode,
                   ),
                 ),

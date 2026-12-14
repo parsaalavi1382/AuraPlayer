@@ -106,13 +106,11 @@ class _DesktopPlaylistTrackRowState
 
     final bgColor = widget.isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
-        : (widget.isCurrent
-            ? palette.surfaceSelected
-            : (widget.isFocused
-                ? palette.surfaceHover
-                : (_hovered
-                    ? palette.surfaceHover.withValues(alpha: 0.7)
-                    : Colors.transparent)));
+        : (widget.isFocused
+            ? palette.surfaceHover
+            : (_hovered
+                ? palette.surfaceHover.withValues(alpha: 0.7)
+                : Colors.transparent));
 
     return Material(
       color: bgColor,
@@ -177,9 +175,10 @@ class _DesktopPlaylistTrackRowState
                           track: widget.track,
                           size: kDesktopTrackThumbnailSize,
                           borderRadius: kDesktopTrackThumbnailRadius,
-                          isPlayingOverlay: widget.isPlaying,
+                          isPlayingOverlay: widget.isCurrent,
+                          isPlaying: widget.isPlaying,
                           isHoverPlayOverlay: _hovered &&
-                              !widget.isPlaying &&
+                              !widget.isCurrent &&
                               !widget.isMultiSelectMode,
                         ),
                       ),
@@ -373,7 +372,7 @@ class MobilePlaylistTrackRow extends ConsumerWidget {
         : (isCurrent ? palette.accent : palette.textPrimary);
     final bgColor = isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
-        : (isCurrent ? palette.surfaceSelected : Colors.transparent);
+        : Colors.transparent;
 
     return Material(
       color: bgColor,
@@ -408,7 +407,8 @@ class MobilePlaylistTrackRow extends ConsumerWidget {
                   track: track,
                   size: 44,
                   borderRadius: 6,
-                  isPlayingOverlay: isPlaying,
+                  isPlayingOverlay: isCurrent,
+                  isPlaying: isPlaying,
                 ),
                 const SizedBox(width: 12),
                 Expanded(

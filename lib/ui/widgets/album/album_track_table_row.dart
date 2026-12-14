@@ -130,8 +130,12 @@ class _DesktopAlbumTrackRowState extends ConsumerState<DesktopAlbumTrackRow> {
 
   Widget _buildNumberColumn(AuraPalette palette) {
     Widget indicator;
-    if (widget.isPlaying) {
-      indicator = PlayingEqualizerBars(color: palette.accent, size: 15);
+    if (widget.isCurrent) {
+      indicator = PlayingEqualizerBars(
+        color: palette.accent,
+        size: 15,
+        isPlaying: widget.isPlaying,
+      );
     } else if (_hovered && !widget.isMultiSelectMode) {
       indicator = Padding(
         padding: const EdgeInsets.all(2),
@@ -262,13 +266,11 @@ class _DesktopAlbumTrackRowState extends ConsumerState<DesktopAlbumTrackRow> {
 
     final bgColor = widget.isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
-        : (widget.isCurrent
-            ? palette.surfaceSelected
-            : (widget.isFocused
-                ? palette.surfaceHover
-                : (_hovered
-                    ? palette.surfaceHover.withValues(alpha: 0.7)
-                    : Colors.transparent)));
+        : (widget.isFocused
+            ? palette.surfaceHover
+            : (_hovered
+                ? palette.surfaceHover.withValues(alpha: 0.7)
+                : Colors.transparent));
 
     return MouseRegion(
       cursor: widget.isMultiSelectMode

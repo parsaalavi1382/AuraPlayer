@@ -24,6 +24,7 @@ class ArtworkWidget extends ConsumerWidget {
   final double size;
   final double borderRadius;
   final bool isPlayingOverlay;
+  final bool isPlaying;
   final bool isHoverPlayOverlay;
   final int? cacheWidthOverride;
 
@@ -33,6 +34,7 @@ class ArtworkWidget extends ConsumerWidget {
     this.size = 44,
     this.borderRadius = 8,
     this.isPlayingOverlay = false,
+    this.isPlaying = true,
     this.isHoverPlayOverlay = false,
     this.cacheWidthOverride,
   });
@@ -97,12 +99,16 @@ class ArtworkWidget extends ConsumerWidget {
           children: [
             artChild,
             if (isPlayingOverlay)
-              ColoredBox(
-                color: Colors.black.withValues(alpha: 0.48),
-                child: Center(
-                  child: PlayingEqualizerBars(
-                    color: palette.accent,
-                    size: (size * 0.42).clamp(14.0, 26.0),
+              BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 1.5, sigmaY: 1.5),
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.48),
+                  child: Center(
+                    child: PlayingEqualizerBars(
+                      color: palette.accent,
+                      size: (size * 0.42).clamp(14.0, 26.0),
+                      isPlaying: isPlaying,
+                    ),
                   ),
                 ),
               )
@@ -217,11 +223,13 @@ class _VinylDiscPainter extends CustomPainter {
 class PlayingEqualizerBars extends StatefulWidget {
   final Color color;
   final double size;
+  final bool isPlaying;
 
   const PlayingEqualizerBars({
     super.key,
     required this.color,
     required this.size,
+    this.isPlaying = true,
   });
 
   @override
@@ -229,25 +237,66 @@ class PlayingEqualizerBars extends StatefulWidget {
 }
 
 class _PlayingEqualizerBarsState extends State<PlayingEqualizerBars>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
+    with TickerProviderStateMixin {
+  late final AnimationController _waveController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 750),
-  )..repeat();
+  );
+
+  late final AnimationController _amplitudeController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: widget.isPlaying ? 1.0 : 0.0,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _amplitudeController.addStatusListener(_onAmplitudeStatus);
+    if (widget.isPlaying) {
+      _waveController.repeat();
+    }
+  }
+
+  void _onAmplitudeStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.isPlaying) {
+      _waveController.stop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayingEqualizerBars oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isPlaying != widget.isPlaying) {
+      if (widget.isPlaying) {
+        if (!_waveController.isAnimating) {
+          _waveController.repeat();
+        }
+        _amplitudeController.forward();
+      } else {
+        _amplitudeController.reverse();
+      }
+    }
+  }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _amplitudeController.removeStatusListener(_onAmplitudeStatus);
+    _waveController.dispose();
+    _amplitudeController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _controller,
+      animation: Listenable.merge([_waveController, _amplitudeController]),
       builder: (context, _) {
-        final phase = _controller.value * 2 * math.pi;
+        final phase = _waveController.value * 2 * math.pi;
+        final amplitude =
+            Curves.easeOutCubic.transform(_amplitudeController.value);
         final barWidth = (widget.size / 5).clamp(2.5, 5.0);
+        const restingFactor = 0.20;
         return SizedBox(
           width: widget.size,
           height: widget.size,
@@ -255,8 +304,10 @@ class _PlayingEqualizerBarsState extends State<PlayingEqualizerBars>
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: List.generate(3, (index) {
-              final factor =
+              final waveFactor =
                   0.32 + 0.68 * (0.5 + 0.5 * math.sin(phase + index * 1.35));
+              final factor =
+                  ui.lerpDouble(restingFactor, waveFactor, amplitude)!;
               return Container(
                 width: barWidth,
                 height: widget.size * factor,

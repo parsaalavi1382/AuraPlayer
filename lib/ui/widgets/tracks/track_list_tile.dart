@@ -70,13 +70,11 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
 
     final bgColor = widget.isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
-        : (widget.isCurrent
-            ? palette.surfaceSelected
-            : (widget.isSelected
-                ? palette.surfaceHover
-                : (_rowHovered
-                    ? palette.surfaceHover.withValues(alpha: 0.7)
-                    : Colors.transparent)));
+        : (widget.isSelected
+            ? palette.surfaceHover
+            : (_rowHovered
+                ? palette.surfaceHover.withValues(alpha: 0.7)
+                : Colors.transparent));
 
     return MouseRegion(
       cursor: widget.isMultiSelectMode
@@ -111,7 +109,8 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
                           track: widget.track,
                           size: kDesktopTrackThumbnailSize,
                           borderRadius: kDesktopTrackThumbnailRadius,
-                          isPlayingOverlay: widget.isPlaying,
+                          isPlayingOverlay: widget.isCurrent,
+                          isPlaying: widget.isPlaying,
                           isHoverPlayOverlay:
                               !widget.isMultiSelectMode && _rowHovered,
                         ),
@@ -252,7 +251,7 @@ class _MobileTrackRowTile extends ConsumerWidget {
 
     final rowBg = isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
-        : (isCurrent ? palette.surfaceSelected : Colors.transparent);
+        : Colors.transparent;
 
     return Material(
       color: rowBg,
@@ -267,7 +266,8 @@ class _MobileTrackRowTile extends ConsumerWidget {
                 track: track,
                 size: 46,
                 borderRadius: 6,
-                isPlayingOverlay: isPlaying,
+                isPlayingOverlay: isCurrent,
+                isPlaying: isPlaying,
               ),
               const SizedBox(width: 12),
               Expanded(

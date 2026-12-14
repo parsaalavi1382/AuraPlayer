@@ -110,7 +110,7 @@ class _MobileAlbumTrackRow extends ConsumerWidget {
 
     final bgColor = isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
-        : (isCurrent ? palette.surfaceSelected : Colors.transparent);
+        : Colors.transparent;
 
     return Material(
       color: bgColor,
@@ -124,10 +124,11 @@ class _MobileAlbumTrackRow extends ConsumerWidget {
               SizedBox(
                 width: 30,
                 child: Center(
-                  child: isPlaying
+                  child: isCurrent
                       ? PlayingEqualizerBars(
                           color: palette.accent,
                           size: 15,
+                          isPlaying: isPlaying,
                         )
                       : Text(
                           track.trackNumber != null

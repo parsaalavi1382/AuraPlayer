@@ -49,7 +49,7 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final showEq = widget.isCurrent && widget.isPlaying;
+    final showEq = widget.isCurrent;
     final showHoverPlay = _isDesktop && _hovered && !showEq;
 
     final cover = ArtworkWidget(
@@ -57,6 +57,7 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
       size: 36,
       borderRadius: 6,
       isPlayingOverlay: showEq,
+      isPlaying: widget.isPlaying,
       isHoverPlayOverlay: showHoverPlay,
     );
 
