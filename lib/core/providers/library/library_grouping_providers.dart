@@ -58,6 +58,7 @@ final albumGroupsProvider = Provider<List<AlbumGroup>>((ref) {
 /// persistent Artists tab sort field & direction.
 final artistGroupsProvider = Provider<List<ArtistGroup>>((ref) {
   final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
+  final artistCovers = ref.watch(libraryProvider.select((s) => s.artistCovers));
   final activeSeparators = ref.watch(
     libraryProvider.select((s) => s.settings.activeSeparators),
   );
@@ -67,7 +68,11 @@ final artistGroupsProvider = Provider<List<ArtistGroup>>((ref) {
   final sortAscending = ref.watch(
     libraryProvider.select((s) => s.settings.artistSortAscending),
   );
-  final artists = buildArtistGroups(tracks, activeSeparators: activeSeparators);
+  final artists = buildArtistGroups(
+    tracks,
+    activeSeparators: activeSeparators,
+    artistCovers: artistCovers,
+  );
   sortArtistGroups(artists, sortField: sortField, sortAscending: sortAscending);
   return artists;
 });

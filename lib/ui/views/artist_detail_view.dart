@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +14,7 @@ import '../widgets/detail/detail_action_pills.dart';
 import '../widgets/detail/detail_album_collection.dart';
 import '../widgets/detail/detail_page_scaffold.dart';
 import '../widgets/fast_scroll_bar.dart';
+import '../widgets/metadata/artist_cover_editor_modal.dart';
 import '../widgets/selection_action_bar.dart';
 
 /// Dedicated, modular Artist Detail page built directly on `DetailPageScaffold`:
@@ -154,6 +157,10 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
 
     final AlbumGroup? firstAlbum =
         ref.watch(artistRepresentativeAlbumProvider(targetKey));
+    final hasValidCustomCover = resolvedArtist.customCoverPath != null &&
+        resolvedArtist.customCoverPath!.isNotEmpty &&
+        File(resolvedArtist.customCoverPath!).existsSync();
+    final hasAmbientSource = hasValidCustomCover || firstAlbum != null;
     final sortedResult = ref.watch(
       sortedArtistTracksProvider((
         entityKey: targetKey,
@@ -171,7 +178,7 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
     return DetailPageScaffold(
       routeId: 'artist:$targetKey',
       title: resolvedArtist.name,
-      ambientColor: firstAlbum == null
+      ambientColor: !hasAmbientSource
           ? Colors.transparent
           : (_ambientTint ?? palette.accent),
       desktopTopInset: widget.topInset,
@@ -218,6 +225,11 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
         enableHeroTransition: widget.enableHeroTransition,
         onPlayArtist: () => _playArtist(sortedTracks, shuffle: false),
         onShuffleArtist: () => _playArtist(sortedTracks, shuffle: true),
+        onEditCover: () => showArtistCoverEditorModal(
+          context,
+          artist: resolvedArtist,
+          firstOwnAlbumWithArt: firstAlbum,
+        ),
         onAmbientColorResolved: (color) {
           if (_ambientTint != color && mounted) {
             setState(() => _ambientTint = color);

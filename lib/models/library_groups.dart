@@ -85,10 +85,15 @@ class ArtistGroup {
   /// by earliest library addition timestamp (`fileMtimeMs` ascending).
   final List<Track> collageArtworkTracks;
 
+  /// Optional user-selected custom artist cover path persisted in SQLite
+  /// `artist_metadata` (takes Priority 1 over own album covers and monogram).
+  final String? customCoverPath;
+
   const ArtistGroup({
     required this.name,
     required this.tracks,
     this.collageArtworkTracks = const [],
+    this.customCoverPath,
   });
 
   int get trackCount => tracks.length;
@@ -96,7 +101,11 @@ class ArtistGroup {
   double get totalDuration => _artistDurationCache[this] ??=
       tracks.fold<double>(0.0, (sum, track) => sum + track.duration);
 
+  bool get hasCustomCover =>
+      customCoverPath != null && customCoverPath!.isNotEmpty;
+
   String? get representativeArtworkPath {
+    if (hasCustomCover) return customCoverPath;
     for (final track in collageArtworkTracks) {
       if (track.artworkPath != null && track.artworkPath!.isNotEmpty) {
         return track.artworkPath;
@@ -272,6 +281,7 @@ List<String> resolveTrackGenres(
 List<ArtistGroup> buildArtistGroups(
   List<Track> tracks, {
   List<String> activeSeparators = kDefaultArtistSeparators,
+  Map<String, String> artistCovers = const {},
 }) {
   final grouped = <String, List<Track>>{};
   final seenPathsByArtist = <String, Set<String>>{};
@@ -379,6 +389,7 @@ List<ArtistGroup> buildArtistGroups(
       name: canonicalNames[e.key]!,
       tracks: e.value,
       collageArtworkTracks: eligible.take(4).map((x) => x.$3).toList(),
+      customCoverPath: artistCovers[e.key],
     );
   }).toList();
 

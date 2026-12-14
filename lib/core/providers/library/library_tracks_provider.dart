@@ -14,6 +14,7 @@ import '../../artist_splitter.dart';
 import '../../audio/aura_audio_handler.dart';
 import '../../audio/playback_controller.dart';
 import '../../database/app_database.dart';
+import '../../metadata/artist_cover_service.dart';
 import '../../metadata/embedded_metadata_writer.dart';
 import '../../metadata/metadata_scanner.dart';
 import '../../metadata/pending_tag_write_service.dart';
@@ -35,6 +36,7 @@ enum TrackSortField {
 class LibraryState {
   final List<Track> tracks;
   final List<Playlist> playlists;
+  final Map<String, String> artistCovers;
   final AppSettings settings;
   final bool isInitialized;
   final bool isScanning;
@@ -49,6 +51,7 @@ class LibraryState {
   const LibraryState({
     this.tracks = const [],
     this.playlists = const [],
+    this.artistCovers = const {},
     this.settings = const AppSettings(),
     this.isInitialized = false,
     this.isScanning = false,
@@ -81,6 +84,7 @@ class LibraryState {
   LibraryState copyWith({
     List<Track>? tracks,
     List<Playlist>? playlists,
+    Map<String, String>? artistCovers,
     AppSettings? settings,
     bool? isInitialized,
     bool? isScanning,
@@ -95,6 +99,7 @@ class LibraryState {
     return LibraryState(
       tracks: tracks ?? this.tracks,
       playlists: playlists ?? this.playlists,
+      artistCovers: artistCovers ?? this.artistCovers,
       settings: settings ?? this.settings,
       isInitialized: isInitialized ?? this.isInitialized,
       isScanning: isScanning ?? this.isScanning,
@@ -298,10 +303,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final settings = await _db.loadSettings();
     final tracks = await _db.getAllTracks();
     final playlists = await _db.getAllPlaylists();
+    final artistCovers = await _db.getAllArtistCovers();
 
     state = state.copyWith(
       tracks: tracks,
       playlists: playlists,
+      artistCovers: artistCovers,
       settings: settings,
       isInitialized: true,
     );
@@ -714,6 +721,33 @@ class LibraryNotifier extends Notifier<LibraryState> {
         .map((t) => t.path == updated.path ? updated : t)
         .toList();
     state = state.copyWith(tracks: next);
+  }
+
+  /// Persists [imageBytes] as the custom cover for [artistName] in app support
+  /// storage + SQLite `artist_metadata` and refreshes artist views live.
+  Future<String> applyCustomArtistCover(
+    String artistName,
+    Uint8List imageBytes,
+  ) async {
+    final savedPath = await ArtistCoverService.applyCustomArtistCover(
+      _db,
+      artistName,
+      imageBytes,
+    );
+    final key = ArtistCoverService.normalizeKey(artistName);
+    final nextCovers = Map<String, String>.of(state.artistCovers)
+      ..[key] = savedPath;
+    state = state.copyWith(artistCovers: nextCovers);
+    return savedPath;
+  }
+
+  /// Deletes any custom cover for [artistName] and reverts to automatic album /
+  /// monogram resolution immediately.
+  Future<void> removeCustomArtistCover(String artistName) async {
+    await ArtistCoverService.removeCustomArtistCover(_db, artistName);
+    final key = ArtistCoverService.normalizeKey(artistName);
+    final nextCovers = Map<String, String>.of(state.artistCovers)..remove(key);
+    state = state.copyWith(artistCovers: nextCovers);
   }
 
   /// Applies unified album-level metadata (`Album Name`, `Album Artist(s)`,

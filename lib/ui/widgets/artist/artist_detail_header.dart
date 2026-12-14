@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,6 +31,7 @@ class ArtistDetailHeader extends ConsumerStatefulWidget {
   final bool enableHeroTransition;
   final VoidCallback onPlayArtist;
   final VoidCallback onShuffleArtist;
+  final VoidCallback? onEditCover;
   final ValueChanged<Color>? onAmbientColorResolved;
 
   const ArtistDetailHeader({
@@ -40,6 +43,7 @@ class ArtistDetailHeader extends ConsumerStatefulWidget {
     this.enableHeroTransition = false,
     required this.onPlayArtist,
     required this.onShuffleArtist,
+    this.onEditCover,
     this.onAmbientColorResolved,
   });
 
@@ -56,12 +60,18 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
     _resolveAmbientColor();
   }
 
+  bool get _hasValidCustomCover {
+    final p = widget.artist.customCoverPath;
+    return p != null && p.isNotEmpty && File(p).existsSync();
+  }
+
   @override
   void didUpdateWidget(covariant ArtistDetailHeader oldWidget) {
     super.didUpdateWidget(oldWidget);
     final oldArt = oldWidget.firstAlbum?.representativeArtworkTrack;
     final newArt = widget.firstAlbum?.representativeArtworkTrack;
-    if (oldWidget.firstAlbum?.albumKey != widget.firstAlbum?.albumKey ||
+    if (oldWidget.artist.customCoverPath != widget.artist.customCoverPath ||
+        oldWidget.firstAlbum?.albumKey != widget.firstAlbum?.albumKey ||
         oldWidget.artist.name != widget.artist.name ||
         oldArt?.artworkPath != newArt?.artworkPath ||
         oldArt?.hasEmbeddedArt != newArt?.hasEmbeddedArt) {
@@ -71,8 +81,38 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
   }
 
   Future<void> _resolveAmbientColor() async {
+    // Priority 1: Custom Artist Cover
+    final customPath = widget.artist.customCoverPath;
+    if (customPath != null &&
+        customPath.isNotEmpty &&
+        File(customPath).existsSync()) {
+      final cacheKey = 'artist_cover:$customPath';
+      final cached = getCachedAmbientColor(cacheKey);
+      if (cached != null) {
+        if (mounted) {
+          setState(() => _dominantColor = cached);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onAmbientColorResolved?.call(cached);
+          });
+        }
+        return;
+      }
+      final extracted = await extractDominantColorFromFile(
+        cacheKey: cacheKey,
+        filePath: customPath,
+      );
+      if (!mounted) return;
+      if (extracted != null && widget.artist.customCoverPath == customPath) {
+        setState(() => _dominantColor = extracted);
+        widget.onAmbientColorResolved?.call(extracted);
+      }
+      return;
+    }
+
+    // Priority 2: First own album (albumArtists-strict) with cover artwork
     final album = widget.firstAlbum;
     if (album == null) {
+      // Priority 3: No gradient
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.onAmbientColorResolved?.call(Colors.transparent);
       });
@@ -98,7 +138,9 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
       libraryTracks: allTracks,
     );
     if (!mounted) return;
-    if (extracted != null && widget.firstAlbum?.albumKey == key) {
+    if (extracted != null &&
+        widget.artist.customCoverPath == null &&
+        widget.firstAlbum?.albumKey == key) {
       setState(() => _dominantColor = extracted);
       widget.onAmbientColorResolved?.call(extracted);
     }
@@ -150,8 +192,8 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final hasAlbums = widget.firstAlbum != null;
-    final tint = hasAlbums ? (_dominantColor ?? palette.accent) : null;
+    final hasGradientSource = _hasValidCustomCover || widget.firstAlbum != null;
+    final tint = hasGradientSource ? (_dominantColor ?? palette.accent) : null;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 350),
@@ -240,8 +282,8 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
                   DetailSecondaryPillButton(
                     key: const Key('artist_detail_edit_photo_button'),
                     icon: Icons.photo_camera_outlined,
-                    label: 'Edit Photo',
-                    onPressed: () {},
+                    label: 'Edit Cover',
+                    onPressed: widget.onEditCover,
                   ),
                 ],
               ),
@@ -309,7 +351,7 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
             const SizedBox(width: 8),
             IconButton(
               key: const Key('artist_detail_edit_photo_button'),
-              tooltip: 'Edit Photo',
+              tooltip: 'Edit Cover',
               style: IconButton.styleFrom(
                 foregroundColor: palette.textPrimary,
                 backgroundColor: palette.surface.withValues(alpha: 0.55),
@@ -319,7 +361,7 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
                 fixedSize: const Size(38, 38),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              onPressed: () {},
+              onPressed: widget.onEditCover,
               icon: const Icon(Icons.photo_camera_outlined, size: 18),
             ),
           ],

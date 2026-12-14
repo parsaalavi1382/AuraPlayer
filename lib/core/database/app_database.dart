@@ -17,7 +17,7 @@ import '../../models/track.dart';
 /// native `sqflite` on Mobile (`Android`, `iOS`).
 /// Completely decoupled from Flutter UI widgets.
 class AppDatabase {
-  static const int _schemaVersion = 2;
+  static const int _schemaVersion = 3;
   static const String _dbFileName = 'auraplayer.db';
   static const String _settingsKey = 'app_settings';
   static const String _playerStateKey = 'player_state';
@@ -130,6 +130,14 @@ class AppDatabase {
           )
         ''');
 
+        await db.execute('''
+          CREATE TABLE artist_metadata (
+            artist_key TEXT PRIMARY KEY,
+            cover_path TEXT,
+            updated_at INTEGER NOT NULL
+          )
+        ''');
+
         // Seed built-in Favorites playlist matching legacy `library_cache.json`.
         await db.insert(
           'playlists',
@@ -155,6 +163,15 @@ class AppDatabase {
             )
           ''');
         }
+        if (oldVersion < 3) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS artist_metadata (
+              artist_key TEXT PRIMARY KEY,
+              cover_path TEXT,
+              updated_at INTEGER NOT NULL
+            )
+          ''');
+        }
       },
     );
   }
@@ -176,6 +193,73 @@ class AppDatabase {
       await dir.create(recursive: true);
     }
     return dir.path;
+  }
+
+  /// Persistent directory for user-selected custom artist cover images.
+  Future<String> getArtistCoversDirectory() async {
+    final baseDir =
+        _appSupportDirPath ?? (await getApplicationSupportDirectory()).path;
+    final dir = Directory(p.join(baseDir, 'artist_covers'));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir.path;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Artist Metadata (Custom Covers)
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, String>> getAllArtistCovers() async {
+    final rows = await _database.query('artist_metadata');
+    final map = <String, String>{};
+    for (final row in rows) {
+      final key = (row['artist_key'] as String?)?.trim().toLowerCase() ?? '';
+      final cover = (row['cover_path'] as String?)?.trim() ?? '';
+      if (key.isNotEmpty && cover.isNotEmpty) {
+        map[key] = cover;
+      }
+    }
+    return map;
+  }
+
+  Future<String?> getArtistCover(String artistKey) async {
+    final norm = artistKey.trim().toLowerCase();
+    if (norm.isEmpty) return null;
+    final rows = await _database.query(
+      'artist_metadata',
+      columns: ['cover_path'],
+      where: 'artist_key = ?',
+      whereArgs: [norm],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final path = (rows.first['cover_path'] as String?)?.trim();
+    return (path != null && path.isNotEmpty) ? path : null;
+  }
+
+  Future<void> upsertArtistCover(String artistKey, String coverPath) async {
+    final norm = artistKey.trim().toLowerCase();
+    if (norm.isEmpty) return;
+    await _database.insert(
+      'artist_metadata',
+      {
+        'artist_key': norm,
+        'cover_path': coverPath,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteArtistCover(String artistKey) async {
+    final norm = artistKey.trim().toLowerCase();
+    if (norm.isEmpty) return;
+    await _database.delete(
+      'artist_metadata',
+      where: 'artist_key = ?',
+      whereArgs: [norm],
+    );
   }
 
   Future<void> close() async {
