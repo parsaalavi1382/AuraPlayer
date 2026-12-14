@@ -2,12 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../models/library_groups.dart';
 import '../../models/track.dart';
 import '../shell/main_shell.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/album/album_detail_header.dart';
 import '../widgets/album/album_track_table.dart';
 import '../widgets/detail/detail_page_scaffold.dart';
+import '../widgets/metadata/album_metadata_editor_modal.dart';
 import '../widgets/selection_action_bar.dart';
 
 /// Dedicated, modular Album Detail page powered by `DetailPageScaffold`:
@@ -41,9 +43,18 @@ class AlbumDetailView extends ConsumerStatefulWidget {
 }
 
 class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
+  late String _activeAlbumKey = widget.albumKey;
   Color? _ambientTint;
   double _genreWidth = 150.0;
   double _durationWidth = 86.0;
+
+  @override
+  void didUpdateWidget(covariant AlbumDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.albumKey != widget.albumKey) {
+      _activeAlbumKey = widget.albumKey;
+    }
+  }
 
   void _playAlbum(List<Track> sortedTracks, {required bool shuffle}) {
     final paths = sortedTracks.map((t) => t.path).toList(growable: false);
@@ -69,13 +80,20 @@ class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
         );
   }
 
-  void _showEditPlaceholder(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Album metadata editor coming soon'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  Future<void> _openEditAlbumModal(
+    BuildContext context,
+    AlbumGroup album,
+  ) async {
+    final nextKey = await showAlbumMetadataEditorModal(context, album: album);
+    if (nextKey != null && nextKey != _activeAlbumKey && mounted) {
+      ref
+          .read(detailNavigationProvider.notifier)
+          .updateAlbumKey(_activeAlbumKey, nextKey);
+      setState(() {
+        _activeAlbumKey = nextKey;
+        _ambientTint = null;
+      });
+    }
   }
 
   void _onArtistTap(BuildContext context, String artistName) {
@@ -88,7 +106,7 @@ class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final album = ref.watch(albumGroupByKeyProvider(widget.albumKey));
+    final album = ref.watch(albumGroupByKeyProvider(_activeAlbumKey));
 
     if (album == null) {
       return ColoredBox(
@@ -176,7 +194,7 @@ class _AlbumDetailViewState extends ConsumerState<AlbumDetailView> {
         onBreadcrumbAlbumsTap: widget.onNavigateToAlbums,
         onPlayAlbum: () => _playAlbum(sortedTracks, shuffle: false),
         onShuffleAlbum: () => _playAlbum(sortedTracks, shuffle: true),
-        onEditAlbum: () => _showEditPlaceholder(context),
+        onEditAlbum: () => _openEditAlbumModal(context, resolvedAlbum),
         onArtistTap: (name) => _onArtistTap(context, name),
         onDominantColorResolved: (color) {
           if (_ambientTint != color && mounted) {

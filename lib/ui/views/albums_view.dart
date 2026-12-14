@@ -6,12 +6,14 @@ import '../../models/library_groups.dart';
 import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
 import '../widgets/album/album_detail_header.dart';
+import '../widgets/album/album_track_table.dart';
 import '../widgets/artwork_widget.dart';
 import '../widgets/common/artist_links_text.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/animated_library_view_switcher.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
+import '../widgets/metadata/album_metadata_editor_modal.dart';
 
 /// Derived Albums library tab supporting persistent Grid / List view modes,
 /// persistent sorting (`Album Name`, `Artist`, `Release Date`, `Duration`),
@@ -67,6 +69,171 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
         );
   }
 
+  void _playAlbum(AlbumGroup album, {required bool shuffle}) {
+    final paths =
+        sortAlbumTracksNaturally(album.tracks).map((t) => t.path).toList();
+    if (paths.isEmpty) return;
+    ref.read(playbackControllerProvider).playAll(paths, shuffle: shuffle);
+  }
+
+  Future<void> _showDesktopAlbumMenu(
+    BuildContext context,
+    AlbumGroup album,
+    Offset globalPosition,
+  ) async {
+    final palette = context.auraColors;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final size = overlay?.size ?? MediaQuery.sizeOf(context);
+    final action = await showMenu<String>(
+      context: context,
+      color: palette.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: palette.border),
+      ),
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+        Offset.zero & size,
+      ),
+      items: [
+        PopupMenuItem<String>(
+          value: 'play',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(Icons.play_arrow_rounded, size: 17, color: palette.textPrimary),
+              const SizedBox(width: 10),
+              Text('Play Album', style: TextStyle(color: palette.textPrimary, fontSize: 13)),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'shuffle',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(Icons.shuffle_rounded, size: 16, color: palette.textPrimary),
+              const SizedBox(width: 10),
+              Text('Shuffle Album', style: TextStyle(color: palette.textPrimary, fontSize: 13)),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem<String>(
+          value: 'edit',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 16, color: palette.textPrimary),
+              const SizedBox(width: 10),
+              Text('Edit Album Metadata', style: TextStyle(color: palette.textPrimary, fontSize: 13)),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case 'play':
+        _playAlbum(album, shuffle: false);
+      case 'shuffle':
+        _playAlbum(album, shuffle: true);
+      case 'edit':
+        await showAlbumMetadataEditorModal(context, album: album);
+    }
+  }
+
+  Future<void> _showMobileAlbumSheet(
+    BuildContext context,
+    AlbumGroup album,
+  ) async {
+    final palette = context.auraColors;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Row(
+                children: [
+                  ArtworkWidget(
+                    track: album.representativeArtworkTrack,
+                    size: 46,
+                    borderRadius: 8,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          album.albumName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${album.albumArtists.join(', ')} • ${album.tracks.length} tracks',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: palette.border),
+            ListTile(
+              leading: Icon(Icons.play_arrow_rounded, color: palette.textPrimary),
+              title: Text('Play Album', style: TextStyle(color: palette.textPrimary)),
+              onTap: () => Navigator.of(sheetCtx).pop('play'),
+            ),
+            ListTile(
+              leading: Icon(Icons.shuffle_rounded, color: palette.textPrimary),
+              title: Text('Shuffle Album', style: TextStyle(color: palette.textPrimary)),
+              onTap: () => Navigator.of(sheetCtx).pop('shuffle'),
+            ),
+            ListTile(
+              key: const Key('album_sheet_edit_metadata'),
+              leading: Icon(Icons.edit_outlined, color: palette.textPrimary),
+              title: Text('Edit Album Metadata', style: TextStyle(color: palette.textPrimary)),
+              onTap: () => Navigator.of(sheetCtx).pop('edit'),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case 'play':
+        _playAlbum(album, shuffle: false);
+      case 'shuffle':
+        _playAlbum(album, shuffle: true);
+      case 'edit':
+        await showAlbumMetadataEditorModal(context, album: album);
+    }
+  }
+
   Widget _buildGridView(AuraPalette palette, List<AlbumGroup> albums) {
     return GridView.builder(
       controller: _gridScrollController,
@@ -82,10 +249,14 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
         final album = albums[index];
         final artTrack = album.representativeArtworkTrack;
 
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _onAlbumTap(album),
-          child: Container(
+        return GestureDetector(
+          onSecondaryTapDown: (details) =>
+              _showDesktopAlbumMenu(context, album, details.globalPosition),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _onAlbumTap(album),
+            onLongPress: () => _showMobileAlbumSheet(context, album),
+            child: Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: palette.surface,
@@ -129,6 +300,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -153,10 +325,13 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
             ? album.year.trim()
             : '—';
 
-        return InkWell(
-          onTap: () => _onAlbumTap(album),
-          hoverColor: palette.surfaceHover,
-          child: Padding(
+        return GestureDetector(
+          onSecondaryTapDown: (details) =>
+              _showDesktopAlbumMenu(context, album, details.globalPosition),
+          child: InkWell(
+            onTap: () => _onAlbumTap(album),
+            hoverColor: palette.surfaceHover,
+            child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 16, 0),
             child: Row(
               children: [
@@ -231,10 +406,30 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                   ),
                 ),
                 // Matches the 48px trailing toggle slot in the top header row.
-                const SizedBox(width: 48),
+                SizedBox(
+                  width: 48,
+                  child: IconButton(
+                    icon: Icon(
+                      Icons.more_horiz_rounded,
+                      size: 18,
+                      color: palette.textSecondary,
+                    ),
+                    tooltip: 'Album options',
+                    onPressed: () {
+                      final box = context.findRenderObject() as RenderBox?;
+                      final pos = box != null
+                          ? box.localToGlobal(
+                              Offset(box.size.width - 24, box.size.height / 2),
+                            )
+                          : Offset.zero;
+                      _showDesktopAlbumMenu(context, album, pos);
+                    },
+                  ),
+                ),
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -254,8 +449,9 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
           color: Colors.transparent,
           child: InkWell(
             onTap: () => _onAlbumTap(album),
+            onLongPress: () => _showMobileAlbumSheet(context, album),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
               child: Row(
                 children: [
                   Hero(
@@ -294,6 +490,16 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    key: Key('mobile_album_more_${album.albumKey}'),
+                    icon: Icon(
+                      Icons.more_vert_rounded,
+                      size: 20,
+                      color: palette.textSecondary,
+                    ),
+                    tooltip: 'Album options',
+                    onPressed: () => _showMobileAlbumSheet(context, album),
                   ),
                 ],
               ),

@@ -91,10 +91,14 @@ void main() {
           tester.getCenter(find.byKey(const Key('desktop_top_search_field'))).dx;
       expect(searchCenterAfter, closeTo(searchCenterBefore, 1.0));
 
-      // Tap Edit Album -> shows placeholder snackbar
+      // Tap Edit Album -> opens Edit Album Metadata modal
       await tester.tap(find.byKey(const Key('album_detail_edit_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Album metadata editor coming soon'), findsOneWidget);
+      expect(find.text('Edit Album Metadata'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const Key('album_metadata_editor_close_button')),
+      );
+      await tester.pumpAndSettle();
 
       // Navigate back to AlbumsView
       await tester.tap(find.byKey(const Key('album_detail_back_button')));

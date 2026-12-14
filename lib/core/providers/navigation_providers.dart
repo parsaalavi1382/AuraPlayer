@@ -127,6 +127,31 @@ class DetailNavigationNotifier extends Notifier<List<DetailRouteEntry>> {
     ];
   }
 
+  /// Replaces [oldAlbumKey] with [newAlbumKey] in-place on any open
+  /// [AlbumDetailRouteEntry] (preserving route `id`, `originTab`, and Hero
+  /// settings) so renaming an album or changing its album artist keeps the open
+  /// `AlbumDetailView` synchronized without popping or showing an empty state.
+  void updateAlbumKey(String oldAlbumKey, String newAlbumKey) {
+    if (oldAlbumKey == newAlbumKey || newAlbumKey.isEmpty) return;
+    var changed = false;
+    final next = state.map((entry) {
+      if (entry is AlbumDetailRouteEntry && entry.albumKey == oldAlbumKey) {
+        changed = true;
+        return AlbumDetailRouteEntry(
+          id: entry.id,
+          albumKey: newAlbumKey,
+          originTab: entry.originTab,
+          enableHeroTransition: entry.enableHeroTransition,
+          skipEntranceAnimation: entry.skipEntranceAnimation,
+        );
+      }
+      return entry;
+    }).toList(growable: false);
+    if (changed) {
+      state = next;
+    }
+  }
+
   void openArtist(
     String artistName, {
     DetailOriginTab? originTab,

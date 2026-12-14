@@ -123,7 +123,16 @@ class _AlbumDetailHeaderState extends ConsumerState<AlbumDetailHeader> {
   @override
   void didUpdateWidget(covariant AlbumDetailHeader oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.album.albumKey != widget.album.albumKey) {
+    final artChanged =
+        oldWidget.album.representativeArtworkPath !=
+            widget.album.representativeArtworkPath ||
+        oldWidget.album.hasArt != widget.album.hasArt;
+    if (oldWidget.album.albumKey != widget.album.albumKey || artChanged) {
+      if (artChanged) {
+        _dominantColorCache.remove(oldWidget.album.albumKey);
+        _dominantColorCache.remove(widget.album.albumKey);
+        _dominantColor = null;
+      }
       _loadDominantColor();
     }
   }

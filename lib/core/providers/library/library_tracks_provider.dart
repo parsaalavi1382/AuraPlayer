@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../models/library_groups.dart';
 import '../../../models/player_state_model.dart';
 import '../../../models/playlist.dart';
 import '../../../models/track.dart';
@@ -712,6 +714,223 @@ class LibraryNotifier extends Notifier<LibraryState> {
         .map((t) => t.path == updated.path ? updated : t)
         .toList();
     state = state.copyWith(tracks: next);
+  }
+
+  /// Applies unified album-level metadata (`Album Name`, `Album Artist(s)`,
+  /// `Year Released`, and target cover) across every track in [album] while
+  /// preserving each track's individual `Title`, `Track #`, `Disc #`,
+  /// `Artist(s)`, `Genre(s)`, and `Lyrics`.
+  ///
+  /// Currently playing/loaded tracks are updated immediately in SQLite/UI and
+  /// routed through [PendingTagWriteService]; all other supported tracks are
+  /// written directly to disk.
+  Future<
+    ({
+      bool success,
+      int updatedCount,
+      int deferredCount,
+      int failedCount,
+      String? newAlbumKey,
+      String? error,
+    })
+  >
+  saveAlbumMetadata({
+    required AlbumGroup album,
+    required String albumName,
+    required List<String> albumArtists,
+    required String year,
+    required bool removeCover,
+    String? coverFilePath,
+    Uint8List? coverBytes,
+    String? coverMime,
+  }) async {
+    final granted = await AppStorageGuard.ensureFullAccess();
+    if (!granted) {
+      return (
+        success: false,
+        updatedCount: 0,
+        deferredCount: 0,
+        failedCount: 0,
+        newAlbumKey: null,
+        error: 'All Files Access permission is required to edit metadata.',
+      );
+    }
+
+    final cleanAlbum =
+        albumName.trim().isNotEmpty ? albumName.trim() : album.albumName;
+    final cleanAlbumArtists = albumArtists
+        .map((a) => a.trim())
+        .where((a) => a.isNotEmpty)
+        .toList(growable: false);
+    final resolvedAlbumArtists = cleanAlbumArtists.isNotEmpty
+        ? cleanAlbumArtists
+        : const ['Unknown Artist'];
+    final cleanYear = year.trim();
+
+    // Persist unified target cover into the artwork cache once so all tracks
+    // share the same cached file path.
+    String? unifiedCoverPath;
+    bool nextHasArt = false;
+    final bool hasNewCoverSource = !removeCover &&
+        ((coverFilePath != null && File(coverFilePath).existsSync()) ||
+            (coverBytes != null && coverBytes.isNotEmpty));
+
+    if (hasNewCoverSource) {
+      try {
+        final cacheDir = await _db.getArtworkCacheDirectory();
+        await Directory(cacheDir).create(recursive: true);
+        final ext = coverFilePath != null
+            ? p.extension(coverFilePath).toLowerCase()
+            : (coverMime == 'image/png'
+                ? '.png'
+                : (coverMime == 'image/webp' ? '.webp' : '.jpg'));
+        final safeExt = (ext == '.png' || ext == '.webp') ? ext : '.jpg';
+        final dest = File(
+          p.join(
+            cacheDir,
+            'album_${DateTime.now().millisecondsSinceEpoch}_${cleanAlbum.hashCode.abs()}$safeExt',
+          ),
+        );
+        if (coverFilePath != null && File(coverFilePath).existsSync()) {
+          await File(coverFilePath).copy(dest.path);
+        } else if (coverBytes != null) {
+          await dest.writeAsBytes(coverBytes, flush: true);
+        }
+        unifiedCoverPath = dest.path;
+        nextHasArt = true;
+      } catch (_) {
+        unifiedCoverPath = coverFilePath;
+        nextHasArt = unifiedCoverPath != null;
+      }
+    }
+
+    // Evict stale artwork & ambient color caches for every track in the album.
+    final albumTrackPaths = album.tracks.map((t) => t.path).toSet();
+    final oldArtworkPaths = <String>{};
+    evictAmbientColorCache(album.albumKey);
+    for (final t in album.tracks) {
+      if (t.artworkPath != null && t.artworkPath!.isNotEmpty) {
+        oldArtworkPaths.add(t.artworkPath!);
+      }
+      MetadataScanner.evictArtworkCache(
+        trackPath: t.path,
+        artworkPath: t.artworkPath,
+      );
+    }
+
+    // Delete old cached cover files no longer referenced by tracks outside this album.
+    if (removeCover || hasNewCoverSource) {
+      for (final oldPath in oldArtworkPaths) {
+        if (oldPath == unifiedCoverPath) continue;
+        final usedOutside = state.tracks.any(
+          (t) => !albumTrackPaths.contains(t.path) && t.artworkPath == oldPath,
+        );
+        if (!usedOutside) {
+          try {
+            final f = File(oldPath);
+            if (f.existsSync()) f.deleteSync();
+          } catch (_) {}
+        }
+      }
+    }
+
+    final shouldUpdateCover = removeCover || hasNewCoverSource;
+    final activePath = ref.read(playbackStateProvider).currentTrackPath;
+
+    final updatedTracks = <Track>[];
+    final updatedByPath = <String, Track>{};
+    for (final t in album.tracks) {
+      final updated = t.copyWith(
+        album: cleanAlbum,
+        albumArtists: resolvedAlbumArtists,
+        year: cleanYear,
+        hasEmbeddedArt: shouldUpdateCover ? nextHasArt : t.hasEmbeddedArt,
+        artworkPath: shouldUpdateCover
+            ? () => unifiedCoverPath
+            : () => t.artworkPath,
+        isMetadataUserEdited: true,
+      );
+      updatedTracks.add(updated);
+      updatedByPath[t.path] = updated;
+    }
+
+    final newAlbumKey =
+        updatedTracks.isNotEmpty ? updatedTracks.first.albumKey : album.albumKey;
+    evictAmbientColorCache(newAlbumKey);
+
+    // 1. Persist immediately in SQLite & refresh all reactive UI providers.
+    await _db.upsertTracks(updatedTracks);
+    state = state.copyWith(
+      tracks: state.tracks
+          .map((t) => updatedByPath[t.path] ?? t)
+          .toList(growable: false),
+    );
+
+    // 2. Write tags to disk (or enqueue deferred write for currently playing track).
+    final patch = MetadataPatch(
+      album: cleanAlbum,
+      albumArtists: resolvedAlbumArtists,
+      year: cleanYear,
+      updateCover: shouldUpdateCover,
+      removeCover: removeCover,
+      coverFilePath: unifiedCoverPath,
+      coverMime: coverMime,
+    );
+
+    var deferredCount = 0;
+    var failedCount = 0;
+    final syncedTracks = <Track>[];
+
+    for (final updated in updatedTracks) {
+      if (!EmbeddedMetadataWriter.isSupportedPath(updated.path)) {
+        continue;
+      }
+      final isPlaying =
+          activePath != null && _pathsEqual(activePath, updated.path);
+      if (isPlaying) {
+        await PendingTagWriteService.enqueue(_db, updated.path, patch);
+        deferredCount++;
+        continue;
+      }
+
+      markPathUpdating(updated.path);
+      try {
+        EmbeddedMetadataWriter.write(File(updated.path), patch);
+        try {
+          final stat = File(updated.path).statSync();
+          final synced = updated.copyWith(
+            fileMtimeMs: () => stat.modified.millisecondsSinceEpoch,
+            fileSize: () => stat.size,
+          );
+          syncedTracks.add(synced);
+          updatedByPath[synced.path] = synced;
+        } catch (_) {}
+      } catch (_) {
+        failedCount++;
+      } finally {
+        unmarkPathUpdating(updated.path);
+      }
+    }
+
+    if (syncedTracks.isNotEmpty) {
+      await _db.upsertTracks(syncedTracks);
+      state = state.copyWith(
+        tracks: state.tracks
+            .map((t) => updatedByPath[t.path] ?? t)
+            .toList(growable: false),
+      );
+    }
+
+    return (
+      success: failedCount == 0,
+      updatedCount: updatedTracks.length,
+      deferredCount: deferredCount,
+      failedCount: failedCount,
+      newAlbumKey: newAlbumKey,
+      error: failedCount > 0
+          ? 'Updated in library, but could not write tags for $failedCount track(s).'
+          : null,
+    );
   }
 
   Future<void> toggleFavorite(String trackPath) async {
