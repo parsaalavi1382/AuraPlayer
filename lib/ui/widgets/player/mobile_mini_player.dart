@@ -46,8 +46,11 @@ class MobileMiniPlayerBar extends ConsumerWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Opacity(
-                      opacity: hideCoverArtwork ? 0.0 : 1.0,
+                    Visibility(
+                      visible: !hideCoverArtwork,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
                       child: _buildActiveCoverHero(
                         track: currentTrack,
                         size: 44,

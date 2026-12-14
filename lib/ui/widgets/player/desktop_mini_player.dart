@@ -66,8 +66,11 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                   flex: 3,
                   child: Row(
                     children: [
-                      Opacity(
-                        opacity: hideCoverArtwork ? 0.0 : 1.0,
+                      Visibility(
+                        visible: !hideCoverArtwork,
+                        maintainSize: true,
+                        maintainAnimation: true,
+                        maintainState: true,
                         child: _buildActiveCoverHero(
                           track: currentTrack,
                           size: 60,

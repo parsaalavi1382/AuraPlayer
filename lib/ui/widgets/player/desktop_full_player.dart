@@ -100,8 +100,11 @@ class _DesktopFullPlayerLayout extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Opacity(
-                          opacity: hideCoverArtwork ? 0.0 : 1.0,
+                        Visibility(
+                          visible: !hideCoverArtwork,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
                           child: _AnimatedCoverCarousel(
                             artworkKey: const Key('fs_desktop_artwork'),
                             track: track,

@@ -56,6 +56,11 @@ class _MobilePlayerMorphOverlayState
   late final AnimationController _navVisCtrl;
   late final Animation<double> _navVisCurved;
   bool _isDragging = false;
+  bool _isCoverTransitionInFlight = false;
+  bool _showFlyingCoverOverlay = false;
+
+  /// Exposed transition state (`true` while the flying cover is animating).
+  bool get isCoverTransitionInFlight => _isCoverTransitionInFlight;
 
   @override
   void initState() {
@@ -65,7 +70,7 @@ class _MobilePlayerMorphOverlayState
       duration: const Duration(milliseconds: 360),
       reverseDuration: const Duration(milliseconds: 300),
       value: 0.0,
-    );
+    )..addStatusListener(_onExpandStatusChanged);
     _navVisCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
@@ -76,6 +81,38 @@ class _MobilePlayerMorphOverlayState
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeOutCubic,
     );
+  }
+
+  void _beginCoverTransition() {
+    if (!_isCoverTransitionInFlight || !_showFlyingCoverOverlay) {
+      setState(() {
+        _isCoverTransitionInFlight = true;
+        _showFlyingCoverOverlay = true;
+      });
+    }
+  }
+
+  void _endCoverTransitionZeroGap() {
+    if (!_isCoverTransitionInFlight && !_showFlyingCoverOverlay) return;
+    setState(() {
+      _isCoverTransitionInFlight = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isCoverTransitionInFlight) return;
+      if (_showFlyingCoverOverlay) {
+        setState(() {
+          _showFlyingCoverOverlay = false;
+        });
+      }
+    });
+  }
+
+  void _onExpandStatusChanged(AnimationStatus status) {
+    if (_isDragging) return;
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      _endCoverTransitionZeroGap();
+    }
   }
 
   @override
@@ -92,6 +129,7 @@ class _MobilePlayerMorphOverlayState
 
   @override
   void dispose() {
+    _expandCtrl.removeStatusListener(_onExpandStatusChanged);
     _expandCtrl.dispose();
     _navVisCtrl.dispose();
     super.dispose();
@@ -99,6 +137,7 @@ class _MobilePlayerMorphOverlayState
 
   void _expand() {
     if (widget.isMultiSelect) return;
+    _beginCoverTransition();
     _expandCtrl.animateTo(
       1.0,
       duration: const Duration(milliseconds: 360),
@@ -107,6 +146,7 @@ class _MobilePlayerMorphOverlayState
   }
 
   void _collapse() {
+    _beginCoverTransition();
     _expandCtrl.animateTo(
       0.0,
       duration: const Duration(milliseconds: 300),
@@ -119,6 +159,7 @@ class _MobilePlayerMorphOverlayState
     final delta = details.primaryDelta ?? 0.0;
     if (!_isDragging && delta.abs() < 0.5) return;
     _isDragging = true;
+    _beginCoverTransition();
     final next = (_expandCtrl.value - delta / dragSpan).clamp(0.0, 1.0);
     _expandCtrl.value = next;
   }
@@ -187,7 +228,8 @@ class _MobilePlayerMorphOverlayState
 
                 final currentTop = lerpDouble(collapsedTop, 0.0, t)!;
                 final currentBottom = lerpDouble(collapsedBottom, 0.0, t)!;
-                final isFlyingCover = t > 0.0 && t < 1.0;
+                final showFlyingOverlay = _showFlyingCoverOverlay ||
+                    (t > 0.0 && t < 1.0);
 
                 // Target cover rect inside Mobile Full Player layout.
                 final availArtH = (screenH -
@@ -202,6 +244,9 @@ class _MobilePlayerMorphOverlayState
                 final targetArtTop = topInset +
                     56.0 +
                     ((availArtH + 24.0 - targetArtSize) / 2.0);
+                final targetCachePx = (targetArtSize * media.devicePixelRatio)
+                    .round()
+                    .clamp(128, 1024);
 
                 final flyLeft = lerpDouble(10.0, targetArtLeft, t)!;
                 final flyTop = lerpDouble(7.0, targetArtTop, t)!;
@@ -316,7 +361,8 @@ class _MobilePlayerMorphOverlayState
                                         child: FullScreenPlayerSheet(
                                           onDismiss: _collapse,
                                           hideBackground: true,
-                                          hideCoverArtwork: isFlyingCover,
+                                          hideCoverArtwork:
+                                              _isCoverTransitionInFlight,
                                         ),
                                       ),
                                     ),
@@ -338,7 +384,8 @@ class _MobilePlayerMorphOverlayState
                                               miniContentOpacity,
                                           child: MobileMiniPlayerBar(
                                             onExpand: _expand,
-                                            hideCoverArtwork: isFlyingCover,
+                                            hideCoverArtwork:
+                                                _isCoverTransitionInFlight,
                                           ),
                                         ),
                                       ),
@@ -346,7 +393,7 @@ class _MobilePlayerMorphOverlayState
 
                                   // Interpolated flying cover artwork between
                                   // MiniPlayer thumbnail and Full Player cover.
-                                  if (isFlyingCover)
+                                  if (showFlyingOverlay)
                                     Positioned(
                                       key: const Key(
                                         'mobile_morph_flying_cover',
@@ -360,6 +407,7 @@ class _MobilePlayerMorphOverlayState
                                           track: currentTrack,
                                           size: flySize,
                                           borderRadius: flyRadius,
+                                          cacheWidthOverride: targetCachePx,
                                         ),
                                       ),
                                     ),

@@ -263,5 +263,57 @@ void main() {
       expect(tester.getSize(panelFinder).width, 280.0);
       expect(find.text('Queue (0)'), findsOneWidget);
     });
+
+    testWidgets(
+      'Mobile Search -> Artist -> Album pops one step at a time back to Search before Home',
+      (tester) async {
+        setTestViewport(tester, const Size(430, 860));
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: 'C:/music/ms_1.mp3',
+              title: 'Search Song',
+              artists: ['Search Artist'],
+              album: 'Search Album',
+              genre: 'Pop',
+              duration: 180,
+            ),
+          ],
+        );
+        await pumpAuraPlayerApp(tester, db);
+
+        // 1. Open Mobile Search
+        await tester.tap(find.byKey(const Key('mobile_appbar_search_button')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField).first, 'Search');
+        await tester.pumpAndSettle();
+
+        // 2. Tap Artist result -> opens ArtistDetailView
+        await tester.tap(find.text('Search Artist').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Search Album'), findsOneWidget);
+
+        // 3. Tap Album card inside ArtistDetailView -> pushes AlbumDetailView onto detailStack
+        await tester.tap(find.text('Search Album'));
+        await tester.pumpAndSettle();
+        expect(find.text('Play Album'), findsOneWidget);
+
+        // 4. First Back -> pops AlbumDetailView back to ArtistDetailView (NOT Home!)
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+        await tester.pumpAndSettle();
+        expect(find.text('Play Artist'), findsOneWidget);
+
+        // 5. Second Back -> pops ArtistDetailView back to MobileSearchPage with query intact!
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+        await tester.pumpAndSettle();
+        expect(find.text('Search Song'), findsOneWidget);
+
+        // 6. Third Back -> pops MobileSearchPage back to Home
+        await tester.tap(find.byType(BackButton).first);
+        await tester.pumpAndSettle();
+        expect(find.byType(MobileSlidingPillNavBar), findsOneWidget);
+      },
+    );
   });
 }

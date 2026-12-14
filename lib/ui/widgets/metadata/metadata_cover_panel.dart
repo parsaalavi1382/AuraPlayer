@@ -140,40 +140,110 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
     );
   }
 
+  Widget _buildActionButtons(AuraPalette palette, bool hasAnyCover) {
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+    );
+    const buttonPadding = EdgeInsets.symmetric(horizontal: 10, vertical: 8);
+
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const Key('metadata_change_cover_button'),
+            style: OutlinedButton.styleFrom(
+              padding: buttonPadding,
+              minimumSize: const Size(0, 36),
+              shape: buttonShape,
+              side: BorderSide(color: palette.border),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: widget.onPickCover,
+            icon: const Icon(Icons.image_outlined, size: 15),
+            label: const Text(
+              'Change Cover',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        if (hasAnyCover) ...[
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            key: const Key('metadata_remove_cover_button'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: palette.danger,
+              padding: buttonPadding,
+              minimumSize: const Size(0, 36),
+              shape: buttonShape,
+              side: BorderSide(color: palette.danger.withValues(alpha: 0.45)),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: widget.onRemoveCover,
+            icon: Icon(Icons.delete_outline_rounded, size: 15, color: palette.danger),
+            label: const Text(
+              'Remove',
+              maxLines: 1,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildFileInfo(AuraPalette palette) {
     final ext = p.extension(widget.track.path).replaceFirst('.', '').toUpperCase();
     final sizeStr = _formatFileSize(widget.track.fileSize);
     final durationStr = widget.track.formattedDuration;
-    final infoLine = [
+
+    final metrics = <String>[
       if (ext.isNotEmpty) ext,
       if (sizeStr != '—') sizeStr,
       if (durationStr != '--:--') durationStr,
-    ].join(' • ');
+    ];
+
+    final metricStyle = TextStyle(
+      color: palette.textSecondary,
+      fontSize: 11.5,
+      fontWeight: FontWeight.w500,
+    );
+    final dotStyle = TextStyle(
+      color: palette.textSecondary.withValues(alpha: 0.55),
+      fontSize: 11.5,
+      fontWeight: FontWeight.w500,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (metrics.isNotEmpty)
+          Wrap(
+            key: const Key('metadata_file_metrics_wrap'),
+            spacing: 0,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (var i = 0; i < metrics.length; i++)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(metrics[i], style: metricStyle),
+                    if (i < metrics.length - 1) Text(' • ', style: dotStyle),
+                  ],
+                ),
+            ],
+          ),
         if (_resolutionLabel != null) ...[
+          const SizedBox(height: 3),
           Text(
-            _resolutionLabel!,
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-            ),
+            'Cover Size: $_resolutionLabel',
+            style: metricStyle,
           ),
-          const SizedBox(height: 4),
         ],
-        if (infoLine.isNotEmpty)
-          Text(
-            infoLine,
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 11.5,
-            ),
-          ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 5),
         Text(
           widget.track.path,
           maxLines: 2,
@@ -203,62 +273,38 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: palette.border),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildCoverBox(palette, 110),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildCoverBox(palette, 104),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      OutlinedButton.icon(
-                        key: const Key('metadata_change_cover_button'),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: widget.onPickCover,
-                        icon: const Icon(Icons.image_outlined, size: 15),
-                        label: const Text(
-                          'Change Cover',
-                          style: TextStyle(fontSize: 12),
+                      Text(
+                        'FILE INFO',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.7,
                         ),
                       ),
-                      if (hasAnyCover)
-                        TextButton(
-                          key: const Key('metadata_remove_cover_button'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: palette.danger,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: widget.onRemoveCover,
-                          child: const Text(
-                            'Remove',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ),
+                      const SizedBox(height: 4),
+                      _buildFileInfo(palette),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  _buildFileInfo(palette),
-                ],
-              ),
+                ),
+              ],
             ),
+            const SizedBox(height: 10),
+            _buildActionButtons(palette, hasAnyCover),
           ],
         ),
       );
@@ -273,43 +319,7 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
         children: [
           Center(child: _buildCoverBox(palette, 200)),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  key: const Key('metadata_change_cover_button'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 8,
-                    ),
-                    minimumSize: Size.zero,
-                  ),
-                  onPressed: widget.onPickCover,
-                  child: const Text(
-                    'Change Cover',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
-              if (hasAnyCover) ...[
-                const SizedBox(width: 6),
-                TextButton(
-                  key: const Key('metadata_remove_cover_button'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: palette.danger,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 8,
-                    ),
-                    minimumSize: Size.zero,
-                  ),
-                  onPressed: widget.onRemoveCover,
-                  child: const Text('Remove', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ],
-          ),
+          _buildActionButtons(palette, hasAnyCover),
           const SizedBox(height: 12),
           Divider(height: 1, color: palette.border),
           const SizedBox(height: 10),

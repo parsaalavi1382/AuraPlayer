@@ -53,8 +53,11 @@ class _MobileFullPlayerLayout extends StatelessWidget {
                                 artBox.maxHeight,
                               )
                               .clamp(160.0, 320.0);
-                          return Opacity(
-                            opacity: hideCoverArtwork ? 0.0 : 1.0,
+                          return Visibility(
+                            visible: !hideCoverArtwork,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
                             child: _AnimatedCoverCarousel(
                               track: track,
                               size: artDim,

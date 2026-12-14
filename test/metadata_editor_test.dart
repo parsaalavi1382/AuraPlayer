@@ -245,6 +245,14 @@ void main() {
           find.byKey(const Key('metadata_editor_mobile_scaffold')),
           findsOneWidget,
         );
+        expect(find.byKey(const Key('metadata_file_metrics_wrap')), findsOneWidget);
+        // Mobile cover action buttons are positioned BELOW the cover preview
+        final coverBottom =
+            tester.getBottomLeft(find.byKey(const Key('metadata_cover_preview'))).dy;
+        final btnTop = tester
+            .getTopLeft(find.byKey(const Key('metadata_change_cover_button')))
+            .dy;
+        expect(btnTop >= coverBottom, isTrue);
 
         // Existing chip "Artist A & Artist B" shows optional Split button
         final artistSplitBtn = find.descendant(

@@ -25,6 +25,7 @@ class ArtworkWidget extends ConsumerWidget {
   final double borderRadius;
   final bool isPlayingOverlay;
   final bool isHoverPlayOverlay;
+  final int? cacheWidthOverride;
 
   const ArtworkWidget({
     super.key,
@@ -33,13 +34,15 @@ class ArtworkWidget extends ConsumerWidget {
     this.borderRadius = 8,
     this.isPlayingOverlay = false,
     this.isHoverPlayOverlay = false,
+    this.cacheWidthOverride,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.auraColors;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final cachePx = (size * dpr).round().clamp(32, 1024);
+    final cachePx =
+        cacheWidthOverride ?? (size * dpr).round().clamp(32, 1024);
 
     Widget artChild;
     final t = track;

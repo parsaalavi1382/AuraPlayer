@@ -334,22 +334,17 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (stack.isEmpty) {
       final skipExit =
           ref.read(detailNavigationProvider.notifier).consumeSkipExitAnimation();
-      if (skipExit) {
-        for (var i = _syncedRoutes.length - 1; i >= 0; i--) {
-          final route = _syncedRoutes[i];
-          if (route.isActive) {
-            nav.removeRoute(route);
-          }
+      for (var i = _syncedRoutes.length - 1; i >= 0; i--) {
+        final route = _syncedRoutes[i];
+        if (!route.isActive) continue;
+        if (!skipExit && i == _syncedRoutes.length - 1 && route.isCurrent) {
+          nav.pop();
+        } else {
+          nav.removeRoute(route);
         }
-        _syncedRoutes.clear();
-        _syncedStackIds.clear();
-        return;
       }
       _syncedRoutes.clear();
       _syncedStackIds.clear();
-      if (nav.canPop()) {
-        nav.popUntil((route) => route.isFirst);
-      }
       return;
     }
 
