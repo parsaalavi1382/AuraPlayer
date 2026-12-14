@@ -59,8 +59,12 @@ class _ArtistDetailHeaderState extends ConsumerState<ArtistDetailHeader> {
   @override
   void didUpdateWidget(covariant ArtistDetailHeader oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final oldArt = oldWidget.firstAlbum?.representativeArtworkTrack;
+    final newArt = widget.firstAlbum?.representativeArtworkTrack;
     if (oldWidget.firstAlbum?.albumKey != widget.firstAlbum?.albumKey ||
-        oldWidget.artist.name != widget.artist.name) {
+        oldWidget.artist.name != widget.artist.name ||
+        oldArt?.artworkPath != newArt?.artworkPath ||
+        oldArt?.hasEmbeddedArt != newArt?.hasEmbeddedArt) {
       _dominantColor = null;
       _resolveAmbientColor();
     }

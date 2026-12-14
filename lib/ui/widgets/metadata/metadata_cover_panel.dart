@@ -98,19 +98,11 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
 
     Widget art;
     if (widget.coverRemoved) {
-      art = Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: palette.bg,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: palette.border),
-        ),
-        child: Icon(
-          Icons.music_note_rounded,
-          size: size * 0.34,
-          color: palette.textSecondary.withValues(alpha: 0.5),
-        ),
+      art = DefaultDiscPlaceholder(
+        key: const Key('metadata_cover_placeholder'),
+        size: size,
+        palette: palette,
+        borderRadius: 12,
       );
     } else if (hasCustom) {
       art = ClipRRect(
@@ -168,27 +160,39 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
             ),
           ),
         ),
-        if (hasAnyCover) ...[
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            key: const Key('metadata_remove_cover_button'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: palette.danger,
-              padding: buttonPadding,
-              minimumSize: const Size(0, 36),
-              shape: buttonShape,
-              side: BorderSide(color: palette.danger.withValues(alpha: 0.45)),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          key: const Key('metadata_remove_cover_button'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: hasAnyCover
+                ? palette.danger
+                : palette.textSecondary.withValues(alpha: 0.45),
+            disabledForegroundColor:
+                palette.textSecondary.withValues(alpha: 0.45),
+            padding: buttonPadding,
+            minimumSize: const Size(0, 36),
+            shape: buttonShape,
+            side: BorderSide(
+              color: hasAnyCover
+                  ? palette.danger.withValues(alpha: 0.45)
+                  : palette.border.withValues(alpha: 0.5),
             ),
-            onPressed: widget.onRemoveCover,
-            icon: Icon(Icons.delete_outline_rounded, size: 15, color: palette.danger),
-            label: const Text(
-              'Remove',
-              maxLines: 1,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-        ],
+          onPressed: hasAnyCover ? widget.onRemoveCover : null,
+          icon: Icon(
+            Icons.delete_outline_rounded,
+            size: 15,
+            color: hasAnyCover
+                ? palette.danger
+                : palette.textSecondary.withValues(alpha: 0.45),
+          ),
+          label: const Text(
+            'Remove',
+            maxLines: 1,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ),
       ],
     );
   }
@@ -236,13 +240,12 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
                 ),
             ],
           ),
-        if (_resolutionLabel != null) ...[
-          const SizedBox(height: 3),
-          Text(
-            'Cover Size: $_resolutionLabel',
-            style: metricStyle,
-          ),
-        ],
+        const SizedBox(height: 3),
+        Text(
+          'Cover Size: ${_resolutionLabel ?? 'None'}',
+          key: const Key('metadata_cover_size_label'),
+          style: _resolutionLabel != null ? metricStyle : dotStyle,
+        ),
         const SizedBox(height: 5),
         Text(
           widget.track.path,
@@ -280,7 +283,7 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildCoverBox(palette, 104),
+                _buildCoverBox(palette, 110),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -317,7 +320,7 @@ class _MetadataCoverPanelState extends State<MetadataCoverPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Center(child: _buildCoverBox(palette, 200)),
+          Center(child: _buildCoverBox(palette, 220)),
           const SizedBox(height: 10),
           _buildActionButtons(palette, hasAnyCover),
           const SizedBox(height: 12),

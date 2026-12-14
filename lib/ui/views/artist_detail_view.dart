@@ -152,9 +152,8 @@ class _ArtistDetailViewState extends ConsumerState<ArtistDetailView> {
     final primaryAlbums = albumShelves.primary;
     final appearsOnAlbums = albumShelves.appearsOn;
 
-    final AlbumGroup? firstAlbum = primaryAlbums.isNotEmpty
-        ? primaryAlbums.first
-        : (appearsOnAlbums.isNotEmpty ? appearsOnAlbums.first : null);
+    final AlbumGroup? firstAlbum =
+        ref.watch(artistRepresentativeAlbumProvider(targetKey));
     final sortedResult = ref.watch(
       sortedArtistTracksProvider((
         entityKey: targetKey,

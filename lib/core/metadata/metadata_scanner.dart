@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -527,6 +528,23 @@ class MetadataScanner {
     } catch (_) {
       _putArtCache(filePath, null);
       return null;
+    }
+  }
+
+  /// Evicts cached artwork bytes and Flutter's in-memory [ImageCache] entries
+  /// for [trackPath] and/or [artworkPath] after metadata/cover edits.
+  static void evictArtworkCache({
+    String? trackPath,
+    String? artworkPath,
+  }) {
+    if (trackPath != null && trackPath.isNotEmpty) {
+      _artBytesCache.remove(trackPath);
+    }
+    if (artworkPath != null && artworkPath.isNotEmpty) {
+      _artBytesCache.remove(artworkPath);
+      try {
+        FileImage(File(artworkPath)).evict();
+      } catch (_) {}
     }
   }
 

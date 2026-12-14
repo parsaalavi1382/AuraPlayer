@@ -17,7 +17,9 @@ import 'package:auraplayer/core/providers/app_providers.dart';
 import 'package:auraplayer/models/library_groups.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
+import 'package:auraplayer/ui/widgets/artwork_widget.dart';
 import 'package:auraplayer/ui/widgets/metadata/metadata_chip_input.dart';
+import 'package:auraplayer/ui/widgets/metadata/metadata_cover_panel.dart';
 import 'package:auraplayer/ui/widgets/metadata/metadata_editor_modal.dart';
 
 import 'helpers/test_app_wrapper.dart';
@@ -528,6 +530,290 @@ void main() {
         );
         expect(
           container.read(genreGroupByKeyProvider('rap/hip hop'))?.tracks.length,
+          1,
+        );
+      },
+    );
+  });
+
+  group('Metadata Cover Removal & Default Disc Placeholder', () {
+    late Directory tempRoot;
+
+    setUp(() async {
+      tempRoot = await Directory.systemTemp.createTemp('aura_cover_test_');
+    });
+
+    tearDown(() async {
+      if (await tempRoot.exists()) {
+        try {
+          await tempRoot.delete(recursive: true);
+        } catch (_) {}
+      }
+    });
+
+    test(
+      'EmbeddedMetadataWriter strips embedded cover art from MP3 and FLAC on removeCover',
+      () async {
+        // 1x1 valid PNG bytes
+        final pngBytes = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        );
+        final coverFile = File(p.join(tempRoot.path, 'cover.png'));
+        await coverFile.writeAsBytes(pngBytes);
+
+        // MP3: write cover, verify present, then remove cover, verify stripped
+        final mp3File = File(p.join(tempRoot.path, 'cover_test.mp3'));
+        await mp3File.writeAsBytes(
+          buildMinimalTaggedMp3(
+            title: 'Cover Song',
+            artist: 'Artist',
+            album: 'Album',
+          ),
+        );
+        EmbeddedMetadataWriter.write(
+          mp3File,
+          MetadataPatch(
+            updateCover: true,
+            removeCover: false,
+            coverFilePath: coverFile.path,
+            coverMime: 'image/png',
+          ),
+        );
+        expect(readMetadata(mp3File, getImage: true).pictures, isNotEmpty);
+
+        EmbeddedMetadataWriter.write(
+          mp3File,
+          const MetadataPatch(updateCover: true, removeCover: true),
+        );
+        expect(readMetadata(mp3File, getImage: true).pictures, isEmpty);
+
+        // FLAC: write cover, verify present, then remove cover, verify stripped
+        final flacFile = File(p.join(tempRoot.path, 'cover_test.flac'));
+        await flacFile.writeAsBytes(_buildMinimalFlac());
+        EmbeddedMetadataWriter.write(
+          flacFile,
+          MetadataPatch(
+            updateCover: true,
+            removeCover: false,
+            coverFilePath: coverFile.path,
+            coverMime: 'image/png',
+          ),
+        );
+        expect(readMetadata(flacFile, getImage: true).pictures, isNotEmpty);
+
+        EmbeddedMetadataWriter.write(
+          flacFile,
+          const MetadataPatch(updateCover: true, removeCover: true),
+        );
+        expect(readMetadata(flacFile, getImage: true).pictures, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'MetadataCoverPanel shows DefaultDiscPlaceholder, Cover Size: None, and disabled Remove when cover is absent or removed',
+      (tester) async {
+        final pngBytes = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        );
+        final coverFile = File(p.join(tempRoot.path, 'cover.png'));
+        await tester.runAsync(() => coverFile.writeAsBytes(pngBytes));
+
+        var pickedCount = 0;
+        var coverRemoved = false;
+
+        final trackWithArt = Track(
+          path: p.join(tempRoot.path, 'song.mp3'),
+          title: 'Song',
+          artists: const ['Artist'],
+          album: 'Album',
+          hasEmbeddedArt: true,
+          artworkPath: coverFile.path,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: ThemeData.dark().copyWith(
+                extensions: const [AuraPalette.dark],
+              ),
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    return MetadataCoverPanel(
+                      track: trackWithArt,
+                      pickedCoverPath: null,
+                      coverRemoved: coverRemoved,
+                      isMobile: false,
+                      onPickCover: () => pickedCount++,
+                      onRemoveCover: () => setState(() => coverRemoved = true),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+
+        // Initially has cover: Remove button is enabled and Cover Size label exists
+        expect(
+          find.byKey(const Key('metadata_cover_size_label')),
+          findsOneWidget,
+        );
+        final removeBtnBefore = tester.widget<OutlinedButton>(
+          find.byKey(const Key('metadata_remove_cover_button')),
+        );
+        expect(removeBtnBefore.onPressed, isNotNull);
+
+        // Tap Remove -> switches to DefaultDiscPlaceholder, Cover Size: None, Remove disabled
+        await tester.tap(find.byKey(const Key('metadata_remove_cover_button')));
+        await tester.pump();
+
+        expect(find.byType(DefaultDiscPlaceholder), findsOneWidget);
+        expect(find.text('Cover Size: None'), findsOneWidget);
+        final removeBtnAfter = tester.widget<OutlinedButton>(
+          find.byKey(const Key('metadata_remove_cover_button')),
+        );
+        expect(removeBtnAfter.onPressed, isNull);
+
+        // Tapping the placeholder still opens the image picker
+        await tester.tap(find.byKey(const Key('metadata_cover_preview')));
+        expect(pickedCount, 1);
+      },
+    );
+
+    testWidgets(
+      'Artist representative artwork & gradient pick first album with cover (any position), never fall back to standalone Unknown Album art, and recompute live',
+      (tester) async {
+        final pngBytes = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        );
+        final coverFile = File(p.join(tempRoot.path, 'album_cover.png'));
+        await tester.runAsync(() => coverFile.writeAsBytes(pngBytes));
+
+        final standaloneMp3 = p.join(tempRoot.path, 'standalone.mp3');
+        final coverlessAlbumMp3 = p.join(tempRoot.path, 'coverless.mp3');
+        final guestOnlyAlbumMp3 = p.join(tempRoot.path, 'guest_only.mp3');
+        final secondAlbumMp3 = p.join(tempRoot.path, 'second_album.mp3');
+
+        await tester.runAsync(() async {
+          for (final path in [
+            standaloneMp3,
+            coverlessAlbumMp3,
+            guestOnlyAlbumMp3,
+            secondAlbumMp3,
+          ]) {
+            await File(path).writeAsBytes(
+              buildMinimalTaggedMp3(
+                title: p.basenameWithoutExtension(path),
+                artist: 'Featured Artist',
+                album: 'Album',
+              ),
+            );
+          }
+        });
+
+        final db = await openTestDatabase(
+          tracks: [
+            // Standalone Unknown Album track WITH artwork (must NOT be used)
+            Track(
+              path: standaloneMp3,
+              title: 'Standalone Single',
+              artists: const ['Primary Artist', 'Featured Artist'],
+              album: 'Unknown Album',
+              albumArtists: const ['Featured Artist'],
+              hasEmbeddedArt: true,
+              artworkPath: coverFile.path,
+              fileMtimeMs: 1000,
+            ),
+            // Earlier real album WITHOUT artwork
+            Track(
+              path: coverlessAlbumMp3,
+              title: 'Coverless Track',
+              artists: const ['Lead', 'Featured Artist'],
+              album: 'Coverless Album',
+              albumArtists: const ['Lead', 'Featured Artist'],
+              hasEmbeddedArt: false,
+              fileMtimeMs: 2000,
+            ),
+            // Another artist's album WITH artwork where Featured Artist is ONLY
+            // in track.artists (NOT albumArtists) — must NOT count!
+            Track(
+              path: guestOnlyAlbumMp3,
+              title: 'Guest Feature',
+              artists: const ['Other Lead', 'Featured Artist'],
+              album: 'Other Lead Album',
+              albumArtists: const ['Other Lead'],
+              hasEmbeddedArt: true,
+              artworkPath: coverFile.path,
+              fileMtimeMs: 2500,
+            ),
+            // Second real album initially WITHOUT artwork
+            Track(
+              path: secondAlbumMp3,
+              title: 'Album Track',
+              artists: const ['Lead', 'Featured Artist'],
+              album: 'Real Album With Cover',
+              albumArtists: const ['Lead', 'Featured Artist'],
+              hasEmbeddedArt: false,
+              fileMtimeMs: 3000,
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.runAsync(() async {
+          container.read(libraryProvider);
+          for (var i = 0; i < 20; i++) {
+            if (container.read(libraryProvider).isInitialized) break;
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+
+        // No real album has cover art -> must return null (no standalone fallback)
+        expect(
+          container.read(artistRepresentativeAlbumProvider('featured artist')),
+          isNull,
+        );
+        expect(
+          container
+              .read(artistGroupByKeyProvider('featured artist'))
+              ?.collageArtworkTracks,
+          isEmpty,
+        );
+
+        // Edit Metadata adds cover art to secondAlbumMp3 -> live recompute!
+        await tester.runAsync(() async {
+          await container.read(libraryProvider.notifier).saveTrackMetadata(
+                track: container
+                    .read(libraryProvider)
+                    .trackByPath(secondAlbumMp3)!,
+                patch: MetadataPatch(
+                  updateCover: true,
+                  removeCover: false,
+                  coverFilePath: coverFile.path,
+                ),
+              );
+        });
+
+        final repAlbum = container
+            .read(artistRepresentativeAlbumProvider('featured artist'));
+        expect(repAlbum?.albumName, 'Real Album With Cover');
+        expect(
+          container
+              .read(artistGroupByKeyProvider('featured artist'))
+              ?.collageArtworkTracks
+              .length,
           1,
         );
       },

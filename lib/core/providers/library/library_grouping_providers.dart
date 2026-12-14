@@ -170,6 +170,57 @@ final artistDetailAlbumsProvider =
       return (primary: primaryAlbums, appearsOn: appearsOnAlbums);
     });
 
+/// First album (in default library/date-added order, matching strictly on
+/// `albumArtists` regardless of position) that has valid cover artwork.
+/// Returns `null` when the artist has no own albums with cover art (never
+/// matches `track.artists` or standalone `Unknown Album` track artwork).
+final artistRepresentativeAlbumProvider = Provider.family<AlbumGroup?, String>((
+  ref,
+  targetKey,
+) {
+  final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
+  final activeSeparators = ref.watch(
+    libraryProvider.select((s) => s.settings.activeSeparators),
+  );
+  final albums = buildAlbumGroups(tracks);
+  final primaryWithArt = <(AlbumGroup, int)>[];
+
+  int earliestMtime(AlbumGroup album) {
+    var minMtime = 1 << 62;
+    for (final t in album.tracks) {
+      final m = t.fileMtimeMs;
+      if (m != null && m < minMtime) minMtime = m;
+    }
+    return minMtime;
+  }
+
+  for (final album in albums) {
+    final normAlbumName = album.albumName.trim().toLowerCase();
+    if (normAlbumName.isEmpty || normAlbumName == 'unknown album') continue;
+    if (!album.hasArt) continue;
+
+    final isPrimary = album.tracks.any(
+      (t) =>
+          t.albumArtists.isNotEmpty &&
+          resolveTrackAlbumArtists(
+            t,
+            activeSeparators,
+          ).any((a) => a.trim().toLowerCase() == targetKey),
+    );
+    if (isPrimary) {
+      primaryWithArt.add((album, earliestMtime(album)));
+    }
+  }
+
+  if (primaryWithArt.isEmpty) return null;
+  primaryWithArt.sort((a, b) {
+    final c = a.$2.compareTo(b.$2);
+    if (c != 0) return c;
+    return a.$1.albumKey.compareTo(b.$1.albumKey);
+  });
+  return primaryWithArt.first.$1;
+});
+
 /// Memoized sorted tracks + paths for `ArtistDetailView`.
 final sortedArtistTracksProvider =
     Provider.family<SortedTracksResult, DetailTrackSortKey>((ref, key) {

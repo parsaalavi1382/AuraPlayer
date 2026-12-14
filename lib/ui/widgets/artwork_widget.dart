@@ -47,7 +47,7 @@ class ArtworkWidget extends ConsumerWidget {
     Widget artChild;
     final t = track;
     if (t == null) {
-      artChild = _DefaultDiscPlaceholder(size: size, palette: palette);
+      artChild = DefaultDiscPlaceholder(size: size, palette: palette);
     } else if (t.artworkPath != null && t.artworkPath!.isNotEmpty) {
       artChild = Image.file(
         File(t.artworkPath!),
@@ -58,7 +58,7 @@ class ArtworkWidget extends ConsumerWidget {
         fit: BoxFit.cover,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) =>
-            _DefaultDiscPlaceholder(size: size, palette: palette),
+            DefaultDiscPlaceholder(size: size, palette: palette),
       );
     } else {
       final allTracks = ref.watch(libraryProvider.select((s) => s.tracks));
@@ -79,10 +79,10 @@ class ArtworkWidget extends ConsumerWidget {
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) =>
-                  _DefaultDiscPlaceholder(size: size, palette: palette),
+                  DefaultDiscPlaceholder(size: size, palette: palette),
             );
           }
-          return _DefaultDiscPlaceholder(size: size, palette: palette);
+          return DefaultDiscPlaceholder(size: size, palette: palette);
         },
       );
     }
@@ -127,27 +127,42 @@ class ArtworkWidget extends ConsumerWidget {
   }
 }
 
-class _DefaultDiscPlaceholder extends StatelessWidget {
+/// Standard vinyl disc placeholder used across track rows, MiniPlayer,
+/// library cards, and the Metadata Editor when no artwork is present.
+class DefaultDiscPlaceholder extends StatelessWidget {
   final double size;
-  final AuraPalette palette;
+  final AuraPalette? palette;
+  final double borderRadius;
 
-  const _DefaultDiscPlaceholder({
+  const DefaultDiscPlaceholder({
+    super.key,
     required this.size,
-    required this.palette,
+    this.palette,
+    this.borderRadius = 0,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: palette.surfaceHover,
-      child: CustomPaint(
-        size: Size.square(size),
-        painter: _VinylDiscPainter(
-          discColor: palette.textSecondary.withValues(alpha: 0.35),
-          accentColor: palette.accent.withValues(alpha: 0.65),
-          bgColor: palette.surfaceHover,
+    final resolvedPalette = palette ?? context.auraColors;
+    final disc = SizedBox(
+      width: size,
+      height: size,
+      child: ColoredBox(
+        color: resolvedPalette.surfaceHover,
+        child: CustomPaint(
+          size: Size.square(size),
+          painter: _VinylDiscPainter(
+            discColor: resolvedPalette.textSecondary.withValues(alpha: 0.35),
+            accentColor: resolvedPalette.accent.withValues(alpha: 0.65),
+            bgColor: resolvedPalette.surfaceHover,
+          ),
         ),
       ),
+    );
+    if (borderRadius <= 0) return disc;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: disc,
     );
   }
 }

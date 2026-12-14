@@ -169,6 +169,19 @@ class EmbeddedMetadataWriter {
       default:
         throw UnsupportedError('Unsupported container for tag writing: $ext');
     }
+
+    if (patch.updateCover && patch.removeCover) {
+      try {
+        final verified = readMetadata(file, getImage: true);
+        if (verified.pictures.isNotEmpty) {
+          throw StateError(
+            'Failed to strip embedded cover art from ${p.basename(file.path)}.',
+          );
+        }
+      } catch (e) {
+        if (e is StateError) rethrow;
+      }
+    }
   }
 
   static String _inferMime(String? path) {
@@ -325,6 +338,10 @@ class EmbeddedMetadataWriter {
       if (patch.updateTrackNumber) 'TRACKNUMBER',
       if (patch.updateDiscNumber) 'DISCNUMBER',
       if (patch.updateEmbeddedLyrics) ...['LYRICS', 'UNSYNCEDLYRICS'],
+      if (patch.updateCover && patch.removeCover) ...[
+        'METADATA_BLOCK_PICTURE',
+        'COVERART',
+      ],
     };
 
     Uint8List vendorBytes = Uint8List.fromList(utf8.encode('AuraPlayer'));

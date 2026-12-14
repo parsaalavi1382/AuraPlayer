@@ -27,8 +27,11 @@ class AlbumGroup {
   double get totalDuration => _albumDurationCache[this] ??=
       tracks.fold<double>(0.0, (sum, track) => sum + track.duration);
 
-  bool get hasArt =>
-      tracks.any((t) => t.artworkPath != null || t.hasEmbeddedArt);
+  bool get hasArt => tracks.any(
+        (t) =>
+            (t.artworkPath != null && t.artworkPath!.isNotEmpty) ||
+            t.hasEmbeddedArt,
+      );
 
   /// Returns the first cached artwork path across sibling tracks in this album.
   String? get representativeArtworkPath {
@@ -40,8 +43,14 @@ class AlbumGroup {
     return null;
   }
 
-  /// First track that has embedded art (used for lazy byte extraction fallback).
+  /// First track that has cached or embedded art (used for lazy byte
+  /// extraction fallback).
   Track? get representativeArtworkTrack {
+    for (final track in tracks) {
+      if (track.artworkPath != null && track.artworkPath!.isNotEmpty) {
+        return track;
+      }
+    }
     for (final track in tracks) {
       if (track.hasEmbeddedArt) return track;
     }
@@ -88,7 +97,7 @@ class ArtistGroup {
       tracks.fold<double>(0.0, (sum, track) => sum + track.duration);
 
   String? get representativeArtworkPath {
-    for (final track in tracks) {
+    for (final track in collageArtworkTracks) {
       if (track.artworkPath != null && track.artworkPath!.isNotEmpty) {
         return track.artworkPath;
       }
@@ -290,10 +299,15 @@ List<ArtistGroup> buildArtistGroups(
     }
   }
 
-  // Index album tracks & eligible cover-bearing albums by normalized albumArtist.
-  final albumsByAlbumArtist = <String, List<(String, int, Track)>>{};
+  // Index album tracks & eligible cover-bearing albums strictly by normalized
+  // albumArtist (never track.artists), excluding standalone Unknown Album
+  // tracks and coverless albums.
+  final primaryAlbumsByArtist = <String, List<(String, int, Track)>>{};
   for (final entry in tracksByAlbum.entries) {
     final albumTracks = entry.value;
+    final normAlbumName = albumTracks.first.album.trim().toLowerCase();
+    final isRealAlbum =
+        normAlbumName.isNotEmpty && normAlbumName != 'unknown album';
     Track? repArt;
     int earliestAdded = 1 << 62;
     final albumArtistKeys = <String>{};
@@ -341,17 +355,17 @@ List<ArtistGroup> buildArtistGroups(
       }
     }
 
-    // Exclude albums without valid cover artwork from collage count & layout.
-    if (repArt == null) continue;
+    // Exclude standalone Unknown Album tracks & coverless albums.
+    if (!isRealAlbum || repArt == null) continue;
 
     for (final aaKey in albumArtistKeys) {
-      albumsByAlbumArtist
+      primaryAlbumsByArtist
           .putIfAbsent(aaKey, () => <(String, int, Track)>[])
           .add((entry.key, earliestAdded, repArt));
     }
   }
 
-  for (final list in albumsByAlbumArtist.values) {
+  for (final list in primaryAlbumsByArtist.values) {
     list.sort((a, b) {
       final cmp = a.$2.compareTo(b.$2);
       if (cmp != 0) return cmp;
@@ -360,7 +374,7 @@ List<ArtistGroup> buildArtistGroups(
   }
 
   final artists = grouped.entries.map((e) {
-    final eligible = albumsByAlbumArtist[e.key] ?? const [];
+    final eligible = primaryAlbumsByArtist[e.key] ?? const [];
     return ArtistGroup(
       name: canonicalNames[e.key]!,
       tracks: e.value,

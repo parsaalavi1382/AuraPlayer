@@ -12,6 +12,12 @@ final Map<String, Color> _ambientColorCache = <String, Color>{};
 /// Returns the cached dominant color for [cacheKey], if previously extracted.
 Color? getCachedAmbientColor(String cacheKey) => _ambientColorCache[cacheKey];
 
+/// Evicts any cached dominant color for [cacheKey] so cover edits recompute
+/// live.
+void evictAmbientColorCache(String cacheKey) {
+  _ambientColorCache.remove(cacheKey);
+}
+
 /// Extracts and caches a saturated mid-tone dominant color from a local image
 /// file at [filePath]. Returns `null` if the file is missing or unreadable.
 Future<Color?> extractDominantColorFromFile({

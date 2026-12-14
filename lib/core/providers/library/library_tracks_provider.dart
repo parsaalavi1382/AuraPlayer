@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../../models/player_state_model.dart';
 import '../../../models/playlist.dart';
 import '../../../models/track.dart';
+import '../../../ui/widgets/detail/ambient_color_extractor.dart';
 import '../../artist_splitter.dart';
 import '../../audio/aura_audio_handler.dart';
 import '../../audio/playback_controller.dart';
@@ -565,7 +566,26 @@ class LibraryNotifier extends Notifier<LibraryState> {
     String? persistedCoverFile = patch.coverFilePath;
 
     if (patch.updateCover) {
+      MetadataScanner.evictArtworkCache(
+        trackPath: track.path,
+        artworkPath: track.artworkPath,
+      );
+      evictAmbientColorCache(track.albumKey);
       if (patch.removeCover) {
+        final oldArtPath = track.artworkPath;
+        if (oldArtPath != null && oldArtPath.isNotEmpty) {
+          final usedByOtherTrack = state.tracks.any(
+            (t) =>
+                !_pathsEqual(t.path, track.path) &&
+                t.artworkPath == oldArtPath,
+          );
+          if (!usedByOtherTrack) {
+            try {
+              final f = File(oldArtPath);
+              if (f.existsSync()) f.deleteSync();
+            } catch (_) {}
+          }
+        }
         nextArtworkPath = null;
         nextHasArt = false;
         persistedCoverFile = null;
@@ -638,6 +658,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
     );
 
     // 1. Persist immediately in SQLite & refresh all reactive UI providers.
+    if (patch.updateCover) {
+      evictAmbientColorCache(updatedTrack.albumKey);
+    }
     await _db.upsertTracks([updatedTrack]);
     applyUpdatedTrack(updatedTrack);
 
