@@ -8,6 +8,7 @@ import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
 import '../common/artist_links_text.dart';
 import '../common/hoverable_link_text.dart';
+import '../tracks/desktop_track_context_menu.dart';
 import '../tracks/mobile_track_action_sheet.dart';
 
 /// Individual reorderable track row inside [QueuePanelTab].
@@ -165,6 +166,17 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onDoubleTap: widget.onPlay,
+            onSecondaryTapUp: (details) => showDesktopTrackContextMenu(
+              context: context,
+              ref: ref,
+              track: widget.track,
+              globalPosition: details.globalPosition,
+              onPlay: widget.onPlay,
+              showGoToAlbum: true,
+              showGoToArtist: true,
+              showGoToGenre: true,
+              onOpenAlbum: () => widget.onNavigateToAlbum(widget.track),
+            ),
             child: rowBody,
           ),
         ),

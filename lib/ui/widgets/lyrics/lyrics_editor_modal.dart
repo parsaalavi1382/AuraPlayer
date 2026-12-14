@@ -137,12 +137,19 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
     });
   }
 
+  void _invalidateLyricsIfNeeded() {
+    ref.invalidate(trackLyricsSourcePrefProvider(widget.track.path));
+    final activePath = ref.read(playbackStateProvider).currentTrackPath;
+    if (activePath == widget.track.path) {
+      ref.invalidate(currentLyricsProvider);
+    }
+  }
+
   Future<void> _setDisplaySource(String source) async {
     if (_busy || source == _preferredSource) return;
     final db = ref.read(appDatabaseProvider);
     await db.setTrackLyricsSourcePreference(widget.track.path, source);
-    ref.invalidate(trackLyricsSourcePrefProvider(widget.track.path));
-    ref.invalidate(currentLyricsProvider);
+    _invalidateLyricsIfNeeded();
     await _loadSnapshot();
     if (!mounted) return;
     final label = source == 'auto'
@@ -257,8 +264,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
       if (overrideFormat != null) {
         _selectedFormat = overrideFormat;
       }
-      ref.invalidate(trackLyricsSourcePrefProvider(widget.track.path));
-      ref.invalidate(currentLyricsProvider);
+      _invalidateLyricsIfNeeded();
       await _loadSnapshot();
       if (!mounted) return;
       setState(() => _busy = false);
@@ -320,8 +326,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
     if (res.success) {
       _drafts[_selectedFormat] = '';
       _textCtrl.clear();
-      ref.invalidate(trackLyricsSourcePrefProvider(widget.track.path));
-      ref.invalidate(currentLyricsProvider);
+      _invalidateLyricsIfNeeded();
       await _loadSnapshot();
       if (!mounted) return;
       setState(() => _busy = false);

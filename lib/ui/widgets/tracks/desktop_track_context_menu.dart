@@ -24,7 +24,7 @@ Future<void> showDesktopTrackContextMenu({
   bool showGoToAlbum = false,
   bool showGoToArtist = false,
   bool showGoToGenre = false,
-  bool showEditLyrics = false,
+  bool showEditLyrics = true,
   bool hideFavoriteToggle = false,
   String? removeFromPlaylistLabel,
   VoidCallback? onRemoveFromPlaylist,
@@ -109,10 +109,10 @@ Future<void> showDesktopTrackContextMenu({
           isFav ? 'Remove from favorites' : 'Add to favorites',
           iconColor: isFav ? palette.danger : null,
         ),
-      if (showEditLyrics)
-        buildItem('edit_lyrics', Icons.edit_note_rounded, 'Edit lyrics'),
       buildItem('share', Icons.share_outlined, 'Share'),
       const PopupMenuDivider(height: 8),
+      if (showEditLyrics)
+        buildItem('edit_lyrics', Icons.edit_note_outlined, 'Edit lyrics'),
       buildItem('properties', Icons.info_outline_rounded, 'Properties'),
       if (removeFromPlaylistLabel != null && onRemoveFromPlaylist != null)
         buildItem(

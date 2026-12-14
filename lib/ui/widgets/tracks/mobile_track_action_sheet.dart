@@ -118,7 +118,7 @@ Future<void> showMobileTrackActionSheet({
   required WidgetRef ref,
   required Track track,
   bool showGoToAlbum = true,
-  bool showEditLyrics = false,
+  bool showEditLyrics = true,
   bool hideFavoriteToggle = false,
   String? removeFromPlaylistLabel,
   VoidCallback? onRemoveFromPlaylist,
@@ -211,15 +211,6 @@ Future<void> showMobileTrackActionSheet({
                   showAddToPlaylistPicker(context, trackPaths: [track.path]);
                 },
               ),
-              if (showEditLyrics)
-                _SheetActionTile(
-                  icon: Icons.edit_note_rounded,
-                  label: 'Edit lyrics',
-                  onTap: () {
-                    Navigator.of(sheetCtx).pop();
-                    showLyricsEditorModal(context, track: track);
-                  },
-                ),
               if (!hideFavoriteToggle)
                 _SheetActionTile(
                   icon: isFav
@@ -288,6 +279,15 @@ Future<void> showMobileTrackActionSheet({
                   shareAudioFiles([track.path]);
                 },
               ),
+              if (showEditLyrics)
+                _SheetActionTile(
+                  icon: Icons.edit_note_outlined,
+                  label: 'Edit lyrics',
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    showLyricsEditorModal(context, track: track);
+                  },
+                ),
               _SheetActionTile(
                 icon: Icons.info_outline_rounded,
                 label: 'Properties',
