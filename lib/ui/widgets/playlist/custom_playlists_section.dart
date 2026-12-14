@@ -9,9 +9,13 @@ import '../../../models/playlist.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../detail/entity_hero_artwork.dart';
+import '../library/collection_context_menu.dart';
+import '../library/library_grid_card.dart';
 import '../library/library_toolbar.dart';
 import '../sort_menu_panel.dart';
+import 'edit_playlist_modal.dart';
 import 'playlist_cover_artwork.dart';
+import 'playlist_detail_header.dart';
 
 /// Sliver-based `CUSTOM PLAYLISTS` section:
 /// - Header row with `CUSTOM PLAYLISTS`, muted count (`N playlists`), and a
@@ -235,7 +239,7 @@ class _EmptyCustomPlaylistsCard extends StatelessWidget {
   }
 }
 
-class _CustomPlaylistGridCard extends ConsumerStatefulWidget {
+class _CustomPlaylistGridCard extends ConsumerWidget {
   final Playlist playlist;
   final List<Track> coverTracks;
 
@@ -244,124 +248,142 @@ class _CustomPlaylistGridCard extends ConsumerStatefulWidget {
     required this.coverTracks,
   });
 
-  @override
-  ConsumerState<_CustomPlaylistGridCard> createState() =>
-      _CustomPlaylistGridCardState();
-}
+  Future<void> _openEditModal(BuildContext context) async {
+    await showEditPlaylistModal(
+      context: context,
+      category: PlaylistCategory.custom,
+      playlistId: playlist.id,
+      currentName: playlist.name,
+      currentCoverPath: playlist.coverPath,
+      initialOrderedTrackPaths: playlist.trackPaths,
+    );
+  }
 
-class _CustomPlaylistGridCardState
-    extends ConsumerState<_CustomPlaylistGridCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
+  Future<void> _confirmAndDelete(BuildContext context, WidgetRef ref) async {
     final palette = context.auraColors;
-    final pl = widget.playlist;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: palette.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: palette.border),
+        ),
+        title: Text(
+          'Delete playlist?',
+          style: TextStyle(color: palette.textPrimary, fontSize: 16),
+        ),
+        content: Text(
+          'Delete "${playlist.name}"? Your audio files will not be deleted.',
+          style: TextStyle(color: palette.textSecondary, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: palette.danger),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(libraryProvider.notifier).deletePlaylist(playlist.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.auraColors;
+    final pl = playlist;
     final count = pl.trackPaths.length;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: InkWell(
-        key: Key('custom_playlist_card_${pl.id}'),
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => ref.read(detailNavigationProvider.notifier).openPlaylist(
-              pl.id,
-              originTab: DetailOriginTab.playlists,
-              enableHeroTransition: true,
-            ),
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: _hovered
-                  ? palette.accent.withValues(alpha: 0.45)
-                  : palette.border,
-            ),
+    return LibraryGridCard(
+      cardKey: Key('custom_playlist_card_${pl.id}'),
+      onTap: () => ref.read(detailNavigationProvider.notifier).openPlaylist(
+            pl.id,
+            originTab: DetailOriginTab.playlists,
+            enableHeroTransition: true,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Center(
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      final side = box.biggest.shortestSide.isFinite &&
-                              box.biggest.shortestSide > 0
-                          ? box.biggest.shortestSide
-                          : 120.0;
-                      return Stack(
-                        children: [
-                          EntityHeroArtwork(
-                            entityType: EntityHeroType.playlist,
-                            entityId: pl.id,
-                            size: side,
-                            shape: BoxShape.rectangle,
-                            borderRadius: 8,
-                            child: PlaylistCoverArtwork(
-                              playlist: pl,
-                              coverTracks: widget.coverTracks,
-                              borderRadius: 8,
-                            ),
-                          ),
-                          if (_hovered)
-                            Positioned(
-                              top: 6,
-                              right: 6,
-                              child: Material(
-                                color: Colors.black.withValues(alpha: 0.55),
-                                shape: const CircleBorder(),
-                                child: IconButton(
-                                  tooltip: 'Delete playlist',
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 28,
-                                    height: 28,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 16,
-                                    color: Colors.white,
-                                  ),
-                                  onPressed: () => ref
-                                      .read(libraryProvider.notifier)
-                                      .deletePlaylist(pl.id),
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                pl.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13.5,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '$count ${count == 1 ? 'track' : 'tracks'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.textSecondary,
-                  fontSize: 11.5,
-                ),
-              ),
-            ],
+      onSecondaryTapDown: (details) => showDesktopCollectionContextMenu(
+        context: context,
+        ref: ref,
+        globalPosition: details.globalPosition,
+        trackPaths: pl.trackPaths,
+        showAddToPlaylist: false,
+        editLabel: 'Edit playlist',
+        onEdit: () => _openEditModal(context),
+        deleteLabel: 'Delete playlist',
+        onDelete: () => _confirmAndDelete(context, ref),
+      ),
+      onLongPress: () => showMobileCollectionActionSheet(
+        context: context,
+        ref: ref,
+        leadingArtwork: SizedBox(
+          width: 46,
+          height: 46,
+          child: PlaylistCoverArtwork(
+            playlist: pl,
+            coverTracks: coverTracks,
+            borderRadius: 8,
           ),
         ),
+        title: pl.name,
+        subtitle: '$count ${count == 1 ? 'track' : 'tracks'}',
+        trackPaths: pl.trackPaths,
+        showAddToPlaylist: false,
+        editLabel: 'Edit playlist',
+        onEdit: () => _openEditModal(context),
+        deleteLabel: 'Delete playlist',
+        onDelete: () => _confirmAndDelete(context, ref),
+      ),
+      artwork: LayoutBuilder(
+        builder: (context, box) {
+          final side = box.biggest.shortestSide.isFinite &&
+                  box.biggest.shortestSide > 0
+              ? box.biggest.shortestSide
+              : 120.0;
+          return EntityHeroArtwork(
+            entityType: EntityHeroType.playlist,
+            entityId: pl.id,
+            size: side,
+            shape: BoxShape.rectangle,
+            borderRadius: 8,
+            child: PlaylistCoverArtwork(
+              playlist: pl,
+              coverTracks: coverTracks,
+              borderRadius: 8,
+            ),
+          );
+        },
+      ),
+      subtitleSection: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            pl.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontWeight: FontWeight.w600,
+              fontSize: 13.5,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$count ${count == 1 ? 'track' : 'tracks'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 11.5,
+            ),
+          ),
+        ],
       ),
     );
   }

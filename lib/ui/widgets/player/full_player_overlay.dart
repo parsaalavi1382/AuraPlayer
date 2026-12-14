@@ -397,8 +397,8 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
                     onPlay: () => ctrl.playQueueIndex(
                       ref.read(playbackStateProvider).queueIndex,
                     ),
-                    showGoToAlbum: true,
-                    showGoToArtist: true,
+                    showGoToAlbum: false,
+                    showGoToArtist: false,
                     showGoToGenre: true,
                     showEditLyrics: true,
                     beforeNavigate: dismissPlayer,

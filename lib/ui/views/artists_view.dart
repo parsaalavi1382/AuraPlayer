@@ -12,6 +12,8 @@ import '../widgets/artwork_widget.dart';
 import '../widgets/detail/entity_hero_artwork.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/animated_library_view_switcher.dart';
+import '../widgets/library/collection_context_menu.dart';
+import '../widgets/library/library_grid_card.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
 import '../widgets/metadata/artist_cover_editor_modal.dart';
@@ -226,164 +228,39 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
         );
   }
 
-  void _playArtist(ArtistGroup artist, {required bool shuffle}) {
-    final paths = artist.tracks.map((t) => t.path).toList(growable: false);
-    if (paths.isEmpty) return;
-    ref.read(playbackControllerProvider).playAll(paths, shuffle: shuffle);
-  }
-
   Future<void> _showDesktopArtistMenu(
     BuildContext context,
     ArtistGroup artist,
     Offset globalPosition,
   ) async {
-    final palette = context.auraColors;
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    final size = overlay?.size ?? MediaQuery.sizeOf(context);
-    final action = await showMenu<String>(
+    final paths = artist.tracks.map((t) => t.path).toList(growable: false);
+    await showDesktopCollectionContextMenu(
       context: context,
-      color: palette.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: palette.border),
-      ),
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
-        Offset.zero & size,
-      ),
-      items: [
-        PopupMenuItem<String>(
-          value: 'play',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(Icons.play_arrow_rounded, size: 17, color: palette.textPrimary),
-              const SizedBox(width: 10),
-              Text('Play Artist', style: TextStyle(color: palette.textPrimary, fontSize: 13)),
-            ],
-          ),
-        ),
-        PopupMenuItem<String>(
-          value: 'shuffle',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(Icons.shuffle_rounded, size: 16, color: palette.textPrimary),
-              const SizedBox(width: 10),
-              Text('Shuffle Artist', style: TextStyle(color: palette.textPrimary, fontSize: 13)),
-            ],
-          ),
-        ),
-        const PopupMenuDivider(height: 8),
-        PopupMenuItem<String>(
-          value: 'edit_cover',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(Icons.photo_camera_outlined, size: 16, color: palette.textPrimary),
-              const SizedBox(width: 10),
-              Text('Edit Artist Cover', style: TextStyle(color: palette.textPrimary, fontSize: 13)),
-            ],
-          ),
-        ),
-      ],
+      ref: ref,
+      globalPosition: globalPosition,
+      trackPaths: paths,
+      editLabel: 'Edit artist cover',
+      editIcon: Icons.photo_camera_outlined,
+      onEdit: () => showArtistCoverEditorModal(context, artist: artist),
     );
-    if (!context.mounted || action == null) return;
-    switch (action) {
-      case 'play':
-        _playArtist(artist, shuffle: false);
-      case 'shuffle':
-        _playArtist(artist, shuffle: true);
-      case 'edit_cover':
-        await showArtistCoverEditorModal(context, artist: artist);
-    }
   }
 
   Future<void> _showMobileArtistSheet(
     BuildContext context,
     ArtistGroup artist,
   ) async {
-    final palette = context.auraColors;
-    final action = await showModalBottomSheet<String>(
+    final paths = artist.tracks.map((t) => t.path).toList(growable: false);
+    await showMobileCollectionActionSheet(
       context: context,
-      useRootNavigator: true,
-      backgroundColor: palette.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-              child: Row(
-                children: [
-                  ArtistAvatarCollage(artist: artist, size: 46),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          artist.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${artist.trackCount} track${artist.trackCount == 1 ? '' : 's'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: palette.border),
-            ListTile(
-              leading: Icon(Icons.play_arrow_rounded, color: palette.textPrimary),
-              title: Text('Play Artist', style: TextStyle(color: palette.textPrimary)),
-              onTap: () => Navigator.of(sheetCtx).pop('play'),
-            ),
-            ListTile(
-              leading: Icon(Icons.shuffle_rounded, color: palette.textPrimary),
-              title: Text('Shuffle Artist', style: TextStyle(color: palette.textPrimary)),
-              onTap: () => Navigator.of(sheetCtx).pop('shuffle'),
-            ),
-            ListTile(
-              key: const Key('artist_sheet_edit_cover'),
-              leading: Icon(Icons.photo_camera_outlined, color: palette.textPrimary),
-              title: Text('Edit Artist Cover', style: TextStyle(color: palette.textPrimary)),
-              onTap: () => Navigator.of(sheetCtx).pop('edit_cover'),
-            ),
-            const SizedBox(height: 6),
-          ],
-        ),
-      ),
+      ref: ref,
+      leadingArtwork: ArtistAvatarCollage(artist: artist, size: 46),
+      title: artist.name,
+      subtitle: '${artist.trackCount} track${artist.trackCount == 1 ? '' : 's'}',
+      trackPaths: paths,
+      editLabel: 'Edit artist cover',
+      editIcon: Icons.photo_camera_outlined,
+      onEdit: () => showArtistCoverEditorModal(context, artist: artist),
     );
-    if (!context.mounted || action == null) return;
-    switch (action) {
-      case 'play':
-        _playArtist(artist, shuffle: false);
-      case 'shuffle':
-        _playArtist(artist, shuffle: true);
-      case 'edit_cover':
-        await showArtistCoverEditorModal(context, artist: artist);
-    }
   }
 
   Widget _buildGridView(AuraPalette palette, List<ArtistGroup> artists) {
@@ -399,69 +276,54 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
       itemCount: artists.length,
       itemBuilder: (context, index) {
         final artist = artists[index];
-        return GestureDetector(
+        return LibraryGridCard(
+          padding: const EdgeInsets.all(12),
+          onTap: () => _onArtistTap(artist),
           onSecondaryTapDown: (details) =>
               _showDesktopArtistMenu(context, artist, details.globalPosition),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => _onArtistTap(artist),
-            onLongPress: () => _showMobileArtistSheet(context, artist),
-            child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: palette.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Center(
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final side = box.biggest.shortestSide;
-                        return EntityHeroArtwork(
-                          entityType: EntityHeroType.artist,
-                          entityId: artist.name,
-                          size: side,
-                          shape: BoxShape.circle,
-                          child: ArtistAvatarCollage(
-                            artist: artist,
-                            size: side,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+          onLongPress: () => _showMobileArtistSheet(context, artist),
+          artwork: LayoutBuilder(
+            builder: (context, box) {
+              final side = box.biggest.shortestSide;
+              return EntityHeroArtwork(
+                entityType: EntityHeroType.artist,
+                entityId: artist.name,
+                size: side,
+                shape: BoxShape.circle,
+                child: ArtistAvatarCollage(
+                  artist: artist,
+                  size: side,
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  artist.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${artist.trackCount} track${artist.trackCount == 1 ? '' : 's'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
-        ),
+          subtitleSection: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                artist.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${artist.trackCount} track${artist.trackCount == 1 ? '' : 's'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -546,26 +408,7 @@ class _ArtistsViewState extends ConsumerState<ArtistsView> {
                   ),
                 ),
                 // Matches the 48px trailing toggle slot in the top header row.
-                SizedBox(
-                  width: 48,
-                  child: IconButton(
-                    icon: Icon(
-                      Icons.more_horiz_rounded,
-                      size: 18,
-                      color: palette.textSecondary,
-                    ),
-                    tooltip: 'Artist options',
-                    onPressed: () {
-                      final box = context.findRenderObject() as RenderBox?;
-                      final pos = box != null
-                          ? box.localToGlobal(
-                              Offset(box.size.width - 24, box.size.height / 2),
-                            )
-                          : Offset.zero;
-                      _showDesktopArtistMenu(context, artist, pos);
-                    },
-                  ),
-                ),
+                const SizedBox(width: 48),
               ],
             ),
           ),

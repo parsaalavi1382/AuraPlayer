@@ -503,8 +503,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
-        expect(find.text('Go to album'), findsOneWidget);
-        expect(find.text('Go to artist'), findsOneWidget);
+        expect(find.text('Play'), findsNothing);
+        expect(find.text('Go to album'), findsNothing);
+        expect(find.text('Go to artist'), findsNothing);
         expect(find.text('Go to genre'), findsOneWidget);
         expect(find.text('Properties'), findsOneWidget);
 

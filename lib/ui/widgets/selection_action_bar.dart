@@ -19,7 +19,6 @@ String resolveAudioMimeType(String filePath) {
 }
 
 enum _SelectionMenuAction {
-  playSelected,
   playNext,
   addToQueue,
   addToPlaylist,
@@ -66,9 +65,6 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
     final playbackCtrl = ref.read(playbackControllerProvider);
 
     switch (action) {
-      case _SelectionMenuAction.playSelected:
-        await playbackCtrl.playAll(selectedPaths, shuffle: false);
-        selNotifier.clear();
       case _SelectionMenuAction.playNext:
         await playbackCtrl.playNextTracks(selectedPaths);
         selNotifier.clear();
@@ -182,6 +178,7 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
                       context: context,
                       ref: ref,
                       selectedPaths: selectedPaths,
+                      availablePaths: visiblePaths,
                       removeFromPlaylistLabel: removeFromPlaylistLabel,
                       onRemoveFromPlaylist: onRemoveFromPlaylist,
                     );
@@ -191,6 +188,12 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
                 PopupMenuButton<_SelectionMenuAction>(
                   key: const Key('selection_overflow_menu'),
                   tooltip: 'Selection actions',
+                  color: palette.surface,
+                  elevation: 10,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: palette.border),
+                  ),
                   icon: Icon(
                     Icons.more_vert_rounded,
                     color: palette.textPrimary,
@@ -198,44 +201,82 @@ class TrackSelectionBar extends ConsumerWidget implements PreferredSizeWidget {
                   onSelected: (action) => _handleAction(context, ref, action),
                   itemBuilder: (ctx) {
                     final p = ctx.auraColors;
+                    PopupMenuItem<_SelectionMenuAction> buildItem(
+                      _SelectionMenuAction value,
+                      IconData icon,
+                      String label, {
+                      bool destructive = false,
+                    }) {
+                      final fg = destructive ? p.danger : p.textPrimary;
+                      return PopupMenuItem<_SelectionMenuAction>(
+                        value: value,
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Row(
+                          children: [
+                            Icon(
+                              icon,
+                              size: 17,
+                              color: destructive ? p.danger : p.textSecondary,
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: fg,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
                     return [
-                      const PopupMenuItem(
-                        value: _SelectionMenuAction.playSelected,
-                        child: Text('Play selected'),
+                      buildItem(
+                        _SelectionMenuAction.playNext,
+                        Icons.playlist_play_rounded,
+                        'Play next',
                       ),
-                      const PopupMenuItem(
-                        value: _SelectionMenuAction.playNext,
-                        child: Text('Play next'),
+                      buildItem(
+                        _SelectionMenuAction.addToQueue,
+                        Icons.queue_music_rounded,
+                        'Add to queue',
                       ),
-                      const PopupMenuItem(
-                        value: _SelectionMenuAction.addToQueue,
-                        child: Text('Add to queue'),
+                      const PopupMenuDivider(height: 8),
+                      buildItem(
+                        _SelectionMenuAction.addToPlaylist,
+                        Icons.playlist_add_rounded,
+                        'Add to playlist',
                       ),
-                      const PopupMenuItem(
-                        value: _SelectionMenuAction.addToPlaylist,
-                        child: Text('Add to playlist'),
+                      buildItem(
+                        _SelectionMenuAction.share,
+                        Icons.share_outlined,
+                        'Share',
                       ),
-                      const PopupMenuItem(
-                        value: _SelectionMenuAction.share,
-                        child: Text('Share'),
+                      buildItem(
+                        _SelectionMenuAction.selectAll,
+                        Icons.select_all_rounded,
+                        'Select all',
                       ),
-                      const PopupMenuItem(
-                        value: _SelectionMenuAction.selectAll,
-                        child: Text('Select all'),
-                      ),
+                      const PopupMenuDivider(height: 8),
                       if (removeFromPlaylistLabel != null &&
                           onRemoveFromPlaylist != null)
-                        PopupMenuItem(
-                          value: _SelectionMenuAction.removeFromPlaylist,
-                          child: Text(removeFromPlaylistLabel!),
+                        buildItem(
+                          _SelectionMenuAction.removeFromPlaylist,
+                          Icons.playlist_remove_rounded,
+                          removeFromPlaylistLabel!,
                         ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: _SelectionMenuAction.deleteFromDevice,
-                        child: Text(
-                          'Delete files from device',
-                          style: TextStyle(color: p.danger),
-                        ),
+                      buildItem(
+                        _SelectionMenuAction.deleteFromDevice,
+                        Icons.delete_outline_rounded,
+                        'Delete files from device',
+                        destructive: true,
                       ),
                     ];
                   },

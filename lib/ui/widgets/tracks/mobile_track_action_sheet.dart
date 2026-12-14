@@ -188,6 +188,7 @@ Future<void> showMobileTrackActionSheet({
                 ),
               ),
               Divider(height: 1, color: palette.border),
+              // Group 1: Queue
               _SheetActionTile(
                 icon: Icons.playlist_play_rounded,
                 label: 'Play next',
@@ -204,6 +205,8 @@ Future<void> showMobileTrackActionSheet({
                   ctrl.addToQueue(track.path);
                 },
               ),
+              Divider(height: 1, color: palette.border),
+              // Group 2: Library & Favorites
               _SheetActionTile(
                 icon: Icons.playlist_add_rounded,
                 label: 'Add to playlist',
@@ -226,6 +229,8 @@ Future<void> showMobileTrackActionSheet({
                         .toggleFavorite(track.path);
                   },
                 ),
+              Divider(height: 1, color: palette.border),
+              // Group 3: Navigation
               if (showGoToAlbum)
                 _SheetActionTile(
                   icon: Icons.album_outlined,
@@ -272,14 +277,8 @@ Future<void> showMobileTrackActionSheet({
                   );
                 },
               ),
-              _SheetActionTile(
-                icon: Icons.share_outlined,
-                label: 'Share',
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  shareAudioFiles([track.path]);
-                },
-              ),
+              Divider(height: 1, color: palette.border),
+              // Group 4: Metadata / Sharing
               _SheetActionTile(
                 icon: Icons.edit_outlined,
                 label: 'Edit metadata',
@@ -305,7 +304,16 @@ Future<void> showMobileTrackActionSheet({
                   showTrackProperties(context, track);
                 },
               ),
+              _SheetActionTile(
+                icon: Icons.share_outlined,
+                label: 'Share',
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  shareAudioFiles([track.path]);
+                },
+              ),
               Divider(height: 1, color: palette.border),
+              // Group 5: Destructive
               if (removeFromPlaylistLabel != null &&
                   onRemoveFromPlaylist != null)
                 _SheetActionTile(
@@ -343,6 +351,7 @@ Future<void> showMobileMultiSelectActionSheet({
   required BuildContext context,
   required WidgetRef ref,
   required List<String> selectedPaths,
+  List<String> availablePaths = const [],
   String? removeFromPlaylistLabel,
   Future<void> Function(List<String> paths)? onRemoveFromPlaylist,
 }) {
@@ -396,6 +405,7 @@ Future<void> showMobileMultiSelectActionSheet({
                 selNotifier.clear();
               },
             ),
+            Divider(height: 1, color: palette.border),
             _SheetActionTile(
               icon: Icons.playlist_add_rounded,
               label: 'Add to playlist',
@@ -432,6 +442,15 @@ Future<void> showMobileMultiSelectActionSheet({
                 selNotifier.clear();
               },
             ),
+            if (availablePaths.isNotEmpty)
+              _SheetActionTile(
+                icon: Icons.select_all_rounded,
+                label: 'Select all',
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  selNotifier.selectAll(availablePaths);
+                },
+              ),
             Divider(height: 1, color: palette.border),
             if (removeFromPlaylistLabel != null &&
                 onRemoveFromPlaylist != null)

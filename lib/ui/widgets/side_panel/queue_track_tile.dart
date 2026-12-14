@@ -9,7 +9,6 @@ import '../artwork_widget.dart';
 import '../common/artist_links_text.dart';
 import '../common/hoverable_link_text.dart';
 import '../tracks/desktop_track_context_menu.dart';
-import '../tracks/mobile_track_action_sheet.dart';
 
 /// Individual reorderable track row inside [QueuePanelTab].
 class QueueTrackTile extends ConsumerStatefulWidget {
@@ -119,40 +118,18 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
               ],
             ),
           ),
-          if (!_isDesktop && widget.showMobileAlbumMenu)
-            IconButton(
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-              icon: Icon(
-                Icons.more_vert_rounded,
-                size: 19,
-                color: palette.textSecondary,
-              ),
-              onPressed: () => showMobileTrackActionSheet(
-                context: context,
-                ref: ref,
-                track: widget.track,
-                showGoToAlbum: true,
-                onOpenAlbum: () => widget.onNavigateToAlbum(widget.track),
-                beforeNavigate: widget.onNavigateToArtist != null
-                    ? () => Navigator.of(context).pop()
-                    : null,
-                skipEntranceAnimation: widget.onNavigateToArtist != null,
-              ),
-            )
-          else
-            IconButton(
-              style: IconButton.styleFrom(
-                enabledMouseCursor: SystemMouseCursors.click,
-              ),
-              icon: Icon(
-                Icons.close_rounded,
-                size: 16,
-                color: palette.textSecondary,
-              ),
-              tooltip: 'Remove from queue',
-              onPressed: widget.onRemove,
+          IconButton(
+            style: IconButton.styleFrom(
+              enabledMouseCursor: SystemMouseCursors.click,
             ),
+            icon: Icon(
+              Icons.close_rounded,
+              size: 16,
+              color: palette.textSecondary,
+            ),
+            tooltip: 'Remove from queue',
+            onPressed: widget.onRemove,
+          ),
         ],
       ),
     );
@@ -174,8 +151,8 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
               track: widget.track,
               globalPosition: details.globalPosition,
               onPlay: widget.onPlay,
-              showGoToAlbum: true,
-              showGoToArtist: true,
+              showGoToAlbum: false,
+              showGoToArtist: false,
               showGoToGenre: true,
               onOpenAlbum: () => widget.onNavigateToAlbum(widget.track),
             ),

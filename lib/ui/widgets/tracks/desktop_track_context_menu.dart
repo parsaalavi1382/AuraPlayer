@@ -21,7 +21,7 @@ Future<void> showDesktopTrackContextMenu({
   required WidgetRef ref,
   required Track track,
   required Offset globalPosition,
-  required VoidCallback onPlay,
+  VoidCallback? onPlay,
   bool showGoToAlbum = false,
   bool showGoToArtist = false,
   bool showGoToGenre = false,
@@ -79,30 +79,15 @@ Future<void> showDesktopTrackContextMenu({
     );
   }
 
-  final selected = await showMenu<String>(
-    context: context,
-    useRootNavigator: true,
-    color: palette.surface,
-    elevation: 10,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: palette.border),
-    ),
-    position: RelativeRect.fromRect(
-      globalPosition & const Size(1, 1),
-      Offset.zero & overlay.size,
-    ),
-    items: [
-      buildItem('play', Icons.play_arrow_rounded, 'Play'),
+  final groups = <List<PopupMenuEntry<String>>>[
+    // Group 1: Queue
+    [
       buildItem('play_next', Icons.playlist_play_rounded, 'Play next'),
       buildItem('add_queue', Icons.queue_music_rounded, 'Add to queue'),
+    ],
+    // Group 2: Library & Favorites
+    [
       buildItem('add_playlist', Icons.playlist_add_rounded, 'Add to playlist'),
-      if (showGoToAlbum)
-        buildItem('go_to_album', Icons.album_outlined, 'Go to album'),
-      if (showGoToArtist)
-        buildItem('go_to_artist', Icons.person_outline_rounded, 'Go to artist'),
-      if (showGoToGenre)
-        buildItem('go_to_genre', Icons.category_outlined, 'Go to genre'),
       if (!hideFavoriteToggle)
         buildItem(
           'favorite',
@@ -110,12 +95,26 @@ Future<void> showDesktopTrackContextMenu({
           isFav ? 'Remove from favorites' : 'Add to favorites',
           iconColor: isFav ? palette.danger : null,
         ),
-      buildItem('share', Icons.share_outlined, 'Share'),
-      const PopupMenuDivider(height: 8),
+    ],
+    // Group 3: Navigation
+    [
+      if (showGoToAlbum)
+        buildItem('go_to_album', Icons.album_outlined, 'Go to album'),
+      if (showGoToArtist)
+        buildItem('go_to_artist', Icons.person_outline_rounded, 'Go to artist'),
+      if (showGoToGenre)
+        buildItem('go_to_genre', Icons.category_outlined, 'Go to genre'),
+    ],
+    // Group 4: Metadata / Sharing
+    [
       buildItem('edit_metadata', Icons.edit_outlined, 'Edit metadata'),
       if (showEditLyrics)
         buildItem('edit_lyrics', Icons.edit_note_outlined, 'Edit lyrics'),
       buildItem('properties', Icons.info_outline_rounded, 'Properties'),
+      buildItem('share', Icons.share_outlined, 'Share'),
+    ],
+    // Group 5: Destructive
+    [
       if (removeFromPlaylistLabel != null && onRemoveFromPlaylist != null)
         buildItem(
           'remove_from_playlist',
@@ -129,13 +128,36 @@ Future<void> showDesktopTrackContextMenu({
         destructive: true,
       ),
     ],
+  ];
+
+  final menuItems = <PopupMenuEntry<String>>[];
+  for (final group in groups) {
+    if (group.isEmpty) continue;
+    if (menuItems.isNotEmpty) {
+      menuItems.add(const PopupMenuDivider(height: 8));
+    }
+    menuItems.addAll(group);
+  }
+
+  final selected = await showMenu<String>(
+    context: context,
+    useRootNavigator: true,
+    color: palette.surface,
+    elevation: 10,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: palette.border),
+    ),
+    position: RelativeRect.fromRect(
+      globalPosition & const Size(1, 1),
+      Offset.zero & overlay.size,
+    ),
+    items: menuItems,
   );
 
   if (!context.mounted || selected == null) return;
   final ctrl = ref.read(playbackControllerProvider);
   switch (selected) {
-    case 'play':
-      onPlay();
     case 'play_next':
       ctrl.playNext(track.path);
     case 'add_queue':

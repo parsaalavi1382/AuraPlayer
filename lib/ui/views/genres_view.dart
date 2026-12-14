@@ -10,6 +10,8 @@ import '../widgets/artwork_widget.dart';
 import '../widgets/detail/entity_hero_artwork.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/animated_library_view_switcher.dart';
+import '../widgets/library/collection_context_menu.dart';
+import '../widgets/library/library_grid_card.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
 
@@ -188,6 +190,35 @@ class _GenresViewState extends ConsumerState<GenresView> {
         );
   }
 
+  Future<void> _showDesktopGenreMenu(
+    BuildContext context,
+    GenreGroup genre,
+    Offset globalPosition,
+  ) async {
+    final paths = genre.tracks.map((t) => t.path).toList(growable: false);
+    await showDesktopCollectionContextMenu(
+      context: context,
+      ref: ref,
+      globalPosition: globalPosition,
+      trackPaths: paths,
+    );
+  }
+
+  Future<void> _showMobileGenreSheet(
+    BuildContext context,
+    GenreGroup genre,
+  ) async {
+    final paths = genre.tracks.map((t) => t.path).toList(growable: false);
+    await showMobileCollectionActionSheet(
+      context: context,
+      ref: ref,
+      leadingArtwork: GenreAvatarCollage(genre: genre, size: 46),
+      title: genre.name,
+      subtitle: '${genre.trackCount} track${genre.trackCount == 1 ? '' : 's'}',
+      trackPaths: paths,
+    );
+  }
+
   Widget _buildGridView(AuraPalette palette, List<GenreGroup> genres) {
     return GridView.builder(
       controller: _gridScrollController,
@@ -201,63 +232,53 @@ class _GenresViewState extends ConsumerState<GenresView> {
       itemCount: genres.length,
       itemBuilder: (context, index) {
         final genre = genres[index];
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
+        return LibraryGridCard(
+          padding: const EdgeInsets.all(12),
           onTap: () => _onGenreTap(genre),
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: palette.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Center(
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final side = box.biggest.shortestSide;
-                        return EntityHeroArtwork(
-                          entityType: EntityHeroType.genre,
-                          entityId: genre.name,
-                          size: side,
-                          shape: BoxShape.circle,
-                          child: GenreAvatarCollage(
-                            genre: genre,
-                            size: side,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+          onSecondaryTapDown: (details) =>
+              _showDesktopGenreMenu(context, genre, details.globalPosition),
+          onLongPress: () => _showMobileGenreSheet(context, genre),
+          artwork: LayoutBuilder(
+            builder: (context, box) {
+              final side = box.biggest.shortestSide;
+              return EntityHeroArtwork(
+                entityType: EntityHeroType.genre,
+                entityId: genre.name,
+                size: side,
+                shape: BoxShape.circle,
+                child: GenreAvatarCollage(
+                  genre: genre,
+                  size: side,
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  genre.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
+              );
+            },
+          ),
+          subtitleSection: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                genre.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '${genre.trackCount} track${genre.trackCount == 1 ? '' : 's'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                  ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${genre.trackCount} track${genre.trackCount == 1 ? '' : 's'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 11,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
@@ -278,70 +299,74 @@ class _GenresViewState extends ConsumerState<GenresView> {
       itemCount: genres.length,
       itemBuilder: (context, index) {
         final genre = genres[index];
-        return InkWell(
-          onTap: () => _onGenreTap(genre),
-          hoverColor: palette.surfaceHover,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 16, 0),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: genreNameW,
-                  child: Row(
-                    children: [
-                      EntityHeroArtwork(
-                        entityType: EntityHeroType.genre,
-                        entityId: genre.name,
-                        size: 42,
-                        shape: BoxShape.circle,
-                        child: GenreAvatarCollage(genre: genre, size: 42),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          genre.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontWeight: FontWeight.w500,
-                            fontSize: 13.5,
+        return GestureDetector(
+          onSecondaryTapDown: (details) =>
+              _showDesktopGenreMenu(context, genre, details.globalPosition),
+          child: InkWell(
+            onTap: () => _onGenreTap(genre),
+            hoverColor: palette.surfaceHover,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 16, 0),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: genreNameW,
+                    child: Row(
+                      children: [
+                        EntityHeroArtwork(
+                          entityType: EntityHeroType.genre,
+                          entityId: genre.name,
+                          size: 42,
+                          shape: BoxShape.circle,
+                          child: GenreAvatarCollage(genre: genre, size: 42),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            genre.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.w500,
+                              fontSize: 13.5,
+                            ),
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: trackCountW,
+                    child: Text(
+                      '${genre.trackCount} track${genre.trackCount == 1 ? '' : 's'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12.5,
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: trackCountW,
-                  child: Text(
-                    '${genre.trackCount} track${genre.trackCount == 1 ? '' : 's'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 12.5,
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: durationW,
-                  child: Text(
-                    _formatGenreDuration(genre.totalDuration),
-                    textAlign: TextAlign.right,
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 12.5,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: durationW,
+                    child: Text(
+                      _formatGenreDuration(genre.totalDuration),
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12.5,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
-                ),
-                // Matches the 48px trailing toggle slot in the top header row.
-                const SizedBox(width: 48),
-              ],
+                  // Matches the 48px trailing toggle slot in the top header row.
+                  const SizedBox(width: 48),
+                ],
+              ),
             ),
           ),
         );
@@ -361,8 +386,9 @@ class _GenresViewState extends ConsumerState<GenresView> {
           color: Colors.transparent,
           child: InkWell(
             onTap: () => _onGenreTap(genre),
+            onLongPress: () => _showMobileGenreSheet(context, genre),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
               child: Row(
                 children: [
                   EntityHeroArtwork(
@@ -400,6 +426,16 @@ class _GenresViewState extends ConsumerState<GenresView> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    key: Key('mobile_genre_more_${genre.name.toLowerCase()}'),
+                    icon: Icon(
+                      Icons.more_vert_rounded,
+                      size: 20,
+                      color: palette.textSecondary,
+                    ),
+                    tooltip: 'Genre options',
+                    onPressed: () => _showMobileGenreSheet(context, genre),
                   ),
                 ],
               ),

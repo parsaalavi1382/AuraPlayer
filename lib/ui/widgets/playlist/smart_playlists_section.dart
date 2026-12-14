@@ -2,8 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/providers/app_providers.dart';
+import '../../../models/playlist.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
+import '../library/collection_context_menu.dart';
+import 'edit_playlist_modal.dart';
+import 'playlist_detail_header.dart';
 
 /// Descriptor for one built-in Smart Playlist card.
 class SmartPlaylistItem {
@@ -133,17 +137,64 @@ class _SmartPlaylistCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.auraColors;
     final count = item.tracks.length;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: item.cardKey,
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => ref.read(detailNavigationProvider.notifier).openPlaylist(
-              item.playlistId,
-              originTab: DetailOriginTab.playlists,
-              enableHeroTransition: false,
+    final paths = item.tracks.map((t) => t.path).toList(growable: false);
+    final isFavorites = item.playlistId == SmartPlaylistIds.favorites;
+
+    void openEditFavorites() {
+      showEditPlaylistModal(
+        context: context,
+        category: PlaylistCategory.favorites,
+        playlistId: item.playlistId,
+        currentName: item.title,
+        initialOrderedTrackPaths: paths,
+      );
+    }
+
+    return GestureDetector(
+      onSecondaryTapDown: (details) => showDesktopCollectionContextMenu(
+        context: context,
+        ref: ref,
+        globalPosition: details.globalPosition,
+        trackPaths: paths,
+        showAddToPlaylist: false,
+        editLabel: isFavorites ? 'Edit playlist' : null,
+        onEdit: isFavorites ? openEditFavorites : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: item.cardKey,
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => ref.read(detailNavigationProvider.notifier).openPlaylist(
+                item.playlistId,
+                originTab: DetailOriginTab.playlists,
+                enableHeroTransition: false,
+              ),
+          onLongPress: MediaQuery.sizeOf(context).width >= 700.0
+              ? null
+              : () => showMobileCollectionActionSheet(
+            context: context,
+            ref: ref,
+            leadingArtwork: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: item.accent.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Center(
+                child: item.customIcon ??
+                    Icon(item.icon, size: 22, color: item.accent),
+              ),
             ),
-        child: Container(
+            title: item.title,
+            subtitle: '$count ${count == 1 ? 'track' : 'tracks'}',
+            trackPaths: paths,
+            showAddToPlaylist: false,
+            editLabel: isFavorites ? 'Edit playlist' : null,
+            onEdit: isFavorites ? openEditFavorites : null,
+          ),
+          child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: palette.surface,
@@ -195,6 +246,7 @@ class _SmartPlaylistCard extends ConsumerWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
