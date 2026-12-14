@@ -107,6 +107,7 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
                 ),
                 ArtistLinksText(
                   artists: widget.track.artists,
+                  userEdited: widget.track.isMetadataUserEdited,
                   interactive: _isDesktop,
                   onArtistTap: widget.onNavigateToArtist,
                   style: TextStyle(

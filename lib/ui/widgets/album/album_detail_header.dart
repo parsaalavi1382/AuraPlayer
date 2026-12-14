@@ -423,6 +423,7 @@ class _AlbumDetailHeaderState extends ConsumerState<AlbumDetailHeader> {
               const SizedBox(height: 6),
               ArtistLinksText(
                 artists: album.albumArtists,
+                userEdited: album.hasUserEditedMetadata,
                 onArtistTap: widget.onArtistTap,
                 style: TextStyle(
                   color: palette.textSecondary,
@@ -503,6 +504,7 @@ class _AlbumDetailHeaderState extends ConsumerState<AlbumDetailHeader> {
             ref: ref,
             rawArtists: album.albumArtists,
             fallbackTracks: album.tracks,
+            userEdited: album.hasUserEditedMetadata,
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),

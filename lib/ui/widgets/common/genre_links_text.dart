@@ -26,6 +26,7 @@ class GenreLinksText extends ConsumerWidget {
   final bool enableHover;
   final bool interactive;
   final ValueChanged<String>? onGenreTap;
+  final bool userEdited;
 
   const GenreLinksText({
     super.key,
@@ -37,11 +38,23 @@ class GenreLinksText extends ConsumerWidget {
     this.enableHover = true,
     this.interactive = true,
     this.onGenreTap,
+    this.userEdited = false,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final resolvedGenres = splitGenres(genre);
+    final multiGenreEnabled = ref.watch(
+      libraryProvider.select((s) => s.settings.multiGenreEnabled),
+    );
+    final activeGenreSeparators = ref.watch(
+      libraryProvider.select((s) => s.settings.activeGenreSeparators),
+    );
+    final resolvedGenres = splitGenres(
+      genre,
+      userEdited: userEdited,
+      multiGenreEnabled: multiGenreEnabled,
+      activeSeparators: activeGenreSeparators,
+    );
 
     if (resolvedGenres.isEmpty) {
       return Text(

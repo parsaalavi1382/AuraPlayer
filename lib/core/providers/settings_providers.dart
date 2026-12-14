@@ -66,6 +66,28 @@ extension LibrarySettingsPreferences on LibraryNotifier {
     return null;
   }
 
+  /// Toggles multi-genre splitting and immediately refreshes derived genre groups.
+  Future<void> setMultiGenreEnabled(bool enabled) {
+    final updated = currentState.settings.copyWith(multiGenreEnabled: enabled);
+    return persistSettings(updated);
+  }
+
+  /// Saves staged genre separator changes and immediately refreshes derived
+  /// genre groups and track genre chips.
+  Future<void> applyGenreSeparators({
+    required List<String> separators,
+    required List<String> disabled,
+  }) async {
+    final cleanList = separators.where((s) => s.trim().isNotEmpty).toList();
+    if (cleanList.isEmpty) return;
+    final cleanDisabled = disabled.where(cleanList.contains).toList();
+    final updated = currentState.settings.copyWith(
+      genreSeparators: cleanList,
+      disabledGenreSeparators: cleanDisabled,
+    );
+    await persistSettings(updated);
+  }
+
   Future<void> toggleArtistSeparator(String separator) async {
     final disabled = List<String>.of(currentState.settings.disabledSeparators);
     final wasDisabled = disabled.contains(separator);

@@ -8,33 +8,24 @@ import '../../ui/theme/aura_theme.dart';
 
 /// Universal, app-wide storage write/delete authorization guard.
 ///
-/// On Android 11+ (API 30+), coordinates optional `MANAGE_EXTERNAL_STORAGE`
-/// ("All Files Access") so any file-modifying service (embedded tag writing,
-/// sidecar lyrics, single/batch track deletion, future metadata/cover editors)
-/// works seamlessly after a single one-time grant—while degrading gracefully
-/// to per-file `MediaStore` or `app_docs` fallbacks if declined.
+/// On Android 11+ (API 30+), strictly requires `MANAGE_EXTERNAL_STORAGE`
+/// ("All Files Access") before any file-modifying operation (embedded tags,
+/// cover art, sidecar lyrics, track deletion, or enqueueing deferred writes).
 class AppStorageGuard {
   AppStorageGuard._();
 
   static const MethodChannel _channel = MethodChannel('com.auraplayer/file_ops');
 
   /// Global navigator key wired to [MaterialApp.navigatorKey] so core services
-  /// can present the one-time storage dialog without requiring UI boilerplate.
+  /// can present the All Files Access dialog without UI boilerplate.
   static final GlobalKey<NavigatorState> rootNavigatorKey =
       GlobalKey<NavigatorState>();
-
-  static bool _fallbackChosenForSession = false;
 
   /// Optional test hooks.
   static bool testForceAndroidMode = false;
   static Future<bool> Function()? hasAllFilesAccessOverride;
   static Future<bool> Function()? requestAllFilesAccessOverride;
   static Future<void> Function()? waitForResumeOverride;
-
-  /// Resets in-memory session state (useful in tests or after granting).
-  static void resetSessionFallback() {
-    _fallbackChosenForSession = false;
-  }
 
   /// Returns `true` if the app currently holds full file write/delete access:
   /// - Android 11+: `Environment.isExternalStorageManager()`
@@ -74,28 +65,19 @@ class AppStorageGuard {
     }
   }
 
-  /// Ensures full storage access on Android 11+ before a file mutation:
-  /// 1. If already granted, returns `true` immediately with zero prompts.
-  /// 2. If not granted (first write/delete action in the session), shows one
-  ///    generic explanation dialog with `Open Settings` and
-  ///    `Use Single-File Fallback`.
-  /// 3. If `Open Settings` is selected, opens Android settings, waits for
+  /// Strictly enforces All Files Access on Android 11+ before any file mutation:
+  /// 1. If already granted, returns `true` immediately.
+  /// 2. If not granted, shows a clear dialog with `Open Settings` and `Cancel`.
+  /// 3. If `Open Settings` is tapped, opens Android settings, waits for
   ///    `AppLifecycleState.resumed`, and re-checks `hasAllFilesAccess()`.
-  /// 4. If declined or still ungranted, returns `false` so callers degrade
-  ///    cleanly to `MediaStore` / `app_docs` fallbacks.
-  static Future<bool> ensureFullAccess({
-    BuildContext? context,
-    bool forcePrompt = false,
-  }) async {
+  /// 4. If `Cancel` is tapped or permission remains ungranted, returns `false`
+  ///    so the caller aborts cleanly (and re-triggers on the next attempt).
+  static Future<bool> ensureFullAccess({BuildContext? context}) async {
     if (!Platform.isAndroid && !testForceAndroidMode) {
       return true;
     }
     if (await hasAllFilesAccess()) {
-      _fallbackChosenForSession = false;
       return true;
-    }
-    if (_fallbackChosenForSession && !forcePrompt) {
-      return false;
     }
 
     final ctx = context ?? rootNavigatorKey.currentContext;
@@ -115,7 +97,7 @@ class AppStorageGuard {
             side: BorderSide(color: palette.border),
           ),
           title: Text(
-            'All Files Access',
+            'All Files Access Required',
             style: TextStyle(
               color: palette.textPrimary,
               fontWeight: FontWeight.w700,
@@ -123,7 +105,7 @@ class AppStorageGuard {
             ),
           ),
           content: Text(
-            'Grant All Files Access once so AuraPlayer can edit tags, manage lyrics, and delete audio files across your device without repeated prompts.',
+            'All Files Access is required to edit metadata, manage lyrics, or delete tracks on this device. Grant permission once in Android Settings to enable full file management.',
             style: TextStyle(
               color: palette.textSecondary,
               fontSize: 13.5,
@@ -132,9 +114,9 @@ class AppStorageGuard {
           ),
           actions: [
             TextButton(
-              key: const Key('storage_guard_fallback_button'),
+              key: const Key('storage_guard_cancel_button'),
               onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('Use Single-File Fallback'),
+              child: const Text('Cancel'),
             ),
             FilledButton(
               key: const Key('storage_guard_open_settings_button'),
@@ -147,7 +129,6 @@ class AppStorageGuard {
     );
 
     if (openSettings != true) {
-      _fallbackChosenForSession = true;
       return false;
     }
 
@@ -157,20 +138,18 @@ class AppStorageGuard {
     }
 
     await _waitForNextAppResume();
-    final granted = await hasAllFilesAccess();
-    if (granted) {
-      _fallbackChosenForSession = false;
-    }
-    return granted;
+    return hasAllFilesAccess();
   }
 
-  /// Generic wrapper for any file-mutating service across the app.
+  /// Generic wrapper for file-mutating services across the app.
   static Future<T> runWithWriteAccess<T>({
-    required Future<T> Function(bool hasFullAccess) action,
+    required Future<T> Function() action,
+    required T Function() onDenied,
     BuildContext? context,
   }) async {
     final granted = await ensureFullAccess(context: context);
-    return action(granted);
+    if (!granted) return onDenied();
+    return action();
   }
 
   static Future<void> _waitForNextAppResume() async {

@@ -86,6 +86,20 @@ const List<String> kDefaultArtistSeparators = [
   ';',
 ];
 
+/// Default genre separators (`;` and `,` enabled by default; `/` and `&`
+/// included as toggleable presets).
+const List<String> kDefaultGenreSeparators = [
+  ';',
+  ',',
+  '/',
+  '&',
+];
+
+const List<String> kDefaultDisabledGenreSeparators = [
+  '/',
+  '&',
+];
+
 /// Sort fields supported by the Albums library tab.
 enum AlbumSortField {
   title,
@@ -230,6 +244,9 @@ class AppSettings {
   final List<String> musicFolders;
   final List<String> artistSeparators;
   final List<String> disabledSeparators;
+  final bool multiGenreEnabled;
+  final List<String> genreSeparators;
+  final List<String> disabledGenreSeparators;
   final String theme;
   final AlbumViewMode albumViewMode;
   final AlbumSortField albumSortField;
@@ -256,6 +273,9 @@ class AppSettings {
     this.musicFolders = const [],
     this.artistSeparators = kDefaultArtistSeparators,
     this.disabledSeparators = const [],
+    this.multiGenreEnabled = true,
+    this.genreSeparators = kDefaultGenreSeparators,
+    this.disabledGenreSeparators = kDefaultDisabledGenreSeparators,
     this.theme = 'dark',
     this.albumViewMode = AlbumViewMode.grid,
     this.albumSortField = AlbumSortField.title,
@@ -284,10 +304,20 @@ class AppSettings {
       .where((sep) => !disabledSeparators.contains(sep))
       .toList();
 
+  /// Returns active genre separators (empty when [multiGenreEnabled] is false).
+  List<String> get activeGenreSeparators => multiGenreEnabled
+      ? genreSeparators
+          .where((sep) => !disabledGenreSeparators.contains(sep))
+          .toList()
+      : const [];
+
   AppSettings copyWith({
     List<String>? musicFolders,
     List<String>? artistSeparators,
     List<String>? disabledSeparators,
+    bool? multiGenreEnabled,
+    List<String>? genreSeparators,
+    List<String>? disabledGenreSeparators,
     String? theme,
     AlbumViewMode? albumViewMode,
     AlbumSortField? albumSortField,
@@ -314,6 +344,10 @@ class AppSettings {
       musicFolders: musicFolders ?? this.musicFolders,
       artistSeparators: artistSeparators ?? this.artistSeparators,
       disabledSeparators: disabledSeparators ?? this.disabledSeparators,
+      multiGenreEnabled: multiGenreEnabled ?? this.multiGenreEnabled,
+      genreSeparators: genreSeparators ?? this.genreSeparators,
+      disabledGenreSeparators:
+          disabledGenreSeparators ?? this.disabledGenreSeparators,
       theme: theme ?? this.theme,
       albumViewMode: albumViewMode ?? this.albumViewMode,
       albumSortField: albumSortField ?? this.albumSortField,

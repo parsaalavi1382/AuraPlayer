@@ -198,6 +198,7 @@ class _SearchTrackTileState extends ConsumerState<SearchTrackTile> {
                     if (widget.isDesktop)
                       ArtistLinksText(
                         artists: widget.track.artists,
+                        userEdited: widget.track.isMetadataUserEdited,
                         interactive: !widget.isMultiSelectMode,
                         onArtistTap: widget.onOpenArtist,
                         trailingSuffix:

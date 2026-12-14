@@ -407,6 +407,15 @@ class AppDatabase {
                 ?.map((e) => e.toString())
                 .toList() ??
             const [],
+        multiGenreEnabled: (map['multi_genre_enabled'] as bool?) ?? true,
+        genreSeparators: (map['genre_separators'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            kDefaultGenreSeparators,
+        disabledGenreSeparators: (map['disabled_genre_separators'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            kDefaultDisabledGenreSeparators,
         theme: (map['theme'] as String?) ?? 'dark',
         albumViewMode: AlbumViewMode.fromName(map['album_view_mode'] as String?),
         albumSortField:
@@ -465,6 +474,9 @@ class AppDatabase {
         'music_folders': settings.musicFolders,
         'artist_separators': settings.artistSeparators,
         'disabled_separators': settings.disabledSeparators,
+        'multi_genre_enabled': settings.multiGenreEnabled,
+        'genre_separators': settings.genreSeparators,
+        'disabled_genre_separators': settings.disabledGenreSeparators,
         'theme': settings.theme,
         'album_view_mode': settings.albumViewMode.name,
         'album_sort_field': settings.albumSortField.name,

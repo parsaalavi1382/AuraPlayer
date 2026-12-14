@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/artist_splitter.dart';
 import '../../../models/library_groups.dart';
 import '../../../models/playlist.dart';
 import '../../../models/track.dart';
@@ -82,7 +81,17 @@ final genreGroupsProvider = Provider<List<GenreGroup>>((ref) {
   final sortAscending = ref.watch(
     libraryProvider.select((s) => s.settings.genreSortAscending),
   );
-  final genres = buildGenreGroups(tracks);
+  final multiGenreEnabled = ref.watch(
+    libraryProvider.select((s) => s.settings.multiGenreEnabled),
+  );
+  final activeGenreSeparators = ref.watch(
+    libraryProvider.select((s) => s.settings.activeGenreSeparators),
+  );
+  final genres = buildGenreGroups(
+    tracks,
+    multiGenreEnabled: multiGenreEnabled,
+    activeSeparators: activeGenreSeparators,
+  );
   sortGenreGroups(genres, sortField: sortField, sortAscending: sortAscending);
   return genres;
 });
@@ -137,19 +146,21 @@ final artistDetailAlbumsProvider =
         final normAlbumName = album.albumName.trim().toLowerCase();
         if (normAlbumName.isEmpty || normAlbumName == 'unknown album') continue;
 
-        final isPrimary =
-            album.albumArtists.isNotEmpty &&
-            splitArtists(
-              album.albumArtists,
-              activeSeparators,
-            ).any((a) => a.trim().toLowerCase() == targetKey);
+        final isPrimary = album.tracks.any(
+          (t) =>
+              t.albumArtists.isNotEmpty &&
+              resolveTrackAlbumArtists(
+                t,
+                activeSeparators,
+              ).any((a) => a.trim().toLowerCase() == targetKey),
+        );
         if (isPrimary) {
           primaryAlbums.add(album);
         } else if (album.tracks.any(
           (t) =>
               t.artists.isNotEmpty &&
-              splitArtists(
-                t.artists,
+              resolveTrackArtists(
+                t,
                 activeSeparators,
               ).any((a) => a.trim().toLowerCase() == targetKey),
         )) {

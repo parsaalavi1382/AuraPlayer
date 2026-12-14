@@ -52,7 +52,7 @@ class AlbumGroup {
     final seen = <String>{};
     final result = <String>[];
     for (final t in tracks) {
-      for (final g in splitGenres(t.genre)) {
+      for (final g in splitGenres(t.genre, userEdited: t.isMetadataUserEdited)) {
         if (seen.add(g.toLowerCase())) {
           result.add(g);
         }
@@ -60,6 +60,9 @@ class AlbumGroup {
     }
     return result;
   }
+
+  bool get hasUserEditedMetadata =>
+      tracks.any((t) => t.isMetadataUserEdited);
 }
 
 /// Derived grouping of tracks to which an artist contributed (primary or guest).
@@ -204,6 +207,48 @@ List<AlbumGroup> buildAlbumGroups(List<Track> tracks) {
   return albums;
 }
 
+/// Single-source-of-truth artist resolver for [track].
+/// Strictly splits only on `;` when `track.isMetadataUserEdited` is `true` or
+/// when a raw entry contains `;`; otherwise uses [activeSeparators].
+List<String> resolveTrackArtists(
+  Track track,
+  List<String> activeSeparators,
+) {
+  return splitArtists(
+    track.artists,
+    activeSeparators,
+    userEdited: track.isMetadataUserEdited,
+  );
+}
+
+/// Single-source-of-truth album-artist resolver for [track].
+List<String> resolveTrackAlbumArtists(
+  Track track,
+  List<String> activeSeparators,
+) {
+  return splitArtists(
+    track.albumArtists,
+    activeSeparators,
+    userEdited: track.isMetadataUserEdited,
+  );
+}
+
+/// Single-source-of-truth genre resolver for [track].
+List<String> resolveTrackGenres(
+  Track track, {
+  bool normalizeTitleCase = false,
+  bool multiGenreEnabled = true,
+  List<String>? activeSeparators,
+}) {
+  return splitGenres(
+    track.genre,
+    normalizeTitleCase: normalizeTitleCase,
+    userEdited: track.isMetadataUserEdited,
+    multiGenreEnabled: multiGenreEnabled,
+    activeSeparators: activeSeparators,
+  );
+}
+
 /// Computes sorted `ArtistGroup` entries across all contributing artists.
 ///
 /// Indexes individual artist names parsed via `splitArtists` from **both**
@@ -239,7 +284,7 @@ List<ArtistGroup> buildArtistGroups(
   for (final track in tracks) {
     tracksByAlbum.putIfAbsent(track.albumKey, () => <Track>[]).add(track);
     if (track.artists.isNotEmpty) {
-      for (final artist in splitArtists(track.artists, activeSeparators)) {
+      for (final artist in resolveTrackArtists(track, activeSeparators)) {
         addTrackForArtist(artist, track);
       }
     }
@@ -264,7 +309,7 @@ List<ArtistGroup> buildArtistGroups(
         repArt = t;
       }
       if (t.albumArtists.isNotEmpty) {
-        final split = splitArtists(t.albumArtists, activeSeparators);
+        final split = resolveTrackAlbumArtists(t, activeSeparators);
         for (final aa in split) {
           final trimmed = aa.trim();
           final norm = trimmed.toLowerCase();
@@ -339,10 +384,12 @@ String normalizeGenreName(String input) {
 /// Splits a raw genre string into trimmed, deduplicated genre names
 /// (case-insensitive deduplication, preserving first-seen order).
 ///
-/// Semicolon / User-Edited Standard:
+/// Semicolon / User-Edited & Settings Standard:
+/// - If [multiGenreEnabled] is `false`, returns the raw genre string as a
+///   single unsplit item (if non-empty).
 /// - If [userEdited] is `true` OR [rawGenre] contains `;`, **only** splits on
 ///   `;` (preserving names like `"Rap/Hip Hop"` or `"R&B, Soul"`).
-/// - Otherwise splits on `,` for legacy comma-separated tags.
+/// - Otherwise splits using [activeSeparators] (defaults to `['; ', ',']`).
 ///
 /// Set [normalizeTitleCase] to `true` to match canonical `GenreGroup.name`
 /// values produced by [buildGenreGroups].
@@ -350,10 +397,34 @@ List<String> splitGenres(
   String rawGenre, {
   bool normalizeTitleCase = false,
   bool userEdited = false,
+  bool multiGenreEnabled = true,
+  List<String>? activeSeparators,
 }) {
-  if (rawGenre.trim().isEmpty) return const [];
-  final bool semicolonOnly = userEdited || rawGenre.contains(';');
-  final parts = semicolonOnly ? rawGenre.split(';') : rawGenre.split(',');
+  final trimmedRaw = rawGenre.trim();
+  if (trimmedRaw.isEmpty) return const [];
+
+  if (!multiGenreEnabled) {
+    return [normalizeTitleCase ? normalizeGenreName(trimmedRaw) : trimmedRaw];
+  }
+
+  final bool semicolonOnly = userEdited || trimmedRaw.contains(';');
+  final List<String> parts;
+  if (semicolonOnly) {
+    parts = trimmedRaw.split(';');
+  } else {
+    final seps = (activeSeparators ?? const [';', ','])
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    if (seps.isEmpty) {
+      parts = [trimmedRaw];
+    } else {
+      final pattern = RegExp(seps.map(RegExp.escape).join('|'));
+      parts = trimmedRaw.split(pattern);
+    }
+  }
+
   final seen = <String>{};
   final result = <String>[];
   for (final raw in parts) {
@@ -367,14 +438,19 @@ List<String> splitGenres(
 }
 
 /// Computes sorted `GenreGroup` entries with Title-Case normalization.
-List<GenreGroup> buildGenreGroups(List<Track> tracks) {
+List<GenreGroup> buildGenreGroups(
+  List<Track> tracks, {
+  bool multiGenreEnabled = true,
+  List<String>? activeSeparators,
+}) {
   final grouped = <String, List<Track>>{};
 
   for (final track in tracks) {
-    final parts = splitGenres(
-      track.genre,
+    final parts = resolveTrackGenres(
+      track,
       normalizeTitleCase: true,
-      userEdited: track.isMetadataUserEdited,
+      multiGenreEnabled: multiGenreEnabled,
+      activeSeparators: activeSeparators,
     );
     if (parts.isEmpty) {
       grouped.putIfAbsent('Unknown Genre', () => <Track>[]).add(track);

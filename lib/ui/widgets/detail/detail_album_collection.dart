@@ -121,6 +121,7 @@ class _DetailAlbumCollectionState extends State<DetailAlbumCollection> {
             const SizedBox(height: 2),
             ArtistLinksText(
               artists: album.albumArtists,
+              userEdited: album.hasUserEditedMetadata,
               interactive: widget.isDesktop,
               style: TextStyle(
                 color: palette.textSecondary,

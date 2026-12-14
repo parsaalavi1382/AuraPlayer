@@ -113,7 +113,13 @@ class _MetadataEditorBodyState extends ConsumerState<_MetadataEditorBody> {
     _albumArtists = List<String>.of(
       t.albumArtists.where((a) => a.trim().isNotEmpty && a != 'Unknown Artist'),
     );
-    _genres = splitGenres(t.genre, userEdited: t.isMetadataUserEdited);
+    final settings = ref.read(libraryProvider).settings;
+    _genres = splitGenres(
+      t.genre,
+      userEdited: t.isMetadataUserEdited,
+      multiGenreEnabled: settings.multiGenreEnabled,
+      activeSeparators: settings.activeGenreSeparators,
+    );
   }
 
   @override
@@ -215,7 +221,9 @@ class _MetadataEditorBodyState extends ConsumerState<_MetadataEditorBody> {
         behavior: SnackBarBehavior.floating,
       ),
     );
-    Navigator.of(context).pop(true);
+    if (res.success) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   Widget _buildLabeledField({

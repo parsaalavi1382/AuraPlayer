@@ -97,6 +97,7 @@ class DesktopBottomTransportBar extends ConsumerWidget {
                           if (currentTrack != null)
                             ArtistLinksText(
                               artists: currentTrack.artists,
+                              userEdited: currentTrack.isMetadataUserEdited,
                               style: TextStyle(
                                 color: palette.textSecondary,
                                 fontSize: 12,

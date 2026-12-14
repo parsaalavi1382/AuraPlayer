@@ -103,6 +103,7 @@ class _FullScreenPlayerSheetState extends ConsumerState<FullScreenPlayerSheet> {
             child: ArtistLinksText(
               key: const Key('fs_artist_name_link'),
               artists: track.artists,
+              userEdited: track.isMetadataUserEdited,
               textAlign: TextAlign.center,
               onArtistTap: _navigateToArtistFromPlayer,
               style: artistStyle,

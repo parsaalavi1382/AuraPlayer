@@ -487,6 +487,7 @@ class _CategorizedSearchResultsState
               ),
               subtitle: ArtistLinksText(
                 artists: album.albumArtists,
+                userEdited: album.hasUserEditedMetadata,
                 interactive: widget.isDesktop,
                 onArtistTap: (artistName) {
                   widget.onItemSelected();

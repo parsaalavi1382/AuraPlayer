@@ -524,7 +524,6 @@ void main() {
           AppStorageGuard.hasAllFilesAccessOverride = null;
           AppStorageGuard.requestAllFilesAccessOverride = null;
           AppStorageGuard.waitForResumeOverride = null;
-          AppStorageGuard.resetSessionFallback();
           container.dispose();
         });
 
@@ -567,7 +566,6 @@ void main() {
         var granted = false;
         var settingsOpened = 0;
         AppStorageGuard.testForceAndroidMode = true;
-        AppStorageGuard.resetSessionFallback();
         AppStorageGuard.hasAllFilesAccessOverride = () async => granted;
         AppStorageGuard.requestAllFilesAccessOverride = () async {
           settingsOpened++;
@@ -583,6 +581,10 @@ void main() {
           find.byKey(const Key('storage_guard_open_settings_button')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const Key('storage_guard_cancel_button')),
+          findsOneWidget,
+        );
         await tester.tap(
           find.byKey(const Key('storage_guard_open_settings_button')),
         );
@@ -594,16 +596,24 @@ void main() {
         expect(await AppStorageGuard.ensureFullAccess(), isTrue);
         expect(settingsOpened, 1);
 
-        // 3. Fallback path: when not granted, choosing fallback suppresses nagging
+        // 3. Cancel path: aborts cleanly and re-triggers on every future attempt
         granted = false;
-        final fallbackFuture = AppStorageGuard.ensureFullAccess();
+        final cancelFuture1 = AppStorageGuard.ensureFullAccess();
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const Key('storage_guard_fallback_button')),
+        await tester.tap(find.byKey(const Key('storage_guard_cancel_button')));
+        await tester.pumpAndSettle();
+        expect(await cancelFuture1, isFalse);
+
+        // Second attempt while still ungranted re-shows the dialog
+        final cancelFuture2 = AppStorageGuard.ensureFullAccess();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('storage_guard_cancel_button')),
+          findsOneWidget,
         );
+        await tester.tap(find.byKey(const Key('storage_guard_cancel_button')));
         await tester.pumpAndSettle();
-        expect(await fallbackFuture, isFalse);
-        expect(await AppStorageGuard.ensureFullAccess(), isFalse);
+        expect(await cancelFuture2, isFalse);
       },
     );
   });

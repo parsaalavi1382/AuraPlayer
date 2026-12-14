@@ -137,6 +137,7 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
                           const SizedBox(height: 2),
                           ArtistLinksText(
                             artists: widget.track.artists,
+                            userEdited: widget.track.isMetadataUserEdited,
                             interactive: !widget.isMultiSelectMode,
                             style: TextStyle(
                               color: palette.textSecondary,
@@ -173,6 +174,7 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
                   alignment: Alignment.centerLeft,
                   child: GenreLinksText(
                     genre: widget.track.genre,
+                    userEdited: widget.track.isMetadataUserEdited,
                     interactive: !widget.isMultiSelectMode,
                     style: TextStyle(
                       color: palette.textSecondary,

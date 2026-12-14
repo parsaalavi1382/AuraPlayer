@@ -121,6 +121,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                 const SizedBox(height: 2),
                 ArtistLinksText(
                   artists: album.albumArtists,
+                  userEdited: album.hasUserEditedMetadata,
                   interactive: MediaQuery.sizeOf(context).width >= 700.0,
                   trailingSuffix: ' • ${album.tracks.length} tracks',
                   style: TextStyle(color: palette.textSecondary, fontSize: 11),
@@ -190,6 +191,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                             const SizedBox(height: 2),
                             ArtistLinksText(
                               artists: album.albumArtists,
+                              userEdited: album.hasUserEditedMetadata,
                               style: TextStyle(
                                 color: palette.textSecondary,
                                 fontSize: 12,

@@ -7,6 +7,7 @@ import '../../../core/lyrics/lyrics_storage_service.dart';
 import '../../../core/metadata/embedded_metadata_writer.dart';
 import '../../../core/metadata/pending_tag_write_service.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/storage/app_storage_guard.dart';
 import '../../../models/track.dart';
 import '../../shell/main_shell.dart';
 import '../../theme/aura_theme.dart';
@@ -255,6 +256,12 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
             error:
                 'Direct embedded tag writing is not supported for this file format. Save as a sidecar .lrc or .txt file instead.',
           );
+        } else if (!await AppStorageGuard.ensureFullAccess(context: context)) {
+          res = const LyricsOperationResult(
+            success: false,
+            error:
+                'All Files Access permission is required to save embedded lyrics.',
+          );
         } else {
           await PendingTagWriteService.enqueue(
             ref.read(appDatabaseProvider),
@@ -341,20 +348,28 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
       final isActivePlaying =
           ref.read(playbackStateProvider).currentTrackPath == widget.track.path;
       if (isActivePlaying) {
-        await PendingTagWriteService.enqueue(
-          ref.read(appDatabaseProvider),
-          widget.track.path,
-          const MetadataPatch(
-            updateEmbeddedLyrics: true,
-            embeddedLyrics: null,
-          ),
-        );
-        res = LyricsOperationResult(
-          success: true,
-          savedPath: widget.track.path,
-          message:
-              'Cleared embedded lyrics (will write to file when track changes)',
-        );
+        if (!await AppStorageGuard.ensureFullAccess(context: context)) {
+          res = const LyricsOperationResult(
+            success: false,
+            error:
+                'All Files Access permission is required to clear embedded lyrics.',
+          );
+        } else {
+          await PendingTagWriteService.enqueue(
+            ref.read(appDatabaseProvider),
+            widget.track.path,
+            const MetadataPatch(
+              updateEmbeddedLyrics: true,
+              embeddedLyrics: null,
+            ),
+          );
+          res = LyricsOperationResult(
+            success: true,
+            savedPath: widget.track.path,
+            message:
+                'Cleared embedded lyrics (will write to file when track changes)',
+          );
+        }
       } else {
         final ctrl = ref.read(playbackControllerProvider);
         final libNotifier = ref.read(libraryProvider.notifier);

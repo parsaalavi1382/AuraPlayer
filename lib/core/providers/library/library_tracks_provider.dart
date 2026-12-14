@@ -494,8 +494,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
   ) async {
     if (trackPaths.isEmpty) return const FileDeletionResult();
 
-    // Ensure universal Android All Files Access (or graceful MediaStore fallback).
-    await AppStorageGuard.ensureFullAccess();
+    // Strictly require Android All Files Access before deleting files.
+    final granted = await AppStorageGuard.ensureFullAccess();
+    if (!granted) {
+      return const FileDeletionResult(cancelled: true);
+    }
 
     // Capture prior playback state before releasing OS file handle (Windows).
     final wasPlaying = ref.read(playbackStateProvider).isPlaying;
@@ -546,6 +549,17 @@ class LibraryNotifier extends Notifier<LibraryState> {
     required Track track,
     required MetadataPatch patch,
   }) async {
+    // Strictly require Android All Files Access BEFORE applying edits or
+    // enqueueing deferred writes for currently playing tracks.
+    final granted = await AppStorageGuard.ensureFullAccess();
+    if (!granted) {
+      return (
+        success: false,
+        deferred: false,
+        error: 'All Files Access permission is required to edit metadata.',
+      );
+    }
+
     String? nextArtworkPath = track.artworkPath;
     bool nextHasArt = track.hasEmbeddedArt;
     String? persistedCoverFile = patch.coverFilePath;
@@ -648,11 +662,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
     markPathUpdating(track.path);
     try {
-      await AppStorageGuard.runWithWriteAccess<void>(
-        action: (_) async {
-          EmbeddedMetadataWriter.write(File(track.path), effectivePatch);
-        },
-      );
+      EmbeddedMetadataWriter.write(File(track.path), effectivePatch);
       try {
         final stat = File(track.path).statSync();
         final synced = updatedTrack.copyWith(
@@ -888,9 +898,22 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final changed = <Track>[];
     final nextTracks = <Track>[];
     for (final track in state.tracks) {
-      final resplit = splitArtists(track.artists, active);
-      if (resplit.join('\u0000') != track.artists.join('\u0000')) {
-        final updatedTrack = track.copyWith(artists: resplit);
+      final resplit = splitArtists(
+        track.artists,
+        active,
+        userEdited: track.isMetadataUserEdited,
+      );
+      final resplitAlbum = splitArtists(
+        track.albumArtists,
+        active,
+        userEdited: track.isMetadataUserEdited,
+      );
+      if (resplit.join('\u0000') != track.artists.join('\u0000') ||
+          resplitAlbum.join('\u0000') != track.albumArtists.join('\u0000')) {
+        final updatedTrack = track.copyWith(
+          artists: resplit,
+          albumArtists: resplitAlbum,
+        );
         changed.add(updatedTrack);
         nextTracks.add(updatedTrack);
       } else {

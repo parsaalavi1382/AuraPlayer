@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,7 @@ import 'package:auraplayer/core/providers/app_providers.dart';
 import 'package:auraplayer/models/library_groups.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
+import 'package:auraplayer/ui/widgets/metadata/metadata_chip_input.dart';
 import 'package:auraplayer/ui/widgets/metadata/metadata_editor_modal.dart';
 
 import 'helpers/test_app_wrapper.dart';
@@ -290,6 +292,236 @@ void main() {
         );
         expect(pending, isNotNull);
         expect(pending?['title'], 'Edited Active Title');
+      },
+    );
+
+    testWidgets(
+      'Settings Multi-Genre toggle and Genre Separators immediately refresh genreGroupsProvider and preserve userEdited tracks',
+      (tester) async {
+        final db = await openTestDatabase(
+          tracks: const [
+            Track(
+              path: 'C:/music/g1.mp3',
+              title: 'Slash Genre Track',
+              artists: ['Artist G'],
+              album: 'Album G',
+              genre: 'Rock/Indie',
+            ),
+            Track(
+              path: 'C:/music/g2.mp3',
+              title: 'User Edited Slash Genre',
+              artists: ['Artist H'],
+              album: 'Album H',
+              genre: 'Rap/Hip Hop',
+              isMetadataUserEdited: true,
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.runAsync(() async {
+          container.read(libraryProvider);
+          for (var i = 0; i < 20; i++) {
+            if (container.read(libraryProvider).isInitialized) break;
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+
+        // Default: '/' is disabled for genres -> 'Rock/Indie' and 'Rap/Hip Hop' stay whole
+        expect(
+          container.read(genreGroupsProvider).map((g) => g.name).toList(),
+          ['Rap/hip Hop', 'Rock/indie'],
+        );
+
+        // Enable '/' genre separator -> untouched 'Rock/Indie' splits, userEdited 'Rap/Hip Hop' stays intact!
+        await tester.runAsync(() async {
+          await container.read(libraryProvider.notifier).applyGenreSeparators(
+                separators: [';', ',', '/', '&'],
+                disabled: ['&'],
+              );
+        });
+        expect(
+          container.read(genreGroupsProvider).map((g) => g.name).toList(),
+          ['Indie', 'Rap/hip Hop', 'Rock'],
+        );
+
+        // Disable Multi-Genre Splitting -> all genres treated as single strings
+        await tester.runAsync(() async {
+          await container
+              .read(libraryProvider.notifier)
+              .setMultiGenreEnabled(false);
+        });
+        expect(
+          container.read(genreGroupsProvider).map((g) => g.name).toList(),
+          ['Rap/hip Hop', 'Rock/indie'],
+        );
+      },
+    );
+
+    testWidgets(
+      'MetadataChipInput supports inline edit (Enter commits, Escape cancels, empty removes) and drag-and-drop reordering',
+      (tester) async {
+        var chips = <String>['Alpha', 'Beta', 'Gamma'];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAuraTheme('dark'),
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (ctx, setState) => Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: MetadataChipInput(
+                    label: 'Artist(s)',
+                    hintText: 'Add artist',
+                    chips: chips,
+                    fieldKeyPrefix: 'test_artists',
+                    onChanged: (next) => setState(() => chips = next),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Inline edit chip 0: tap label -> edit -> Enter commits in-place
+        await tester.tap(find.text('Alpha'));
+        await tester.pumpAndSettle();
+        final editField0 =
+            find.byKey(const Key('test_artists_chip_edit_field_0'));
+        expect(editField0, findsOneWidget);
+        await tester.enterText(editField0, 'Alpha Prime');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(chips, ['Alpha Prime', 'Beta', 'Gamma']);
+
+        // 2. Inline edit chip 1 + Escape cancels and restores 'Beta'
+        await tester.tap(find.text('Beta'));
+        await tester.pumpAndSettle();
+        final editField1 =
+            find.byKey(const Key('test_artists_chip_edit_field_1'));
+        await tester.enterText(editField1, 'Should Discard');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(chips, ['Alpha Prime', 'Beta', 'Gamma']);
+
+        // 3. Inline edit chip 2 to empty -> removes chip
+        await tester.tap(find.text('Gamma'));
+        await tester.pumpAndSettle();
+        final editField2 =
+            find.byKey(const Key('test_artists_chip_edit_field_2'));
+        await tester.enterText(editField2, '   ');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(chips, ['Alpha Prime', 'Beta']);
+
+        // 4. Drag chip 0 ('Alpha Prime') onto chip 1 ('Beta') -> reorders to ['Beta', 'Alpha Prime']
+        final fromCenter =
+            tester.getCenter(find.byKey(const Key('test_artists_chip_0')));
+        final toCenter =
+            tester.getCenter(find.byKey(const Key('test_artists_chip_1')));
+        final gesture = await tester.startGesture(fromCenter);
+        await tester.pump(const Duration(milliseconds: 50));
+        await gesture.moveTo(toCenter);
+        await tester.pump(const Duration(milliseconds: 50));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(chips, ['Beta', 'Alpha Prime']);
+      },
+    );
+
+    testWidgets(
+      'Unified Artists, ArtistDetail, Genres, and GenreDetail grouping preserves user-edited & / , names and removes stale split entries',
+      (tester) async {
+        final mp3Path = p.join(tempRoot.path, 'sg_test.mp3');
+        File(mp3Path).writeAsBytesSync(
+          buildMinimalTaggedMp3(
+            title: 'The Sound of Silence',
+            artist: 'Simon & Garfunkel',
+            album: 'Sounds of Silence',
+          ),
+        );
+
+        final db = await openTestDatabase(
+          tracks: [
+            Track(
+              path: mp3Path,
+              title: 'The Sound of Silence',
+              artists: const ['Simon', 'Garfunkel'],
+              album: 'Sounds of Silence',
+              albumArtists: const ['Simon', 'Garfunkel'],
+              genre: 'Folk/Rock',
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enableNativeAudioProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.runAsync(() async {
+          container.read(libraryProvider);
+          for (var i = 0; i < 20; i++) {
+            if (container.read(libraryProvider).isInitialized) break;
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          // Enable '/' genre separator to ensure user-edited genre still stays intact
+          await container.read(libraryProvider.notifier).applyGenreSeparators(
+                separators: [';', ',', '/', '&'],
+                disabled: ['&'],
+              );
+        });
+
+        // Initially split into separate Simon & Garfunkel entries
+        expect(
+          container.read(artistGroupsProvider).map((a) => a.name).toList(),
+          ['Garfunkel', 'Simon'],
+        );
+
+        // Save user-edited metadata merging into 'Simon & Garfunkel' + 'Rap/Hip Hop'
+        await tester.runAsync(() async {
+          await container.read(libraryProvider.notifier).saveTrackMetadata(
+                track: container.read(libraryProvider).trackByPath(mp3Path)!,
+                patch: const MetadataPatch(
+                  artists: ['Simon & Garfunkel'],
+                  albumArtists: ['Simon & Garfunkel'],
+                  genres: ['Rap/Hip Hop'],
+                ),
+              );
+        });
+
+        // Stale 'Simon' & 'Garfunkel' entries disappear; single 'Simon & Garfunkel' appears
+        expect(
+          container.read(artistGroupsProvider).map((a) => a.name).toList(),
+          ['Simon & Garfunkel'],
+        );
+        final sgGroup =
+            container.read(artistGroupByKeyProvider('simon & garfunkel'));
+        expect(sgGroup?.tracks.length, 1);
+        final sgAlbums =
+            container.read(artistDetailAlbumsProvider('simon & garfunkel'));
+        expect(sgAlbums.primary.length, 1);
+
+        // Genre stays intact as single 'Rap/hip Hop' entry despite '/' separator enabled
+        expect(
+          container.read(genreGroupsProvider).map((g) => g.name).toList(),
+          ['Rap/hip Hop'],
+        );
+        expect(
+          container.read(genreGroupByKeyProvider('rap/hip hop'))?.tracks.length,
+          1,
+        );
       },
     );
   });

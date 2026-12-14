@@ -274,7 +274,11 @@ class LyricsStorageService {
   ) {
     assert(format.isSidecar);
     return AppStorageGuard.runWithWriteAccess(
-      action: (_) async {
+      onDenied: () => const LyricsOperationResult(
+        success: false,
+        error: 'All Files Access permission is required to save lyrics.',
+      ),
+      action: () async {
         final primary = primarySidecarFile(trackPath, format);
         final fallback = await fallbackSidecarFile(trackPath, format);
 
@@ -350,7 +354,11 @@ class LyricsStorageService {
   ) {
     assert(format.isSidecar);
     return AppStorageGuard.runWithWriteAccess(
-      action: (_) async {
+      onDenied: () => const LyricsOperationResult(
+        success: false,
+        error: 'All Files Access permission is required to delete lyrics.',
+      ),
+      action: () async {
         var deletedAny = false;
         String? lastError;
 
@@ -482,7 +490,12 @@ class LyricsStorageService {
     }
 
     return AppStorageGuard.runWithWriteAccess(
-      action: (_) {
+      onDenied: () => const LyricsOperationResult(
+        success: false,
+        error:
+            'All Files Access permission is required to write embedded lyrics.',
+      ),
+      action: () {
         if (runUnlocked != null) {
           return runUnlocked(performWrite);
         }

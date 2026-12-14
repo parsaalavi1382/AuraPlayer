@@ -202,6 +202,7 @@ class _DesktopPlaylistTrackRowState
                             const SizedBox(height: 1),
                             ArtistLinksText(
                               artists: widget.track.artists,
+                              userEdited: widget.track.isMetadataUserEdited,
                               interactive: !widget.isMultiSelectMode,
                               style: TextStyle(
                                 color: palette.textSecondary,
@@ -237,6 +238,7 @@ class _DesktopPlaylistTrackRowState
                     alignment: Alignment.centerLeft,
                     child: GenreLinksText(
                       genre: widget.track.genre,
+                      userEdited: widget.track.isMetadataUserEdited,
                       interactive: !widget.isMultiSelectMode,
                       enableHover: !widget.isMultiSelectMode,
                       style: TextStyle(

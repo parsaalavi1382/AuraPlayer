@@ -20,7 +20,14 @@ Future<void> handleMobileGoToGenre({
   VoidCallback? beforeNavigate,
   bool skipEntranceAnimation = false,
 }) async {
-  final parsedGenres = splitGenres(track.genre, normalizeTitleCase: true);
+  final settings = ref.read(libraryProvider).settings;
+  final parsedGenres = splitGenres(
+    track.genre,
+    normalizeTitleCase: true,
+    userEdited: track.isMetadataUserEdited,
+    multiGenreEnabled: settings.multiGenreEnabled,
+    activeSeparators: settings.activeGenreSeparators,
+  );
 
   void openGenre(String genreName) {
     beforeNavigate?.call();

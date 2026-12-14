@@ -27,6 +27,7 @@ class ArtistLinksText extends ConsumerWidget {
   final bool interactive;
   final ValueChanged<String>? onArtistTap;
   final String? trailingSuffix;
+  final bool userEdited;
 
   const ArtistLinksText({
     super.key,
@@ -39,6 +40,7 @@ class ArtistLinksText extends ConsumerWidget {
     this.interactive = true,
     this.onArtistTap,
     this.trailingSuffix,
+    this.userEdited = false,
   });
 
   @override
@@ -46,7 +48,11 @@ class ArtistLinksText extends ConsumerWidget {
     final activeSeparators = ref.watch(
       appSettingsProvider.select((s) => s.activeSeparators),
     );
-    final resolvedArtists = splitArtists(artists, activeSeparators);
+    final resolvedArtists = splitArtists(
+      artists,
+      activeSeparators,
+      userEdited: userEdited,
+    );
 
     if (!interactive) {
       final fullText = resolvedArtists.join(', ') + (trailingSuffix ?? '');

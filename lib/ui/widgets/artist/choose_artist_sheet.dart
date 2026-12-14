@@ -27,6 +27,7 @@ Future<void> handleMobileGoToArtist({
     fallbackTracks: [track],
     beforeNavigate: beforeNavigate,
     skipEntranceAnimation: skipEntranceAnimation,
+    userEdited: track.isMetadataUserEdited,
   );
 }
 
@@ -41,9 +42,14 @@ Future<void> handleMobileGoToArtistsList({
   List<Track> fallbackTracks = const [],
   VoidCallback? beforeNavigate,
   bool skipEntranceAnimation = false,
+  bool userEdited = false,
 }) async {
   final activeSeparators = ref.read(appSettingsProvider).activeSeparators;
-  final artists = splitArtists(rawArtists, activeSeparators);
+  final artists = splitArtists(
+    rawArtists,
+    activeSeparators,
+    userEdited: userEdited,
+  );
   if (artists.isEmpty) return;
 
   void openArtist(String artistName) {

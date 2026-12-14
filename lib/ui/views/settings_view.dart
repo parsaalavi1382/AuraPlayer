@@ -21,6 +21,9 @@ class _SettingsViewState extends ConsumerState<SettingsView>
   late List<String> _draftSeparators;
   late List<String> _draftDisabled;
   bool _draftDirty = false;
+  late List<String> _draftGenreSeparators;
+  late List<String> _draftGenreDisabled;
+  bool _draftGenreDirty = false;
   bool _hasAllFilesAccess = true;
 
   @override
@@ -30,6 +33,8 @@ class _SettingsViewState extends ConsumerState<SettingsView>
     final settings = ref.read(libraryProvider).settings;
     _draftSeparators = List<String>.of(settings.artistSeparators);
     _draftDisabled = List<String>.of(settings.disabledSeparators);
+    _draftGenreSeparators = List<String>.of(settings.genreSeparators);
+    _draftGenreDisabled = List<String>.of(settings.disabledGenreSeparators);
     _refreshAllFilesAccess();
   }
 
@@ -49,18 +54,20 @@ class _SettingsViewState extends ConsumerState<SettingsView>
   Future<void> _refreshAllFilesAccess() async {
     if (!Platform.isAndroid && !AppStorageGuard.testForceAndroidMode) return;
     final granted = await AppStorageGuard.hasAllFilesAccess();
-    if (granted) {
-      AppStorageGuard.resetSessionFallback();
-    }
     if (mounted && granted != _hasAllFilesAccess) {
       setState(() => _hasAllFilesAccess = granted);
     }
   }
 
   void _syncDraftIfClean(AppSettings settings) {
-    if (_draftDirty) return;
-    _draftSeparators = List<String>.of(settings.artistSeparators);
-    _draftDisabled = List<String>.of(settings.disabledSeparators);
+    if (!_draftDirty) {
+      _draftSeparators = List<String>.of(settings.artistSeparators);
+      _draftDisabled = List<String>.of(settings.disabledSeparators);
+    }
+    if (!_draftGenreDirty) {
+      _draftGenreSeparators = List<String>.of(settings.genreSeparators);
+      _draftGenreDisabled = List<String>.of(settings.disabledGenreSeparators);
+    }
   }
 
   @override
@@ -405,6 +412,142 @@ class _SettingsViewState extends ConsumerState<SettingsView>
             ),
           ],
         ),
+
+        const SizedBox(height: 28),
+        Text(
+          'MULTI-GENRE SEPARATORS',
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          margin: EdgeInsets.zero,
+          child: SwitchListTile(
+            key: const Key('settings_multi_genre_switch'),
+            title: Text(
+              'Multi-Genre Splitting',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              'Split multi-genre tags into individual genres. When disabled, each track keeps a single genre.',
+              style: TextStyle(color: palette.textSecondary, fontSize: 12),
+            ),
+            value: lib.settings.multiGenreEnabled,
+            activeThumbColor: palette.accent,
+            onChanged: (next) => notifier.setMultiGenreEnabled(next),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Active separators automatically split multi-genre tags across the Genres tab and track chips (tracks edited via Edit Metadata always split only on ";").',
+          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ..._draftGenreSeparators.map((sep) {
+              final enabled = !_draftGenreDisabled.contains(sep);
+              final canDelete = _draftGenreSeparators.length > 1;
+              return InputChip(
+                key: Key('settings_genre_sep_chip_$sep'),
+                label: Text(sep),
+                selected: enabled,
+                onSelected: lib.settings.multiGenreEnabled
+                    ? (_) {
+                        setState(() {
+                          _draftGenreDirty = true;
+                          if (_draftGenreDisabled.contains(sep)) {
+                            _draftGenreDisabled.remove(sep);
+                          } else {
+                            _draftGenreDisabled.add(sep);
+                          }
+                        });
+                      }
+                    : null,
+                deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                deleteButtonTooltipMessage: canDelete
+                    ? 'Remove separator'
+                    : 'At least one separator is required',
+                onDeleted: (canDelete && lib.settings.multiGenreEnabled)
+                    ? () {
+                        setState(() {
+                          _draftGenreDirty = true;
+                          _draftGenreSeparators.remove(sep);
+                          _draftGenreDisabled.remove(sep);
+                        });
+                      }
+                    : null,
+              );
+            }),
+            ActionChip(
+              key: const Key('settings_add_genre_separator_button'),
+              avatar: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('Add'),
+              tooltip: 'Add genre separator',
+              onPressed: lib.settings.multiGenreEnabled
+                  ? () => _showAddGenreSeparatorDialog(context)
+                  : null,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            FilledButton.icon(
+              key: const Key('settings_save_genre_separators_button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.accent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: (!_draftGenreDirty || lib.isScanning)
+                  ? null
+                  : () async {
+                      await notifier.applyGenreSeparators(
+                        separators: _draftGenreSeparators,
+                        disabled: _draftGenreDisabled,
+                      );
+                      if (!context.mounted) return;
+                      setState(() => _draftGenreDirty = false);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Genre separators saved & applied.'),
+                        ),
+                      );
+                    },
+              icon: const Icon(Icons.save_rounded, size: 18),
+              label: const Text('Save'),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              key: const Key('settings_reset_genre_separators_button'),
+              onPressed: lib.isScanning
+                  ? null
+                  : () {
+                      setState(() {
+                        _draftGenreSeparators = List<String>.of(
+                          kDefaultGenreSeparators,
+                        );
+                        _draftGenreDisabled = List<String>.of(
+                          kDefaultDisabledGenreSeparators,
+                        );
+                        _draftGenreDirty = true;
+                      });
+                    },
+              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+              label: const Text('Reset'),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -412,7 +555,10 @@ class _SettingsViewState extends ConsumerState<SettingsView>
   Future<void> _showAddSeparatorDialog(BuildContext context) async {
     final value = await showDialog<String>(
       context: context,
-      builder: (_) => const _AddSeparatorDialog(),
+      builder: (_) => const _AddSeparatorDialog(
+        title: 'Add Artist Separator',
+        hintText: 'e.g. ft., feat., ;, &',
+      ),
     );
     if (value != null &&
         value.trim().isNotEmpty &&
@@ -423,10 +569,34 @@ class _SettingsViewState extends ConsumerState<SettingsView>
       });
     }
   }
+
+  Future<void> _showAddGenreSeparatorDialog(BuildContext context) async {
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => const _AddSeparatorDialog(
+        title: 'Add Genre Separator',
+        hintText: 'e.g. ;, ,, /, &',
+      ),
+    );
+    if (value != null &&
+        value.trim().isNotEmpty &&
+        !_draftGenreSeparators.contains(value)) {
+      setState(() {
+        _draftGenreDirty = true;
+        _draftGenreSeparators.add(value);
+      });
+    }
+  }
 }
 
 class _AddSeparatorDialog extends StatefulWidget {
-  const _AddSeparatorDialog();
+  final String title;
+  final String hintText;
+
+  const _AddSeparatorDialog({
+    required this.title,
+    required this.hintText,
+  });
 
   @override
   State<_AddSeparatorDialog> createState() => _AddSeparatorDialogState();
@@ -444,13 +614,13 @@ class _AddSeparatorDialogState extends State<_AddSeparatorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add Artist Separator'),
+      title: Text(widget.title),
       content: TextField(
         controller: _ctrl,
         autofocus: true,
-        decoration: const InputDecoration(
-          hintText: 'e.g. ft., feat., ;, &',
-          border: OutlineInputBorder(),
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          border: const OutlineInputBorder(),
         ),
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
