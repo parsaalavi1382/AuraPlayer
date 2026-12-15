@@ -1,9 +1,8 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import '../database/app_database.dart';
 import '../storage/app_storage_guard.dart';
+import '../utils/path_utils.dart';
 import 'embedded_metadata_writer.dart';
 
 /// Manages persistent deferred tag writes (`pending_tag_writes`) for tracks
@@ -21,10 +20,7 @@ class PendingTagWriteService {
   static final Map<String, String?> _pendingEmbeddedLyrics =
       <String, String?>{};
 
-  static String _norm(String path) {
-    final n = p.normalize(path);
-    return Platform.isWindows ? n.toLowerCase() : n;
-  }
+  static String _norm(String path) => normalizePathKey(path);
 
   /// Returns `true` if [trackPath] currently has a deferred embedded lyrics
   /// edit queued in memory.

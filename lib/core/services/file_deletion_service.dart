@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../utils/path_utils.dart';
+
 /// Structured outcome of a cross-platform audio file deletion request.
 class FileDeletionResult {
   final List<String> deletedPaths;
@@ -24,12 +26,11 @@ class FileDeletionResult {
 
 /// Cross-platform audio file deletion service:
 /// - **Android:** Uses native `com.auraplayer/file_ops` MethodChannel
-///   (`MediaStore.createDeleteRequest` on API 30+, `ContentResolver.delete` +
-///   `File.delete` on API <= 29) so Scoped Storage is respected and deleted
-///   entries never reappear from `MediaStore`.
+///   (`MediaStore` / `ContentResolver` + `File.delete`) so deleted entries
+///   never reappear from `MediaStore`.
 /// - **Windows / macOS / Linux / iOS:** Deletes directly via `File.delete()`
-///   with a brief retry on Windows (for audio-engine handle release) and clear
-///   error reporting if locked or lacking write permissions.
+///   with brief retries on Windows (for audio-engine handle release) and clear
+///   error reporting if locked, invalid, or lacking write permissions.
 class FileDeletionService {
   static const MethodChannel _channel = MethodChannel('com.auraplayer/file_ops');
 
@@ -43,10 +44,21 @@ class FileDeletionService {
       return testOverride!(paths);
     }
 
-    if (Platform.isAndroid) {
-      return _deleteOnAndroid(paths);
+    // Deduplicate paths using platform-aware normalization (case-insensitive on Windows).
+    final seen = <String>{};
+    final deduped = <String>[];
+    for (final raw in paths) {
+      if (raw.trim().isEmpty) continue;
+      if (seen.add(normalizePathKey(raw))) {
+        deduped.add(raw);
+      }
     }
-    return _deleteDirectly(paths);
+    if (deduped.isEmpty) return const FileDeletionResult();
+
+    if (Platform.isAndroid) {
+      return _deleteOnAndroid(deduped);
+    }
+    return _deleteDirectly(deduped);
   }
 
   static Future<FileDeletionResult> _deleteOnAndroid(List<String> paths) async {
@@ -88,6 +100,14 @@ class FileDeletionService {
     }
   }
 
+  static Future<bool> _safeFileExists(File file) async {
+    try {
+      return await file.exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<FileDeletionResult> _deleteDirectly(List<String> paths) async {
     final deleted = <String>[];
     final failed = <String>[];
@@ -95,27 +115,43 @@ class FileDeletionService {
 
     for (final path in paths) {
       final file = File(path);
-      if (!await file.exists()) {
+      bool exists;
+      try {
+        exists = await file.exists();
+      } on FileSystemException catch (e) {
+        lastError = e.osError?.message ?? e.message;
+        failed.add(path);
+        continue;
+      } catch (e) {
+        lastError = e.toString();
+        failed.add(path);
+        continue;
+      }
+
+      if (!exists) {
         // Already missing on disk — safe to clean up from database & UI.
         deleted.add(path);
         continue;
       }
 
       var removed = false;
-      for (var attempt = 0; attempt < (Platform.isWindows ? 2 : 1); attempt++) {
+      final maxAttempts = Platform.isWindows ? 3 : 1;
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
         try {
           await file.delete();
-          removed = !await file.exists();
+          removed = !await _safeFileExists(file);
           if (removed) break;
         } on FileSystemException catch (e) {
           lastError = e.osError?.message ?? e.message;
-          if (!await file.exists()) {
+          if (!await _safeFileExists(file)) {
             removed = true;
             break;
           }
-          if (Platform.isWindows && attempt == 0) {
+          if (Platform.isWindows && attempt < maxAttempts - 1) {
             // Brief wait for Windows media_kit file handle to finish closing.
-            await Future<void>.delayed(const Duration(milliseconds: 120));
+            await Future<void>.delayed(
+              Duration(milliseconds: attempt == 0 ? 120 : 250),
+            );
           }
         } catch (e) {
           lastError = e.toString();

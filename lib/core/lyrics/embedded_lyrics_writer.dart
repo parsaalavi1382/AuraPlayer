@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:path/path.dart' as p;
 
+import '../metadata/binary_tag_utils.dart';
+
 /// Pure-Dart, cross-platform embedded lyrics writer for `.flac`, `.mp3`, and
 /// `.m4a`/`.mp4` files.
 ///
@@ -239,101 +241,17 @@ class EmbeddedLyricsWriter {
     _atomicReplace(file, out.takeBytes());
   }
 
-  static Uint8List _buildUsltFrame(String lyrics, {required int majorVersion}) {
-    final body = BytesBuilder(copy: false);
-    if (majorVersion == 4) {
-      // Encoding 0x03 = UTF-8 (native to ID3v2.4)
-      body.addByte(0x03);
-      body.add(const [0x65, 0x6E, 0x67]); // 'eng'
-      body.addByte(0x00); // Empty content descriptor terminator
-      body.add(utf8.encode(lyrics));
-    } else {
-      // Encoding 0x01 = UTF-16 with BOM (universal in ID3v2.3)
-      body.addByte(0x01);
-      body.add(const [0x65, 0x6E, 0x67]); // 'eng'
-      body.add(const [0x00, 0x00]); // Empty UTF-16 descriptor terminator
-      body.add(const [0xFF, 0xFE]); // UTF-16LE BOM
-      for (final unit in lyrics.codeUnits) {
-        body.addByte(unit & 0xFF);
-        body.addByte((unit >> 8) & 0xFF);
-      }
-    }
-    final bodyBytes = body.takeBytes();
+  static Uint8List _buildUsltFrame(String lyrics, {required int majorVersion}) =>
+      buildId3UsltFrame(lyrics, majorVersion: majorVersion);
 
-    final frame = BytesBuilder(copy: false);
-    frame.add(const [0x55, 0x53, 0x4C, 0x54]); // 'USLT'
-    frame.add(
-      majorVersion == 4
-          ? _encodeSyncSafe(bodyBytes.length)
-          : _uint32BE(bodyBytes.length),
-    );
-    frame.add(const [0x00, 0x00]); // Frame flags
-    frame.add(bodyBytes);
-    return frame.takeBytes();
-  }
+  static void _atomicReplace(File target, Uint8List data) =>
+      atomicReplaceFile(target, data);
 
-  // ---------------------------------------------------------------------------
-  // Binary & Atomic File Helpers
-  // ---------------------------------------------------------------------------
-  static void _atomicReplace(File target, Uint8List data) {
-    final tmp = File('${target.path}.aura_tag_tmp');
-    final bak = File('${target.path}.aura_bak');
-    var movedToBackup = false;
-    try {
-      tmp.writeAsBytesSync(data, flush: true);
-      if (bak.existsSync()) {
-        bak.deleteSync();
-      }
-      if (target.existsSync()) {
-        target.renameSync(bak.path);
-        movedToBackup = true;
-      }
-      tmp.renameSync(target.path);
-      if (movedToBackup && bak.existsSync()) {
-        try {
-          bak.deleteSync();
-        } catch (_) {}
-      }
-    } catch (_) {
-      try {
-        if (movedToBackup && !target.existsSync() && bak.existsSync()) {
-          bak.renameSync(target.path);
-        }
-      } catch (_) {}
-      try {
-        if (tmp.existsSync()) tmp.deleteSync();
-      } catch (_) {}
-      rethrow;
-    }
-  }
+  static int _readSyncSafe(Uint8List b, int o) => readId3SyncSafe(b, o);
 
-  static int _readSyncSafe(Uint8List b, int o) =>
-      ((b[o] & 0x7F) << 21) |
-      ((b[o + 1] & 0x7F) << 14) |
-      ((b[o + 2] & 0x7F) << 7) |
-      (b[o + 3] & 0x7F);
+  static Uint8List _encodeSyncSafe(int v) => encodeId3SyncSafe(v);
 
-  static Uint8List _encodeSyncSafe(int v) => Uint8List.fromList([
-        (v >> 21) & 0x7F,
-        (v >> 14) & 0x7F,
-        (v >> 7) & 0x7F,
-        v & 0x7F,
-      ]);
+  static int _readUint32BE(Uint8List b, int o) => readUint32BE(b, o);
 
-  static int _readUint32BE(Uint8List b, int o) =>
-      (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
-
-  static Uint8List _uint32BE(int v) => Uint8List.fromList([
-        (v >> 24) & 0xFF,
-        (v >> 16) & 0xFF,
-        (v >> 8) & 0xFF,
-        v & 0xFF,
-      ]);
-
-  static Uint8List _uint32LE(int v) => Uint8List.fromList([
-        v & 0xFF,
-        (v >> 8) & 0xFF,
-        (v >> 16) & 0xFF,
-        (v >> 24) & 0xFF,
-      ]);
+  static Uint8List _uint32LE(int v) => encodeUint32LE(v);
 }

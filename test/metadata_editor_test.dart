@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:auraplayer/core/artist_splitter.dart';
 import 'package:auraplayer/core/lyrics/lyrics_storage_service.dart';
 import 'package:auraplayer/core/metadata/embedded_metadata_writer.dart';
+import 'package:auraplayer/core/metadata/metadata_scanner.dart';
 import 'package:auraplayer/core/metadata/pending_tag_write_service.dart';
 import 'package:auraplayer/core/providers/app_providers.dart';
 import 'package:auraplayer/models/library_groups.dart';
@@ -818,6 +819,97 @@ void main() {
         );
       },
     );
+
+    test(
+      'EmbeddedMetadataWriter.write persists all M4A/MP4 tags including albumArtists (aART) and shifts stco without corrupting mdat',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('aura_m4a_test_');
+        addTearDown(() async {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        });
+
+        final mdatPayload = Uint8List.fromList(
+          List<int>.generate(64, (i) => (i * 7 + 13) & 0xFF),
+        );
+        final m4aFile = File(p.join(dir.path, 'track.m4a'));
+        await m4aFile.writeAsBytes(_buildMinimalM4a(mdatPayload));
+
+        await EmbeddedMetadataWriter.writeAsync(
+          m4aFile,
+          const MetadataPatch(
+            title: 'M4A Title',
+            artists: ['Lead Artist', 'Guest Artist'],
+            album: 'M4A Album',
+            albumArtists: ['Album Artist One', 'Album Artist Two'],
+            genres: ['Electronic'],
+            year: '2025',
+            updateTrackNumber: true,
+            trackNumber: 4,
+            updateDiscNumber: true,
+            discNumber: 2,
+            updateEmbeddedLyrics: true,
+            embeddedLyrics: '[00:01.00] M4A lyric line',
+          ),
+        );
+
+        final scanned = await MetadataScanner.readTrackMetadata(
+          m4aFile.path,
+          sourceFolder: dir.path,
+          artistSeparators: const [';', ','],
+        );
+
+        expect(scanned.title, 'M4A Title');
+        expect(scanned.artists, ['Lead Artist', 'Guest Artist']);
+        expect(scanned.album, 'M4A Album');
+        expect(scanned.albumArtists, ['Album Artist One', 'Album Artist Two']);
+        expect(scanned.genre, 'Electronic');
+        expect(scanned.year, '2025');
+        expect(scanned.trackNumber, 4);
+        expect(scanned.discNumber, 2);
+        expect(scanned.lyricsSource, 'embedded');
+
+        // Verify `mdat` payload and shifted `stco` chunk offset point to exact audio bytes.
+        final written = await m4aFile.readAsBytes();
+        int readU32(int o) =>
+            (written[o] << 24) |
+            (written[o + 1] << 16) |
+            (written[o + 2] << 8) |
+            written[o + 3];
+        int? stcoOffset;
+        int? mdatDataStart;
+        var pos = 0;
+        while (pos + 8 <= written.length) {
+          final size = readU32(pos);
+          final name = String.fromCharCodes(written, pos + 4, pos + 8);
+          if (name == 'mdat') {
+            mdatDataStart = pos + 8;
+            expect(
+              written.sublist(mdatDataStart, pos + size),
+              equals(mdatPayload),
+            );
+          } else if (name == 'moov') {
+            void findStco(int from, int to) {
+              var p2 = from;
+              while (p2 + 8 <= to) {
+                final s2 = readU32(p2);
+                final n2 = String.fromCharCodes(written, p2 + 4, p2 + 8);
+                if (n2 == 'stco' && p2 + 20 <= p2 + s2) {
+                  stcoOffset = readU32(p2 + 16);
+                } else if (const {'trak', 'mdia', 'minf', 'stbl'}
+                    .contains(n2)) {
+                  findStco(p2 + 8, p2 + s2);
+                }
+                p2 += s2;
+              }
+            }
+            findStco(pos + 8, pos + size);
+          }
+          pos += size;
+        }
+        expect(mdatDataStart, isNotNull);
+        expect(stcoOffset, equals(mdatDataStart));
+      },
+    );
   });
 }
 
@@ -857,5 +949,63 @@ Uint8List _buildMinimalFlac() {
   ]);
   out.add(vcBytes);
   out.add(Uint8List(128));
+  return out.takeBytes();
+}
+
+Uint8List _buildMinimalM4a(Uint8List mdatPayload) {
+  Uint8List be32(int v) => Uint8List.fromList([
+        (v >> 24) & 0xFF,
+        (v >> 16) & 0xFF,
+        (v >> 8) & 0xFF,
+        v & 0xFF,
+      ]);
+
+  Uint8List box(String type, List<int> payload) {
+    final b = BytesBuilder(copy: false);
+    b.add(be32(8 + payload.length));
+    b.add(ascii.encode(type));
+    b.add(payload);
+    return b.takeBytes();
+  }
+
+  final ftyp = box('ftyp', [
+    ...ascii.encode('M4A '),
+    ...be32(0),
+    ...ascii.encode('M4A '),
+    ...ascii.encode('mp42'),
+  ]);
+
+  // Empty ilst inside meta (FullBox: 4 zero bytes) inside udta
+  final ilst = box('ilst', const []);
+  final meta = box('meta', [...be32(0), ...ilst]);
+  final udta = box('udta', meta);
+
+  // Build mvhd (version 0: 1 byte version + 3 bytes flags + 96 bytes body = 100 bytes)
+  final mvhdBody = Uint8List(100);
+  // timescale = 1000, duration = 5000 (5.0s)
+  mvhdBody.setRange(12, 16, be32(1000));
+  mvhdBody.setRange(16, 20, be32(5000));
+  final mvhd = box('mvhd', mvhdBody);
+
+  // Build minimal trak -> mdia -> minf -> stbl -> stco pointing to mdat data
+  // Placeholder stco with 1 entry; we'll fill the exact offset once moov size is known.
+  Uint8List buildMoov(int chunkOffset) {
+    final stco = box('stco', [...be32(0), ...be32(1), ...be32(chunkOffset)]);
+    final stbl = box('stbl', stco);
+    final minf = box('minf', stbl);
+    final mdia = box('mdia', minf);
+    final trak = box('trak', mdia);
+    return box('moov', [...mvhd, ...trak, ...udta]);
+  }
+
+  final draftMoov = buildMoov(0);
+  final mdatDataStart = ftyp.length + draftMoov.length + 8;
+  final moov = buildMoov(mdatDataStart);
+  final mdat = box('mdat', mdatPayload);
+
+  final out = BytesBuilder(copy: false);
+  out.add(ftyp);
+  out.add(moov);
+  out.add(mdat);
   return out.takeBytes();
 }

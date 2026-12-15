@@ -21,7 +21,13 @@ import '../../metadata/pending_tag_write_service.dart';
 import '../../permissions/folder_picker_service.dart';
 import '../../services/file_deletion_service.dart';
 import '../../storage/app_storage_guard.dart';
+import '../../utils/path_utils.dart';
 import '../playback_providers.dart';
+
+export 'track_selection_provider.dart';
+
+part 'library_metadata_mutations.dart';
+part 'library_playlist_mutations.dart';
 
 /// Sort columns for the Tracks view.
 enum TrackSortField {
@@ -126,8 +132,21 @@ final auraAudioHandlerProvider = Provider<AuraAudioHandler?>((ref) => null);
 /// Flag enabling native audio plugins (disabled in widget tests).
 final enableNativeAudioProvider = Provider<bool>((ref) => true);
 
+/// Abstract base exposing shared helpers to `LibraryNotifier` mixins.
+abstract class _LibraryNotifierBase extends Notifier<LibraryState> {
+  AppDatabase get _db => ref.read(appDatabaseProvider);
+  bool _pathsEqual(String a, String b) => pathsEqual(a, b);
+  void markPathUpdating(String trackPath);
+  void unmarkPathUpdating(
+    String trackPath, {
+    Duration cooldown = const Duration(seconds: 3),
+  });
+  void applyUpdatedTrack(Track updated);
+}
+
 /// Central library store notifier (Riverpod port of `python/core/library_store.py`).
-class LibraryNotifier extends Notifier<LibraryState> {
+class LibraryNotifier extends _LibraryNotifierBase
+    with _LibraryMetadataMutations, _LibraryPlaylistMutations {
   final List<StreamSubscription<FileSystemEvent>> _watchSubscriptions = [];
   final Map<String, DateTime> _updatingPathsUntil = <String, DateTime>{};
   Timer? _watchDebounceTimer;
@@ -154,19 +173,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     _watchSubscriptions.clear();
   }
 
-  bool _pathsEqual(String a, String b) {
-    final na = p.normalize(a);
-    final nb = p.normalize(b);
-    if (Platform.isWindows) {
-      return na.toLowerCase() == nb.toLowerCase();
-    }
-    return na == nb;
-  }
-
   void _setupDirectoryWatchers(List<String> folders) {
     _disposeWatchers();
-    // iOS document-provider folders do not reliably support recursive
-    // FileSystemEvent watchers; iOS relies on startup + onAppResumed scans.
     if (Platform.isIOS || !FileSystemEntity.isWatchSupported) return;
 
     for (final rawFolder in folders) {
@@ -179,8 +187,6 @@ class LibraryNotifier extends Notifier<LibraryState> {
         );
         _watchSubscriptions.add(sub);
       } catch (_) {
-        // On Linux (inotify watch limits) or restricted macOS folders, fall
-        // back to a non-recursive watch or rely on startup/manual scans.
         if (Platform.isLinux || Platform.isMacOS) {
           try {
             final sub = dir.watch(recursive: false).listen(
@@ -194,14 +200,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
   }
 
-  String _normWatchPath(String path) {
-    final normalized = p.normalize(path);
-    return Platform.isWindows ? normalized.toLowerCase() : normalized;
-  }
+  String _normWatchPath(String path) => normalizePathKey(path);
 
   /// Temporarily suppresses file-watcher deletion/move handling and background
   /// missing-track pruning for [trackPath] while AuraPlayer itself rewrites the
   /// audio file (e.g., saving embedded lyrics tags).
+  @override
   void markPathUpdating(String trackPath) {
     if (trackPath.isEmpty) return;
     _updatingPathsUntil[_normWatchPath(trackPath)] =
@@ -210,6 +214,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   /// Ends active write suppression for [trackPath] after a short [cooldown] so
   /// delayed OS watcher events from atomic file replacement are also ignored.
+  @override
   void unmarkPathUpdating(
     String trackPath, {
     Duration cooldown = const Duration(seconds: 3),
@@ -297,8 +302,6 @@ class LibraryNotifier extends Notifier<LibraryState> {
       unawaited(_triggerWatchedResync());
     }
   }
-
-  AppDatabase get _db => ref.read(appDatabaseProvider);
 
   Future<void> _loadInitialData() async {
     final settings = await _db.loadSettings();
@@ -501,21 +504,18 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   /// Permanently deletes [trackPaths] from disk across all platforms
-  /// (Android Scoped Storage via MediaStore, Desktop/iOS direct delete with
-  /// active file-handle release), and ONLY removes confirmed deleted files
-  /// from SQLite, all playlists/Favorites, UI state, and `QueueManager`.
+  /// and ONLY removes confirmed deleted files from SQLite, playlists, UI state,
+  /// and `QueueManager`.
   Future<FileDeletionResult> deleteTrackFilesFromDevice(
     List<String> trackPaths,
   ) async {
     if (trackPaths.isEmpty) return const FileDeletionResult();
 
-    // Strictly require Android All Files Access before deleting files.
     final granted = await AppStorageGuard.ensureFullAccess();
     if (!granted) {
       return const FileDeletionResult(cancelled: true);
     }
 
-    // Capture prior playback state before releasing OS file handle (Windows).
     final wasPlaying = ref.read(playbackStateProvider).isPlaying;
     await ref
         .read(playbackControllerProvider)
@@ -531,20 +531,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
       await _db.removeTracksFromAllPlaylists(deletedPaths);
       final refreshedPlaylists = await _db.getAllPlaylists();
 
-      final normDeleted = deletedPaths
-          .map(
-            (x) => Platform.isWindows
-                ? p.normalize(x).toLowerCase()
-                : p.normalize(x),
-          )
-          .toSet();
+      final normDeleted = deletedPaths.map(normalizePathKey).toSet();
       state = state.copyWith(
-        tracks: state.tracks.where((t) {
-          final nt = Platform.isWindows
-              ? p.normalize(t.path).toLowerCase()
-              : p.normalize(t.path);
-          return !normDeleted.contains(nt);
-        }).toList(),
+        tracks: state.tracks
+            .where((t) => !normDeleted.contains(normalizePathKey(t.path)))
+            .toList(),
         playlists: refreshedPlaylists,
       );
       await ref.read(playbackControllerProvider).handleDeletedTracks(
@@ -555,653 +546,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
     return result;
   }
 
-  /// Applies user-edited metadata and artwork immediately in SQLite and all
-  /// active UI providers (`isMetadataUserEdited: true`), then either writes
-  /// directly to the audio file on disk (when not currently playing) or
-  /// enqueues a persistent deferred write via [PendingTagWriteService] (when
-  /// currently playing) so playback and the queue are never interrupted.
-  Future<({bool success, bool deferred, String? error})> saveTrackMetadata({
-    required Track track,
-    required MetadataPatch patch,
-  }) async {
-    // Strictly require Android All Files Access BEFORE applying edits or
-    // enqueueing deferred writes for currently playing tracks.
-    final granted = await AppStorageGuard.ensureFullAccess();
-    if (!granted) {
-      return (
-        success: false,
-        deferred: false,
-        error: 'All Files Access permission is required to edit metadata.',
-      );
-    }
-
-    String? nextArtworkPath = track.artworkPath;
-    bool nextHasArt = track.hasEmbeddedArt;
-    String? persistedCoverFile = patch.coverFilePath;
-    String? newlyCopiedCoverPath;
-
-    if (patch.updateCover) {
-      if (patch.removeCover) {
-        nextArtworkPath = null;
-        nextHasArt = false;
-        persistedCoverFile = null;
-      } else if (patch.coverFilePath != null &&
-          File(patch.coverFilePath!).existsSync()) {
-        try {
-          final cacheDir = await _db.getArtworkCacheDirectory();
-          await Directory(cacheDir).create(recursive: true);
-          final ext = p.extension(patch.coverFilePath!).toLowerCase();
-          final safeExt = (ext == '.png' || ext == '.webp') ? ext : '.jpg';
-          final dest = File(
-            p.join(
-              cacheDir,
-              'edited_${DateTime.now().millisecondsSinceEpoch}_${track.path.hashCode.abs()}$safeExt',
-            ),
-          );
-          await File(patch.coverFilePath!).copy(dest.path);
-          nextArtworkPath = dest.path;
-          persistedCoverFile = dest.path;
-          newlyCopiedCoverPath = dest.path;
-          nextHasArt = true;
-        } catch (_) {
-          nextArtworkPath = patch.coverFilePath;
-          nextHasArt = true;
-        }
-      }
-    }
-
-    final effectivePatch = MetadataPatch(
-      title: patch.title,
-      artists: patch.artists,
-      album: patch.album,
-      albumArtists: patch.albumArtists,
-      genres: patch.genres,
-      year: patch.year,
-      updateTrackNumber: patch.updateTrackNumber,
-      trackNumber: patch.trackNumber,
-      updateDiscNumber: patch.updateDiscNumber,
-      discNumber: patch.discNumber,
-      updateCover: patch.updateCover,
-      removeCover: patch.removeCover,
-      coverFilePath: persistedCoverFile,
-      coverMime: patch.coverMime,
-      updateEmbeddedLyrics: patch.updateEmbeddedLyrics,
-      embeddedLyrics: patch.embeddedLyrics,
-    );
-
-    final activePath = ref.read(playbackStateProvider).currentTrackPath;
-    final isCurrentlyPlaying =
-        activePath != null && _pathsEqual(activePath, track.path);
-    final isSupported = EmbeddedMetadataWriter.isSupportedPath(track.path);
-
-    int? syncedMtimeMs;
-    int? syncedFileSize;
-
-    // 1. Write to disk FIRST (when supported and not playing) so a failed
-    // write on a read-only/locked file never desyncs SQLite or deletes old
-    // cached cover art.
-    if (isSupported && !isCurrentlyPlaying) {
-      markPathUpdating(track.path);
-      try {
-        await EmbeddedMetadataWriter.writeAsync(
-          File(track.path),
-          effectivePatch,
-        );
-        try {
-          final stat = await File(track.path).stat();
-          syncedMtimeMs = stat.modified.millisecondsSinceEpoch;
-          syncedFileSize = stat.size;
-        } catch (_) {}
-      } catch (e) {
-        if (newlyCopiedCoverPath != null) {
-          try {
-            final f = File(newlyCopiedCoverPath);
-            if (await f.exists()) await f.delete();
-          } catch (_) {}
-        }
-        return (
-          success: false,
-          deferred: false,
-          error: 'Could not write file tags: $e',
-        );
-      } finally {
-        unmarkPathUpdating(track.path);
-      }
-    }
-
-    // 2. Evict and clean up old cover cache only after disk write succeeds
-    // (or when deferred / library-only).
-    if (patch.updateCover) {
-      MetadataScanner.evictArtworkCache(
-        trackPath: track.path,
-        artworkPath: track.artworkPath,
-      );
-      evictAmbientColorCache(track.albumKey);
-      if (patch.removeCover) {
-        final oldArtPath = track.artworkPath;
-        if (oldArtPath != null && oldArtPath.isNotEmpty) {
-          final usedByOtherTrack = state.tracks.any(
-            (t) =>
-                !_pathsEqual(t.path, track.path) &&
-                t.artworkPath == oldArtPath,
-          );
-          if (!usedByOtherTrack) {
-            try {
-              final f = File(oldArtPath);
-              if (await f.exists()) await f.delete();
-            } catch (_) {}
-          }
-        }
-      }
-    }
-
-    final updatedTrack = track.copyWith(
-      title: patch.title ?? track.title,
-      artists: (patch.artists != null && patch.artists!.isNotEmpty)
-          ? patch.artists!
-          : track.artists,
-      album: patch.album ?? track.album,
-      albumArtists:
-          (patch.albumArtists != null && patch.albumArtists!.isNotEmpty)
-              ? patch.albumArtists!
-              : ((patch.artists != null && patch.artists!.isNotEmpty)
-                  ? patch.artists!
-                  : track.albumArtists),
-      genre: patch.genres != null ? patch.genres!.join('; ') : track.genre,
-      year: patch.year ?? track.year,
-      trackNumber: patch.updateTrackNumber
-          ? () => patch.trackNumber
-          : () => track.trackNumber,
-      discNumber: patch.updateDiscNumber
-          ? (patch.discNumber ?? 0)
-          : track.discNumber,
-      hasEmbeddedArt: nextHasArt,
-      artworkPath: () => nextArtworkPath,
-      fileMtimeMs: syncedMtimeMs != null
-          ? () => syncedMtimeMs
-          : () => track.fileMtimeMs,
-      fileSize: syncedFileSize != null
-          ? () => syncedFileSize
-          : () => track.fileSize,
-      isMetadataUserEdited: true,
-    );
-
-    // 3. Persist in SQLite & refresh all reactive UI providers.
-    if (patch.updateCover) {
-      evictAmbientColorCache(updatedTrack.albumKey);
-    }
-    await _db.upsertTracks([updatedTrack]);
-    applyUpdatedTrack(updatedTrack);
-
-    if (!isSupported) {
-      return (
-        success: true,
-        deferred: false,
-        error:
-            'Updated in library (direct tag writing is not supported for ${p.extension(track.path)} files).',
-      );
-    }
-
-    if (isCurrentlyPlaying) {
-      await PendingTagWriteService.enqueue(_db, track.path, effectivePatch);
-      return (success: true, deferred: true, error: null);
-    }
-
-    return (success: true, deferred: false, error: null);
-  }
-
+  @override
   void applyUpdatedTrack(Track updated) {
     final next = state.tracks
         .map((t) => t.path == updated.path ? updated : t)
         .toList();
     state = state.copyWith(tracks: next);
-  }
-
-  /// Persists [imageBytes] as the custom cover for [artistName] in app support
-  /// storage + SQLite `artist_metadata` and refreshes artist views live.
-  Future<String> applyCustomArtistCover(
-    String artistName,
-    Uint8List imageBytes,
-  ) async {
-    final savedPath = await ArtistCoverService.applyCustomArtistCover(
-      _db,
-      artistName,
-      imageBytes,
-    );
-    final key = ArtistCoverService.normalizeKey(artistName);
-    final nextCovers = Map<String, String>.of(state.artistCovers)
-      ..[key] = savedPath;
-    state = state.copyWith(artistCovers: nextCovers);
-    return savedPath;
-  }
-
-  /// Deletes any custom cover for [artistName] and reverts to automatic album /
-  /// monogram resolution immediately.
-  Future<void> removeCustomArtistCover(String artistName) async {
-    await ArtistCoverService.removeCustomArtistCover(_db, artistName);
-    final key = ArtistCoverService.normalizeKey(artistName);
-    final nextCovers = Map<String, String>.of(state.artistCovers)..remove(key);
-    state = state.copyWith(artistCovers: nextCovers);
-  }
-
-  /// Applies unified album-level metadata (`Album Name`, `Album Artist(s)`,
-  /// `Year Released`, and target cover) across every track in [album] while
-  /// preserving each track's individual `Title`, `Track #`, `Disc #`,
-  /// `Artist(s)`, `Genre(s)`, and `Lyrics`.
-  ///
-  /// Currently playing/loaded tracks are updated immediately in SQLite/UI and
-  /// routed through [PendingTagWriteService]; all other supported tracks are
-  /// written directly to disk.
-  Future<
-    ({
-      bool success,
-      int updatedCount,
-      int deferredCount,
-      int failedCount,
-      String? newAlbumKey,
-      String? error,
-    })
-  >
-  saveAlbumMetadata({
-    required AlbumGroup album,
-    required String albumName,
-    required List<String> albumArtists,
-    required String year,
-    required bool removeCover,
-    String? coverFilePath,
-    Uint8List? coverBytes,
-    String? coverMime,
-  }) async {
-    final granted = await AppStorageGuard.ensureFullAccess();
-    if (!granted) {
-      return (
-        success: false,
-        updatedCount: 0,
-        deferredCount: 0,
-        failedCount: 0,
-        newAlbumKey: null,
-        error: 'All Files Access permission is required to edit metadata.',
-      );
-    }
-
-    final cleanAlbum =
-        albumName.trim().isNotEmpty ? albumName.trim() : album.albumName;
-    final cleanAlbumArtists = albumArtists
-        .map((a) => a.trim())
-        .where((a) => a.isNotEmpty)
-        .toList(growable: false);
-    final resolvedAlbumArtists = cleanAlbumArtists.isNotEmpty
-        ? cleanAlbumArtists
-        : const ['Unknown Artist'];
-    final cleanYear = year.trim();
-
-    // Persist unified target cover into the artwork cache once so all tracks
-    // share the same cached file path.
-    String? unifiedCoverPath;
-    bool nextHasArt = false;
-    final bool hasNewCoverSource = !removeCover &&
-        ((coverFilePath != null && File(coverFilePath).existsSync()) ||
-            (coverBytes != null && coverBytes.isNotEmpty));
-
-    if (hasNewCoverSource) {
-      try {
-        final cacheDir = await _db.getArtworkCacheDirectory();
-        await Directory(cacheDir).create(recursive: true);
-        final ext = coverFilePath != null
-            ? p.extension(coverFilePath).toLowerCase()
-            : (coverMime == 'image/png'
-                ? '.png'
-                : (coverMime == 'image/webp' ? '.webp' : '.jpg'));
-        final safeExt = (ext == '.png' || ext == '.webp') ? ext : '.jpg';
-        final dest = File(
-          p.join(
-            cacheDir,
-            'album_${DateTime.now().millisecondsSinceEpoch}_${cleanAlbum.hashCode.abs()}$safeExt',
-          ),
-        );
-        if (coverFilePath != null && File(coverFilePath).existsSync()) {
-          await File(coverFilePath).copy(dest.path);
-        } else if (coverBytes != null) {
-          await dest.writeAsBytes(coverBytes, flush: true);
-        }
-        unifiedCoverPath = dest.path;
-        nextHasArt = true;
-      } catch (_) {
-        unifiedCoverPath = coverFilePath;
-        nextHasArt = unifiedCoverPath != null;
-      }
-    }
-
-    final shouldUpdateCover = removeCover || hasNewCoverSource;
-    final activePath = ref.read(playbackStateProvider).currentTrackPath;
-
-    final patch = MetadataPatch(
-      album: cleanAlbum,
-      albumArtists: resolvedAlbumArtists,
-      year: cleanYear,
-      updateCover: shouldUpdateCover,
-      removeCover: removeCover,
-      coverFilePath: unifiedCoverPath,
-      coverMime: coverMime,
-    );
-
-    var deferredCount = 0;
-    var failedCount = 0;
-    final committedTracks = <Track>[];
-    final committedByPath = <String, Track>{};
-    final oldArtworkPaths = <String>{};
-
-    // 1. Write supported non-playing tracks to disk FIRST (via Isolate.run)
-    // and defer currently playing tracks, so failed writes never desync SQLite.
-    for (final t in album.tracks) {
-      final candidate = t.copyWith(
-        album: cleanAlbum,
-        albumArtists: resolvedAlbumArtists,
-        year: cleanYear,
-        hasEmbeddedArt: shouldUpdateCover ? nextHasArt : t.hasEmbeddedArt,
-        artworkPath: shouldUpdateCover
-            ? () => unifiedCoverPath
-            : () => t.artworkPath,
-        isMetadataUserEdited: true,
-      );
-
-      if (!EmbeddedMetadataWriter.isSupportedPath(t.path)) {
-        if (t.artworkPath != null && t.artworkPath!.isNotEmpty) {
-          oldArtworkPaths.add(t.artworkPath!);
-        }
-        committedTracks.add(candidate);
-        committedByPath[t.path] = candidate;
-        continue;
-      }
-
-      final isPlaying =
-          activePath != null && _pathsEqual(activePath, t.path);
-      if (isPlaying) {
-        await PendingTagWriteService.enqueue(_db, t.path, patch);
-        deferredCount++;
-        if (t.artworkPath != null && t.artworkPath!.isNotEmpty) {
-          oldArtworkPaths.add(t.artworkPath!);
-        }
-        committedTracks.add(candidate);
-        committedByPath[t.path] = candidate;
-        continue;
-      }
-
-      markPathUpdating(t.path);
-      try {
-        await EmbeddedMetadataWriter.writeAsync(File(t.path), patch);
-        var synced = candidate;
-        try {
-          final stat = await File(t.path).stat();
-          synced = candidate.copyWith(
-            fileMtimeMs: () => stat.modified.millisecondsSinceEpoch,
-            fileSize: () => stat.size,
-          );
-        } catch (_) {}
-        if (t.artworkPath != null && t.artworkPath!.isNotEmpty) {
-          oldArtworkPaths.add(t.artworkPath!);
-        }
-        committedTracks.add(synced);
-        committedByPath[t.path] = synced;
-      } catch (_) {
-        failedCount++;
-      } finally {
-        unmarkPathUpdating(t.path);
-      }
-    }
-
-    // 2. Persist only succeeded/deferred tracks in SQLite & refresh UI state.
-    if (committedTracks.isNotEmpty) {
-      evictAmbientColorCache(album.albumKey);
-      for (final t in committedTracks) {
-        MetadataScanner.evictArtworkCache(
-          trackPath: t.path,
-          artworkPath: t.artworkPath,
-        );
-      }
-      final newAlbumKey = committedTracks.first.albumKey;
-      evictAmbientColorCache(newAlbumKey);
-
-      await _db.upsertTracks(committedTracks);
-      final nextStateTracks = state.tracks
-          .map((t) => committedByPath[t.path] ?? t)
-          .toList(growable: false);
-      state = state.copyWith(tracks: nextStateTracks);
-
-      // 3. Delete old cached cover files no longer referenced by ANY remaining track.
-      if (shouldUpdateCover) {
-        for (final oldPath in oldArtworkPaths) {
-          if (oldPath == unifiedCoverPath) continue;
-          final stillUsed = nextStateTracks.any((t) => t.artworkPath == oldPath);
-          if (!stillUsed) {
-            try {
-              final f = File(oldPath);
-              if (await f.exists()) await f.delete();
-            } catch (_) {}
-          }
-        }
-      }
-    } else if (unifiedCoverPath != null && hasNewCoverSource) {
-      try {
-        final f = File(unifiedCoverPath);
-        if (await f.exists()) await f.delete();
-      } catch (_) {}
-    }
-
-    final newAlbumKey = committedTracks.isNotEmpty
-        ? committedTracks.first.albumKey
-        : album.albumKey;
-
-    return (
-      success: failedCount == 0,
-      updatedCount: committedTracks.length,
-      deferredCount: deferredCount,
-      failedCount: failedCount,
-      newAlbumKey: newAlbumKey,
-      error: failedCount > 0
-          ? 'Could not write tags for $failedCount track(s).'
-          : null,
-    );
-  }
-
-  Future<void> toggleFavorite(String trackPath) async {
-    await _db.toggleFavorite(trackPath);
-    final playlists = await _db.getAllPlaylists();
-    state = state.copyWith(playlists: playlists);
-  }
-
-  Future<void> createPlaylist(
-    String name, {
-    List<String> initialTrackPaths = const [],
-  }) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return;
-    final id = 'pl_${DateTime.now().microsecondsSinceEpoch}';
-    final seen = <String>{};
-    final deduped = <String>[];
-    for (final path in initialTrackPaths) {
-      if (seen.add(path)) deduped.add(path);
-    }
-    await _db.upsertPlaylist(
-      Playlist(
-        id: id,
-        name: trimmed,
-        trackPaths: deduped,
-        addedTrackPaths: List<String>.of(deduped),
-      ),
-    );
-    final playlists = await _db.getAllPlaylists();
-    state = state.copyWith(playlists: playlists);
-  }
-
-  /// Appends non-duplicate [trackPaths] to custom playlist [playlistId],
-  /// preserving existing `trackPaths` (custom order) and `addedTrackPaths`
-  /// (insertion order). Ignores smart playlists and returns exact counts.
-  Future<({int addedCount, int duplicateCount})> addTracksToPlaylist(
-    String playlistId,
-    List<String> trackPaths,
-  ) async {
-    if (trackPaths.isEmpty || SmartPlaylistIds.isSmart(playlistId)) {
-      return (addedCount: 0, duplicateCount: 0);
-    }
-    final existing = await _db.getPlaylist(playlistId);
-    if (existing == null) {
-      return (addedCount: 0, duplicateCount: 0);
-    }
-
-    final existingSet = existing.trackPaths.toSet();
-    final nextPaths = List<String>.of(existing.trackPaths);
-    final nextAdded = List<String>.of(existing.addedTrackPaths);
-    var addedCount = 0;
-    var duplicateCount = 0;
-
-    for (final path in trackPaths) {
-      if (existingSet.contains(path)) {
-        duplicateCount++;
-      } else {
-        existingSet.add(path);
-        nextPaths.add(path);
-        if (!nextAdded.contains(path)) {
-          nextAdded.add(path);
-        }
-        addedCount++;
-      }
-    }
-
-    if (addedCount > 0) {
-      await _db.upsertPlaylist(
-        existing.copyWith(
-          trackPaths: nextPaths,
-          addedTrackPaths: nextAdded,
-        ),
-      );
-      final playlists = await _db.getAllPlaylists();
-      state = state.copyWith(playlists: playlists);
-    }
-    return (addedCount: addedCount, duplicateCount: duplicateCount);
-  }
-
-  Future<void> deletePlaylist(String id) async {
-    await _db.deletePlaylist(id);
-    final playlists = await _db.getAllPlaylists();
-    state = state.copyWith(playlists: playlists);
-  }
-
-  /// Persists a new manual track order for [playlistId] (supports both
-  /// `SmartPlaylistIds.favorites` and custom playlists).
-  Future<void> reorderPlaylistTracks(
-    String playlistId,
-    List<String> newOrder,
-  ) async {
-    if (SmartPlaylistIds.isSmart(playlistId) &&
-        playlistId != SmartPlaylistIds.favorites) {
-      return;
-    }
-    final existing = await _db.getPlaylist(playlistId) ??
-        (playlistId == SmartPlaylistIds.favorites
-            ? const Playlist(id: SmartPlaylistIds.favorites, name: 'Favorites')
-            : null);
-    if (existing == null) return;
-
-    final deduped = <String>[];
-    final seen = <String>{};
-    for (final path in newOrder) {
-      if (seen.add(path)) deduped.add(path);
-    }
-    final nextAdded = List<String>.of(existing.addedTrackPaths)
-      ..removeWhere((path) => !seen.contains(path));
-    for (final path in deduped) {
-      if (!nextAdded.contains(path)) nextAdded.add(path);
-    }
-
-    await _db.upsertPlaylist(
-      existing.copyWith(
-        trackPaths: deduped,
-        addedTrackPaths: nextAdded,
-      ),
-    );
-    final playlists = await _db.getAllPlaylists();
-    state = state.copyWith(playlists: playlists);
-  }
-
-  /// Removes one or more [trackPaths] from [playlistId] (supports both
-  /// `SmartPlaylistIds.favorites` and custom playlists).
-  Future<void> removeTracksFromPlaylist(
-    String playlistId,
-    List<String> trackPaths,
-  ) async {
-    if (trackPaths.isEmpty) return;
-    if (SmartPlaylistIds.isSmart(playlistId) &&
-        playlistId != SmartPlaylistIds.favorites) {
-      return;
-    }
-    final existing = await _db.getPlaylist(playlistId);
-    if (existing == null) return;
-
-    final toRemove = trackPaths.toSet();
-    final nextPaths =
-        existing.trackPaths.where((p) => !toRemove.contains(p)).toList();
-    final nextAdded =
-        existing.addedTrackPaths.where((p) => !toRemove.contains(p)).toList();
-    if (nextPaths.length == existing.trackPaths.length &&
-        nextAdded.length == existing.addedTrackPaths.length) {
-      return;
-    }
-
-    await _db.upsertPlaylist(
-      existing.copyWith(
-        trackPaths: nextPaths,
-        addedTrackPaths: nextAdded,
-      ),
-    );
-    final playlists = await _db.getAllPlaylists();
-    state = state.copyWith(playlists: playlists);
-  }
-
-  /// Saves edits to a custom playlist (name, optional custom cover, and track
-  /// membership) or updates `Favorites` track membership, preserving exact
-  /// order of retained tracks and appending newly added tracks at the end.
-  Future<void> savePlaylistEdits({
-    required String playlistId,
-    String? name,
-    String? Function()? coverPath,
-    required List<String> orderedTrackPaths,
-  }) async {
-    if (SmartPlaylistIds.isSmart(playlistId) &&
-        playlistId != SmartPlaylistIds.favorites) {
-      return;
-    }
-    final existing = await _db.getPlaylist(playlistId) ??
-        (playlistId == SmartPlaylistIds.favorites
-            ? const Playlist(id: SmartPlaylistIds.favorites, name: 'Favorites')
-            : null);
-    if (existing == null) return;
-
-    final deduped = <String>[];
-    final seen = <String>{};
-    for (final path in orderedTrackPaths) {
-      if (seen.add(path)) deduped.add(path);
-    }
-    final nextAdded = List<String>.of(existing.addedTrackPaths)
-      ..removeWhere((p) => !seen.contains(p));
-    for (final path in deduped) {
-      if (!nextAdded.contains(path)) nextAdded.add(path);
-    }
-
-    final trimmedName = name?.trim();
-    final updated = existing.copyWith(
-      name: (playlistId == SmartPlaylistIds.favorites ||
-              trimmedName == null ||
-              trimmedName.isEmpty)
-          ? existing.name
-          : trimmedName,
-      coverPath: coverPath ?? () => existing.coverPath,
-      trackPaths: deduped,
-      addedTrackPaths: nextAdded,
-    );
-    await _db.upsertPlaylist(updated);
-    final playlists = await _db.getAllPlaylists();
-    state = state.copyWith(playlists: playlists);
   }
 
   Future<void> _reparseArtistsAfterSeparatorChange({
@@ -1265,97 +615,3 @@ class LibraryNotifier extends Notifier<LibraryState> {
 final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
   LibraryNotifier.new,
 );
-
-/// Multi-select state for tracks across Mobile & Desktop.
-class TrackSelectionState {
-  final Set<String> selectedPaths;
-  final String? anchorPath;
-
-  const TrackSelectionState({
-    this.selectedPaths = const {},
-    this.anchorPath,
-  });
-
-  bool get isActive => selectedPaths.isNotEmpty;
-  int get count => selectedPaths.length;
-  bool isSelected(String path) => selectedPaths.contains(path);
-
-  /// Returns selected paths ordered by [visibleOrder] (falling back to
-  /// insertion order for any path not in [visibleOrder]).
-  List<String> orderedPaths(List<String> visibleOrder) {
-    final ordered = <String>[];
-    for (final p in visibleOrder) {
-      if (selectedPaths.contains(p)) ordered.add(p);
-    }
-    for (final p in selectedPaths) {
-      if (!ordered.contains(p)) ordered.add(p);
-    }
-    return ordered;
-  }
-}
-
-class TrackSelectionNotifier extends Notifier<TrackSelectionState> {
-  @override
-  TrackSelectionState build() => const TrackSelectionState();
-
-  void toggle(String path) {
-    final next = Set<String>.of(state.selectedPaths);
-    String? nextAnchor = state.anchorPath;
-    if (next.contains(path)) {
-      next.remove(path);
-      if (next.isEmpty) {
-        state = const TrackSelectionState();
-        return;
-      }
-      if (nextAnchor == path) {
-        nextAnchor = next.last;
-      }
-    } else {
-      next.add(path);
-      nextAnchor = path;
-    }
-    state = TrackSelectionState(selectedPaths: next, anchorPath: nextAnchor);
-  }
-
-  void selectRange(String targetPath, List<String> visibleOrder) {
-    final targetIdx = visibleOrder.indexOf(targetPath);
-    if (targetIdx < 0) {
-      toggle(targetPath);
-      return;
-    }
-    final anchor = state.anchorPath ??
-        (state.selectedPaths.isNotEmpty ? state.selectedPaths.last : null);
-    final anchorIdx = anchor != null ? visibleOrder.indexOf(anchor) : -1;
-    if (anchorIdx < 0) {
-      final next = Set<String>.of(state.selectedPaths)..add(targetPath);
-      state = TrackSelectionState(selectedPaths: next, anchorPath: targetPath);
-      return;
-    }
-
-    final start = anchorIdx < targetIdx ? anchorIdx : targetIdx;
-    final end = anchorIdx < targetIdx ? targetIdx : anchorIdx;
-    final next = Set<String>.of(state.selectedPaths);
-    for (var i = start; i <= end; i++) {
-      next.add(visibleOrder[i]);
-    }
-    state = TrackSelectionState(selectedPaths: next, anchorPath: anchor);
-  }
-
-  void selectAll(List<String> visibleOrder) {
-    if (visibleOrder.isEmpty) return;
-    state = TrackSelectionState(
-      selectedPaths: visibleOrder.toSet(),
-      anchorPath: state.anchorPath ?? visibleOrder.first,
-    );
-  }
-
-  void clear() {
-    if (!state.isActive) return;
-    state = const TrackSelectionState();
-  }
-}
-
-final trackSelectionProvider =
-    NotifierProvider<TrackSelectionNotifier, TrackSelectionState>(
-      TrackSelectionNotifier.new,
-    );

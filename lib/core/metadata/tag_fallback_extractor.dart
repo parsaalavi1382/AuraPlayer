@@ -66,6 +66,77 @@ Future<List<String>> _extractId3v2MultiValueTpe1(File file) async {
   return const [];
 }
 
+/// Reads the standard MP4 `aART` (Album Artist) atom from
+/// `moov -> udta -> meta -> ilst`, which `audio_metadata_reader`'s
+/// `Mp4Metadata` does not expose separately from `©ART`.
+Future<String?> _extractMp4AlbumArtist(File file) async {
+  try {
+    final raf = await file.open();
+    try {
+      final fileLen = await raf.length();
+      var pos = 0;
+      while (pos + 8 <= fileLen) {
+        await raf.setPosition(pos);
+        final hdr = await raf.read(8);
+        if (hdr.length < 8) break;
+        final size = (hdr[0] << 24) | (hdr[1] << 16) | (hdr[2] << 8) | hdr[3];
+        final name = String.fromCharCodes(hdr, 4, 8);
+        var boxEnd = size == 0 ? fileLen : pos + size;
+        if (size == 1 && pos + 16 <= fileLen) {
+          final ext = await raf.read(8);
+          if (ext.length < 8) break;
+          final hi = (ext[0] << 24) | (ext[1] << 16) | (ext[2] << 8) | ext[3];
+          final lo = (ext[4] << 24) | (ext[5] << 16) | (ext[6] << 8) | ext[7];
+          boxEnd = pos + (hi * 0x100000000 + lo);
+        }
+        if (boxEnd <= pos || boxEnd > fileLen) break;
+        if (name == 'moov') {
+          final moovLen = (boxEnd - pos).clamp(0, 8 * 1024 * 1024);
+          await raf.setPosition(pos);
+          final moovBytes = await raf.read(moovLen);
+          return _findAartInMoov(moovBytes);
+        }
+        pos = boxEnd;
+      }
+    } finally {
+      await raf.close();
+    }
+  } catch (_) {}
+  return null;
+}
+
+String? _findAartInMoov(Uint8List data) {
+  int readU32(int o) =>
+      (data[o] << 24) | (data[o + 1] << 16) | (data[o + 2] << 8) | data[o + 3];
+
+  ({int start, int end})? findBox(int from, int to, String type) {
+    var pos = from;
+    while (pos + 8 <= to) {
+      final size = readU32(pos);
+      final name = String.fromCharCodes(data, pos + 4, pos + 8);
+      final end = size == 0 ? to : pos + size;
+      if (end <= pos || end > to) break;
+      if (name == type) return (start: pos, end: end);
+      pos = end;
+    }
+    return null;
+  }
+
+  final udta = findBox(8, data.length, 'udta');
+  if (udta == null) return null;
+  final meta = findBox(udta.start + 8, udta.end, 'meta');
+  if (meta == null || meta.end - meta.start < 12) return null;
+  final ilst = findBox(meta.start + 12, meta.end, 'ilst');
+  if (ilst == null) return null;
+
+  final aart = findBox(ilst.start + 8, ilst.end, 'aART');
+  if (aart == null) return null;
+  final dataBox = findBox(aart.start + 8, aart.end, 'data');
+  if (dataBox == null || dataBox.end - dataBox.start <= 16) return null;
+  final raw = Uint8List.sublistView(data, dataBox.start + 16, dataBox.end);
+  return _nonEmptyOrNull(utf8.decode(raw, allowMalformed: true));
+}
+
 const MethodChannel _nativeMetadataChannel = MethodChannel(
   'com.auraplayer/metadata',
 );
@@ -100,10 +171,12 @@ Future<_FallbackMetadata?> _parseFallbackMetadata(File file) async {
         final tag = readAllMetadata(tmpFile, getImage: true);
         if (tag is Mp4Metadata) {
           final pic = tag.picture;
+          final aart = await _extractMp4AlbumArtist(tmpFile);
           return _FallbackMetadata(
             title: _nonEmptyOrNull(tag.title),
             artists: _nonEmptyOrNull(tag.artist),
             album: _nonEmptyOrNull(tag.album),
+            albumArtists: aart,
             year: (tag.year != null && tag.year!.year > 0)
                 ? tag.year!.year.toString()
                 : '',

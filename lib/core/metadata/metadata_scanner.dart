@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import '../../models/track.dart';
 import '../artist_splitter.dart';
 import '../database/app_database.dart';
+import '../utils/path_utils.dart';
 
 
 part 'tag_fallback_extractor.dart';
@@ -171,7 +172,7 @@ class MetadataScanner {
           rawTitle = _nonEmptyOrNull(m.title);
           rawArtists = _nonEmptyOrNull(m.artist);
           rawAlbum = _nonEmptyOrNull(m.album);
-          rawAlbumArtists = null;
+          rawAlbumArtists = await _extractMp4AlbumArtist(file);
           if (m.year != null && m.year!.year > 0) {
             year = m.year!.year.toString();
           }
@@ -343,10 +344,7 @@ class MetadataScanner {
     );
   }
 
-  static String _normKey(String path) {
-    final norm = p.normalize(path);
-    return Platform.isWindows ? norm.toLowerCase() : norm;
-  }
+  static String _normKey(String path) => normalizePathKey(path);
 
   /// Scans [folders], deduplicating unchanged files via mtime + size,
   /// persisting new/modified tracks into [database], and flagging vanished

@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:path/path.dart' as p;
 
+import 'binary_tag_utils.dart';
+
 /// Partial metadata/artwork/lyrics patch applied via strict Read-Modify-Write
 /// so untouched tags, cover art, and embedded lyrics are always preserved.
 class MetadataPatch {
@@ -284,6 +286,9 @@ class EmbeddedMetadataWriter {
       return null;
     }
 
+    // Skip fragmented MP4 (`moof`) files to avoid breaking segment-relative
+    // `tfhd` base_data_offset values.
+    if (findBox(bytes, 0, bytes.length, 'moof') != null) return;
     final moov = findBox(bytes, 0, bytes.length, 'moov');
     if (moov == null) return;
     final mdat = findBox(bytes, 0, bytes.length, 'mdat');
@@ -350,10 +355,17 @@ class EmbeddedMetadataWriter {
       addSizeAt(udta.start, delta);
       addSizeAt(meta.start, delta);
 
-      // Adjust chunk offsets if `moov` appears before `mdat`.
+      // Adjust chunk offsets pointing after the old `moov` boundary when
+      // `moov` appears before `mdat`.
       if (mdat != null && moov.start < mdat.start) {
         final newMoovEnd = moov.end + delta;
-        _shiftMp4ChunkOffsets(result, moov.start + 8, newMoovEnd, delta);
+        _shiftMp4ChunkOffsets(
+          result,
+          moov.start + 8,
+          newMoovEnd,
+          delta,
+          shiftStart: moov.end,
+        );
       }
     }
 
@@ -364,8 +376,9 @@ class EmbeddedMetadataWriter {
     Uint8List data,
     int from,
     int to,
-    int delta,
-  ) {
+    int delta, {
+    required int shiftStart,
+  }) {
     const containers = {'trak', 'mdia', 'minf', 'stbl'};
     var pos = from;
     while (pos + 8 <= to) {
@@ -373,17 +386,26 @@ class EmbeddedMetadataWriter {
       if (size < 8 || pos + size > to) break;
       final name = String.fromCharCodes(data, pos + 4, pos + 8);
       if (containers.contains(name)) {
-        _shiftMp4ChunkOffsets(data, pos + 8, pos + size, delta);
+        _shiftMp4ChunkOffsets(
+          data,
+          pos + 8,
+          pos + size,
+          delta,
+          shiftStart: shiftStart,
+        );
       } else if (name == 'stco' && pos + 16 <= pos + size) {
         final count = _readUint32BE(data, pos + 12);
         for (var i = 0; i < count; i++) {
           final offPos = pos + 16 + i * 4;
           if (offPos + 4 > pos + size) break;
-          final next = _readUint32BE(data, offPos) + delta;
-          data[offPos] = (next >> 24) & 0xFF;
-          data[offPos + 1] = (next >> 16) & 0xFF;
-          data[offPos + 2] = (next >> 8) & 0xFF;
-          data[offPos + 3] = next & 0xFF;
+          final current = _readUint32BE(data, offPos);
+          if (current >= shiftStart) {
+            final next = current + delta;
+            data[offPos] = (next >> 24) & 0xFF;
+            data[offPos + 1] = (next >> 16) & 0xFF;
+            data[offPos + 2] = (next >> 8) & 0xFF;
+            data[offPos + 3] = next & 0xFF;
+          }
         }
       } else if (name == 'co64' && pos + 16 <= pos + size) {
         final count = _readUint32BE(data, pos + 12);
@@ -391,8 +413,10 @@ class EmbeddedMetadataWriter {
         for (var i = 0; i < count; i++) {
           final offPos = pos + 16 + i * 8;
           if (offPos + 8 > pos + size) break;
-          final next = bd.getUint64(offPos, Endian.big) + delta;
-          bd.setUint64(offPos, next, Endian.big);
+          final current = bd.getUint64(offPos, Endian.big);
+          if (current >= shiftStart) {
+            bd.setUint64(offPos, current + delta, Endian.big);
+          }
         }
       }
       pos += size;
@@ -784,33 +808,8 @@ class EmbeddedMetadataWriter {
     return frame.takeBytes();
   }
 
-  static Uint8List _buildUsltFrame(String lyrics, {required int majorVersion}) {
-    final body = BytesBuilder(copy: false);
-    if (majorVersion == 4) {
-      body.addByte(0x03);
-      body.add(const [0x65, 0x6E, 0x67]);
-      body.addByte(0x00);
-      body.add(utf8.encode(lyrics));
-    } else {
-      body.addByte(0x01);
-      body.add(const [0x65, 0x6E, 0x67]);
-      body.add(const [0x00, 0x00]);
-      body.add(const [0xFF, 0xFE]);
-      for (final u in lyrics.codeUnits) {
-        body.addByte(u & 0xFF);
-        body.addByte((u >> 8) & 0xFF);
-      }
-    }
-    final b = body.takeBytes();
-    final frame = BytesBuilder(copy: false);
-    frame.add(const [0x55, 0x53, 0x4C, 0x54]);
-    frame.add(
-      majorVersion == 4 ? _encodeSyncSafe(b.length) : _uint32BE(b.length),
-    );
-    frame.add(const [0x00, 0x00]);
-    frame.add(b);
-    return frame.takeBytes();
-  }
+  static Uint8List _buildUsltFrame(String lyrics, {required int majorVersion}) =>
+      buildId3UsltFrame(lyrics, majorVersion: majorVersion);
 
   static Uint8List _deunsynchronise(Uint8List src) {
     final out = BytesBuilder(copy: false);
@@ -824,65 +823,16 @@ class EmbeddedMetadataWriter {
     return out.takeBytes();
   }
 
-  static void _atomicReplace(File target, Uint8List data) {
-    final tmp = File('${target.path}.aura_tag_tmp');
-    final bak = File('${target.path}.aura_bak');
-    var movedToBackup = false;
-    try {
-      tmp.writeAsBytesSync(data, flush: true);
-      if (bak.existsSync()) {
-        bak.deleteSync();
-      }
-      if (target.existsSync()) {
-        target.renameSync(bak.path);
-        movedToBackup = true;
-      }
-      tmp.renameSync(target.path);
-      if (movedToBackup && bak.existsSync()) {
-        try {
-          bak.deleteSync();
-        } catch (_) {}
-      }
-    } catch (_) {
-      try {
-        if (movedToBackup && !target.existsSync() && bak.existsSync()) {
-          bak.renameSync(target.path);
-        }
-      } catch (_) {}
-      try {
-        if (tmp.existsSync()) tmp.deleteSync();
-      } catch (_) {}
-      rethrow;
-    }
-  }
+  static void _atomicReplace(File target, Uint8List data) =>
+      atomicReplaceFile(target, data);
 
-  static int _readSyncSafe(Uint8List b, int o) =>
-      ((b[o] & 0x7F) << 21) |
-      ((b[o + 1] & 0x7F) << 14) |
-      ((b[o + 2] & 0x7F) << 7) |
-      (b[o + 3] & 0x7F);
+  static int _readSyncSafe(Uint8List b, int o) => readId3SyncSafe(b, o);
 
-  static Uint8List _encodeSyncSafe(int v) => Uint8List.fromList([
-        (v >> 21) & 0x7F,
-        (v >> 14) & 0x7F,
-        (v >> 7) & 0x7F,
-        v & 0x7F,
-      ]);
+  static Uint8List _encodeSyncSafe(int v) => encodeId3SyncSafe(v);
 
-  static int _readUint32BE(Uint8List b, int o) =>
-      (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+  static int _readUint32BE(Uint8List b, int o) => readUint32BE(b, o);
 
-  static Uint8List _uint32BE(int v) => Uint8List.fromList([
-        (v >> 24) & 0xFF,
-        (v >> 16) & 0xFF,
-        (v >> 8) & 0xFF,
-        v & 0xFF,
-      ]);
+  static Uint8List _uint32BE(int v) => encodeUint32BE(v);
 
-  static Uint8List _uint32LE(int v) => Uint8List.fromList([
-        v & 0xFF,
-        (v >> 8) & 0xFF,
-        (v >> 16) & 0xFF,
-        (v >> 24) & 0xFF,
-      ]);
+  static Uint8List _uint32LE(int v) => encodeUint32LE(v);
 }
