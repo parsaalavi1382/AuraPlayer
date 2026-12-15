@@ -19,8 +19,12 @@ import 'os_media_controls.dart';
 
 
 part 'queue_manager.dart';
+part 'missing_track_recovery.dart';
 part 'session_persistence.dart';
 part 'player_backend_bridge.dart';
+part 'desktop_media_kit_bridge.dart';
+part 'mobile_just_audio_bridge.dart';
+part 'audio_output_routing.dart';
 /// Threshold in seconds for smart rewind (`SMART_PREV_THRESHOLD_SECONDS` in
 /// `python/core/playback_engine.py`): pressing Previous past 3s restarts the
 /// current track; pressing before 3s jumps to the previous track.
