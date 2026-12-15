@@ -277,18 +277,33 @@ class EmbeddedLyricsWriter {
   // ---------------------------------------------------------------------------
   static void _atomicReplace(File target, Uint8List data) {
     final tmp = File('${target.path}.aura_tag_tmp');
+    final bak = File('${target.path}.aura_bak');
+    var movedToBackup = false;
     try {
       tmp.writeAsBytesSync(data, flush: true);
+      if (bak.existsSync()) {
+        bak.deleteSync();
+      }
       if (target.existsSync()) {
-        target.deleteSync();
+        target.renameSync(bak.path);
+        movedToBackup = true;
       }
       tmp.renameSync(target.path);
+      if (movedToBackup && bak.existsSync()) {
+        try {
+          bak.deleteSync();
+        } catch (_) {}
+      }
     } catch (_) {
+      try {
+        if (movedToBackup && !target.existsSync() && bak.existsSync()) {
+          bak.renameSync(target.path);
+        }
+      } catch (_) {}
       try {
         if (tmp.existsSync()) tmp.deleteSync();
       } catch (_) {}
-      // Direct write fallback if delete/rename is restricted.
-      target.writeAsBytesSync(data, flush: true);
+      rethrow;
     }
   }
 

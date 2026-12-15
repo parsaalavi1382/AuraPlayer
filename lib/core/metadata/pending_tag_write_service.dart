@@ -77,9 +77,9 @@ class PendingTagWriteService {
 
     final file = File(trackPath);
     if (!file.existsSync()) {
-      await db.deletePendingTagWrite(trackPath);
-      _pendingEmbeddedLyrics.remove(_norm(trackPath));
-      return true;
+      // Keep the pending write queued in SQLite in case a removable USB/SD
+      // volume is temporarily unmounted; retry on a later trigger/startup.
+      return false;
     }
 
     final patch = MetadataPatch.fromJson(raw);

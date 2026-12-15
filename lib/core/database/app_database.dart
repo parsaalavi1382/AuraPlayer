@@ -315,14 +315,31 @@ class AppDatabase {
   }
 
   Future<void> deleteTrack(String path) async {
-    await _database.delete('tracks', where: 'path = ?', whereArgs: [path]);
+    final norm = p.normalize(path);
+    if (Platform.isWindows) {
+      await _database.delete(
+        'tracks',
+        where: 'LOWER(path) = LOWER(?)',
+        whereArgs: [norm],
+      );
+    } else {
+      await _database.delete('tracks', where: 'path = ?', whereArgs: [norm]);
+    }
   }
 
   Future<int> deleteTracksByFolder(String folderPath) async {
+    final norm = p.normalize(folderPath);
+    if (Platform.isWindows) {
+      return _database.delete(
+        'tracks',
+        where: 'LOWER(source_folder) = LOWER(?)',
+        whereArgs: [norm],
+      );
+    }
     return _database.delete(
       'tracks',
       where: 'source_folder = ?',
-      whereArgs: [folderPath],
+      whereArgs: [norm],
     );
   }
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -301,11 +302,17 @@ class MetadataScanner {
       );
     }
 
-    // Check sidecar `.lrc` presence for lyrics indicator
+    // Check sidecar lyrics presence (ttml > json > lrc > txt > embedded).
     String? lyricsSource;
     final baseNoExt = p.withoutExtension(normalizedPath);
-    if (await File('$baseNoExt.lrc').exists()) {
+    if (await File('$baseNoExt.ttml').exists()) {
+      lyricsSource = 'ttml';
+    } else if (await File('$baseNoExt.json').exists()) {
+      lyricsSource = 'json';
+    } else if (await File('$baseNoExt.lrc').exists()) {
       lyricsSource = 'lrc';
+    } else if (await File('$baseNoExt.txt').exists()) {
+      lyricsSource = 'txt';
     } else if (embeddedLyrics != null) {
       lyricsSource = 'embedded';
     }
@@ -354,7 +361,7 @@ class MetadataScanner {
   }) async {
     final existingTracks = await database.getAllTracks();
     final existingByPath = <String, Track>{
-      for (final t in existingTracks) p.normalize(t.path): t,
+      for (final t in existingTracks) _normKey(t.path): t,
     };
 
     final allFiles = <String>[];
@@ -390,7 +397,7 @@ class MetadataScanner {
         await Future<void>.delayed(Duration.zero);
       }
 
-      final existing = existingByPath[filePath];
+      final existing = existingByPath[_normKey(filePath)];
       if (!forceFullRescan && existing != null) {
         try {
           final stat = await File(filePath).stat();
@@ -591,16 +598,9 @@ class MetadataScanner {
     }
   }
 
-  /// Fast deterministic 64-bit FNV-1a + byte-length content fingerprint so
-  /// identical album covers across tracks share a single cached file on disk.
-  static String _contentHashHex(Uint8List bytes) {
-    var hash = 0x811c9dc5;
-    const prime = 0x01000193;
-    for (final byte in bytes) {
-      hash ^= byte;
-      hash = (hash * prime) & 0xffffffff;
-    }
-    return '${hash.toRadixString(16).padLeft(16, '0')}_${bytes.length}';
-  }
+  /// Deterministic SHA-1 content fingerprint so identical album covers across
+  /// tracks share a single cached file on disk with zero 32-bit collisions.
+  static String _contentHashHex(Uint8List bytes) =>
+      sha1.convert(bytes).toString();
 
 }

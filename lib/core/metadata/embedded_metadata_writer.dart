@@ -249,6 +249,154 @@ class EmbeddedMetadataWriter {
         meta.setLyrics(cleaned);
       }
     });
+    if (patch.albumArtists != null) {
+      _patchMp4AlbumArtist(file, patch.albumArtists!);
+    }
+  }
+
+  /// Writes or clears the standard MP4 `aART` (Album Artist) atom inside
+  /// `moov -> udta -> meta -> ilst`, updating ancestor box sizes and adjusting
+  /// `stco`/`co64` chunk offsets when `moov` precedes `mdat`.
+  static void _patchMp4AlbumArtist(File file, List<String> albumArtists) {
+    final bytes = file.readAsBytesSync();
+    if (bytes.length < 16) return;
+
+    ({int start, int end})? findBox(
+      Uint8List data,
+      int from,
+      int to,
+      String type,
+    ) {
+      var pos = from;
+      while (pos + 8 <= to) {
+        var size = _readUint32BE(data, pos);
+        final name = String.fromCharCodes(data, pos + 4, pos + 8);
+        var boxEnd = size == 0 ? to : pos + size;
+        if (size == 1 && pos + 16 <= to) {
+          final hi = _readUint32BE(data, pos + 8);
+          final lo = _readUint32BE(data, pos + 12);
+          boxEnd = pos + (hi * 0x100000000 + lo);
+        }
+        if (boxEnd <= pos || boxEnd > to) break;
+        if (name == type) return (start: pos, end: boxEnd);
+        pos = boxEnd;
+      }
+      return null;
+    }
+
+    final moov = findBox(bytes, 0, bytes.length, 'moov');
+    if (moov == null) return;
+    final mdat = findBox(bytes, 0, bytes.length, 'mdat');
+    final udta = findBox(bytes, moov.start + 8, moov.end, 'udta');
+    if (udta == null) return;
+    final meta = findBox(bytes, udta.start + 8, udta.end, 'meta');
+    if (meta == null || meta.end - meta.start < 12) return;
+    // `meta` is a FullBox (4-byte version + flags after 8-byte header).
+    final ilst = findBox(bytes, meta.start + 12, meta.end, 'ilst');
+    if (ilst == null) return;
+
+    final newIlstChildren = BytesBuilder(copy: false);
+    var pos = ilst.start + 8;
+    while (pos + 8 <= ilst.end) {
+      final size = _readUint32BE(bytes, pos);
+      if (size < 8 || pos + size > ilst.end) break;
+      final name = String.fromCharCodes(bytes, pos + 4, pos + 8);
+      if (name != 'aART') {
+        newIlstChildren.add(Uint8List.sublistView(bytes, pos, pos + size));
+      }
+      pos += size;
+    }
+
+    final joined = albumArtists
+        .map((a) => a.trim())
+        .where((a) => a.isNotEmpty)
+        .join('; ');
+    if (joined.isNotEmpty) {
+      final textBytes = utf8.encode(joined);
+      final dataSize = 16 + textBytes.length;
+      final aartSize = 8 + dataSize;
+      newIlstChildren.add(_uint32BE(aartSize));
+      newIlstChildren.add(ascii.encode('aART'));
+      newIlstChildren.add(_uint32BE(dataSize));
+      newIlstChildren.add(ascii.encode('data'));
+      newIlstChildren.add(const [0x00, 0x00, 0x00, 0x01]); // UTF-8 indicator
+      newIlstChildren.add(const [0x00, 0x00, 0x00, 0x00]); // locale
+      newIlstChildren.add(textBytes);
+    }
+
+    final ilstBody = newIlstChildren.takeBytes();
+    final oldIlstSize = ilst.end - ilst.start;
+    final newIlstSize = 8 + ilstBody.length;
+    final delta = newIlstSize - oldIlstSize;
+
+    final out = BytesBuilder(copy: false);
+    out.add(Uint8List.sublistView(bytes, 0, ilst.start));
+    out.add(_uint32BE(newIlstSize));
+    out.add(ascii.encode('ilst'));
+    out.add(ilstBody);
+    out.add(Uint8List.sublistView(bytes, ilst.end));
+    final result = out.takeBytes();
+
+    void addSizeAt(int offset, int d) {
+      final next = _readUint32BE(result, offset) + d;
+      result[offset] = (next >> 24) & 0xFF;
+      result[offset + 1] = (next >> 16) & 0xFF;
+      result[offset + 2] = (next >> 8) & 0xFF;
+      result[offset + 3] = next & 0xFF;
+    }
+
+    if (delta != 0) {
+      addSizeAt(moov.start, delta);
+      addSizeAt(udta.start, delta);
+      addSizeAt(meta.start, delta);
+
+      // Adjust chunk offsets if `moov` appears before `mdat`.
+      if (mdat != null && moov.start < mdat.start) {
+        final newMoovEnd = moov.end + delta;
+        _shiftMp4ChunkOffsets(result, moov.start + 8, newMoovEnd, delta);
+      }
+    }
+
+    _atomicReplace(file, result);
+  }
+
+  static void _shiftMp4ChunkOffsets(
+    Uint8List data,
+    int from,
+    int to,
+    int delta,
+  ) {
+    const containers = {'trak', 'mdia', 'minf', 'stbl'};
+    var pos = from;
+    while (pos + 8 <= to) {
+      final size = _readUint32BE(data, pos);
+      if (size < 8 || pos + size > to) break;
+      final name = String.fromCharCodes(data, pos + 4, pos + 8);
+      if (containers.contains(name)) {
+        _shiftMp4ChunkOffsets(data, pos + 8, pos + size, delta);
+      } else if (name == 'stco' && pos + 16 <= pos + size) {
+        final count = _readUint32BE(data, pos + 12);
+        for (var i = 0; i < count; i++) {
+          final offPos = pos + 16 + i * 4;
+          if (offPos + 4 > pos + size) break;
+          final next = _readUint32BE(data, offPos) + delta;
+          data[offPos] = (next >> 24) & 0xFF;
+          data[offPos + 1] = (next >> 16) & 0xFF;
+          data[offPos + 2] = (next >> 8) & 0xFF;
+          data[offPos + 3] = next & 0xFF;
+        }
+      } else if (name == 'co64' && pos + 16 <= pos + size) {
+        final count = _readUint32BE(data, pos + 12);
+        final bd = ByteData.sublistView(data);
+        for (var i = 0; i < count; i++) {
+          final offPos = pos + 16 + i * 8;
+          if (offPos + 8 > pos + size) break;
+          final next = bd.getUint64(offPos, Endian.big) + delta;
+          bd.setUint64(offPos, next, Endian.big);
+        }
+      }
+      pos += size;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -320,6 +468,11 @@ class EmbeddedMetadataWriter {
     out.add(const [0x66, 0x4C, 0x61, 0x43]);
     for (var i = 0; i < blocks.length; i++) {
       final b = blocks[i];
+      if (b.data.length > 0xFFFFFF) {
+        throw FormatException(
+          'FLAC metadata block (type ${b.type}) exceeds 24-bit maximum length (16 MB).',
+        );
+      }
       final lastFlag = i == blocks.length - 1 ? 0x80 : 0x00;
       out.addByte(lastFlag | (b.type & 0x7F));
       out.addByte((b.data.length >> 16) & 0xFF);
@@ -475,33 +628,41 @@ class EmbeddedMetadataWriter {
     if (bytes.length >= 10 &&
         bytes[0] == 0x49 &&
         bytes[1] == 0x44 &&
-        bytes[2] == 0x33 &&
-        (bytes[3] == 3 || bytes[3] == 4)) {
-      majorVersion = bytes[3];
+        bytes[2] == 0x33) {
+      final ver = bytes[3];
       final flags = bytes[5];
-      final hasExtHeader = (flags & 0x40) != 0;
-      final hasFooter = majorVersion == 4 && (flags & 0x10) != 0;
       final tagSize = _readSyncSafe(bytes, 6);
       final tagEnd = 10 + tagSize;
+      if (ver == 2 && tagEnd <= bytes.length) {
+        // Replace legacy ID3v2.2 header cleanly with ID3v2.4 instead of
+        // duplicating headers in front of the old tag.
+        majorVersion = 4;
+        audioOffset = tagEnd;
+      } else if ((ver == 3 || ver == 4) && tagEnd <= bytes.length) {
+        majorVersion = ver;
+        final hasUnsync = (flags & 0x80) != 0;
+        final hasExtHeader = (flags & 0x40) != 0;
+        final hasFooter = majorVersion == 4 && (flags & 0x10) != 0;
+        final rawTag = Uint8List.sublistView(bytes, 10, tagEnd);
+        final tagData = hasUnsync ? _deunsynchronise(rawTag) : rawTag;
 
-      if (tagEnd <= bytes.length) {
-        var pos = 10;
-        if (hasExtHeader && pos + 4 <= tagEnd) {
+        var pos = 0;
+        if (hasExtHeader && pos + 4 <= tagData.length) {
           final extSize = majorVersion == 4
-              ? _readSyncSafe(bytes, pos)
-              : _readUint32BE(bytes, pos) + 4;
+              ? _readSyncSafe(tagData, pos)
+              : _readUint32BE(tagData, pos) + 4;
           pos += extSize;
         }
-        while (pos + 10 <= tagEnd) {
-          if (bytes[pos] == 0x00) break;
-          final frameId = String.fromCharCodes(bytes.sublist(pos, pos + 4));
+        while (pos + 10 <= tagData.length) {
+          if (tagData[pos] == 0x00) break;
+          final frameId = String.fromCharCodes(tagData.sublist(pos, pos + 4));
           final frameSize = majorVersion == 4
-              ? _readSyncSafe(bytes, pos + 4)
-              : _readUint32BE(bytes, pos + 4);
-          if (frameSize <= 0 || pos + 10 + frameSize > tagEnd) break;
+              ? _readSyncSafe(tagData, pos + 4)
+              : _readUint32BE(tagData, pos + 4);
+          if (frameSize <= 0 || pos + 10 + frameSize > tagData.length) break;
           if (!replaceIds.contains(frameId)) {
             keptFrames.add(
-              Uint8List.sublistView(bytes, pos, pos + 10 + frameSize),
+              Uint8List.sublistView(tagData, pos, pos + 10 + frameSize),
             );
           }
           pos += 10 + frameSize;
@@ -651,19 +812,47 @@ class EmbeddedMetadataWriter {
     return frame.takeBytes();
   }
 
+  static Uint8List _deunsynchronise(Uint8List src) {
+    final out = BytesBuilder(copy: false);
+    for (var i = 0; i < src.length; i++) {
+      final b = src[i];
+      out.addByte(b);
+      if (b == 0xFF && i + 1 < src.length && src[i + 1] == 0x00) {
+        i++;
+      }
+    }
+    return out.takeBytes();
+  }
+
   static void _atomicReplace(File target, Uint8List data) {
     final tmp = File('${target.path}.aura_tag_tmp');
+    final bak = File('${target.path}.aura_bak');
+    var movedToBackup = false;
     try {
       tmp.writeAsBytesSync(data, flush: true);
+      if (bak.existsSync()) {
+        bak.deleteSync();
+      }
       if (target.existsSync()) {
-        target.deleteSync();
+        target.renameSync(bak.path);
+        movedToBackup = true;
       }
       tmp.renameSync(target.path);
+      if (movedToBackup && bak.existsSync()) {
+        try {
+          bak.deleteSync();
+        } catch (_) {}
+      }
     } catch (_) {
+      try {
+        if (movedToBackup && !target.existsSync() && bak.existsSync()) {
+          bak.renameSync(target.path);
+        }
+      } catch (_) {}
       try {
         if (tmp.existsSync()) tmp.deleteSync();
       } catch (_) {}
-      target.writeAsBytesSync(data, flush: true);
+      rethrow;
     }
   }
 

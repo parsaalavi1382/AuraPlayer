@@ -65,12 +65,9 @@ class FolderPickerService {
     }
 
     if (Platform.isIOS) {
-      try {
-        final status = await Permission.mediaLibrary.status;
-        return status.isGranted || status.isLimited;
-      } catch (_) {
-        return true;
-      }
+      // User-picked folders via Files / UIDocumentPickerViewController do not
+      // require Apple Music (`Permission.mediaLibrary`) access.
+      return true;
     }
 
     return true;
@@ -132,13 +129,26 @@ class FolderPickerService {
     }
 
     // Android Storage Access Framework `content://` tree URI conversion for
-    // primary shared storage (e.g. `primary:Music` -> `/storage/emulated/0/Music`).
+    // primary shared storage (`primary:Music` -> `/storage/emulated/0/Music`)
+    // and removable SD cards (`XXXX-XXXX:Music` -> `/storage/XXXX-XXXX/Music`).
     if (uri.scheme == 'content') {
       final decoded = Uri.decodeFull(uri.toString());
       final primaryMatch = RegExp(r'primary:([^\?&#]+)').firstMatch(decoded);
       if (primaryMatch != null) {
         final relative = primaryMatch.group(1) ?? '';
         return '/storage/emulated/0/$relative';
+      }
+      final sdMatch = RegExp(
+        r'tree/([A-Za-z0-9_-]+):([^\?&#]*)',
+      ).firstMatch(decoded);
+      if (sdMatch != null) {
+        final volumeId = sdMatch.group(1) ?? '';
+        final relative = sdMatch.group(2) ?? '';
+        if (volumeId.isNotEmpty) {
+          return relative.isEmpty
+              ? '/storage/$volumeId'
+              : '/storage/$volumeId/$relative';
+        }
       }
     }
 
