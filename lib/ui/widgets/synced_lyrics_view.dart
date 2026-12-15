@@ -18,6 +18,7 @@ import 'lyrics/lyrics_editor_modal.dart';
 
 part 'lyrics/lyrics_follow_mixin.dart';
 part 'lyrics/stash_word_line_tile.dart';
+part 'lyrics/stash_syllable_glyphs.dart';
 part 'lyrics/interlude_break_tile.dart';
 part 'lyrics/standard_line_tile.dart';
 
