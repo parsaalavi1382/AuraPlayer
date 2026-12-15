@@ -68,4 +68,5 @@ ios/Flutter/Generated.xcconfig
 android/build/
 build/
 **/build/**
+windows/installer/Output/
 problems-report.html
