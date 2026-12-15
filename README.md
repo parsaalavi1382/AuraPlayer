@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.png" alt="AuraPlayer Logo" width="110" />
+
 # AuraPlayer
 
 **A lightweight, offline-first cross-platform music player built with Flutter & Dart**  
