@@ -54,7 +54,7 @@ class _MobilePlayerMorphOverlayState
     with TickerProviderStateMixin {
   late final AnimationController _expandCtrl;
   late final AnimationController _navVisCtrl;
-  late final Animation<double> _navVisCurved;
+  late final CurvedAnimation _navVisCurved;
   bool _isDragging = false;
   bool _isCoverTransitionInFlight = false;
   bool _showFlyingCoverOverlay = false;
@@ -130,6 +130,7 @@ class _MobilePlayerMorphOverlayState
   @override
   void dispose() {
     _expandCtrl.removeStatusListener(_onExpandStatusChanged);
+    _navVisCurved.dispose();
     _expandCtrl.dispose();
     _navVisCtrl.dispose();
     super.dispose();
@@ -182,16 +183,21 @@ class _MobilePlayerMorphOverlayState
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
+    ref.listen<bool>(
+      currentTrackProvider.select((t) => t != null),
+      (prev, hasNextTrack) {
+        if (!hasNextTrack && _expandCtrl.value > 0.0) {
+          _expandCtrl.value = 0.0;
+        }
+      },
+    );
     final currentTrack = ref.watch(currentTrackProvider);
     final hasTrack = currentTrack != null;
 
-    if (!hasTrack && _expandCtrl.value > 0.0) {
-      _expandCtrl.value = 0.0;
-    }
-
-    final media = MediaQuery.of(context);
-    final topInset = media.padding.top;
-    final bottomInset = media.padding.bottom;
+    final padding = MediaQuery.paddingOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final topInset = padding.top;
+    final bottomInset = padding.bottom;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return AnimatedBuilder(
@@ -244,7 +250,7 @@ class _MobilePlayerMorphOverlayState
                 final targetArtTop = topInset +
                     56.0 +
                     ((availArtH + 24.0 - targetArtSize) / 2.0);
-                final targetCachePx = (targetArtSize * media.devicePixelRatio)
+                final targetCachePx = (targetArtSize * dpr)
                     .round()
                     .clamp(128, 1024);
 

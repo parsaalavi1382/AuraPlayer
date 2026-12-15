@@ -63,6 +63,7 @@ class _PlaylistsViewState extends ConsumerState<PlaylistsView> {
 
   Future<void> _promptCreatePlaylist(BuildContext context) async {
     final created = await showCreatePlaylistDialog(context);
+    if (!mounted) return;
     if (created != null && created.trim().isNotEmpty) {
       await ref.read(libraryProvider.notifier).createPlaylist(created);
     }

@@ -126,7 +126,9 @@ class _TracksViewState extends ConsumerState<TracksView> {
     final palette = context.auraColors;
     final lib = ref.watch(libraryProvider);
     final tracks = ref.watch(filteredTracksProvider);
-    final playback = ref.watch(playbackStateProvider);
+    final (currentTrackPath, isPlaying) = ref.watch(
+      playbackStateProvider.select((s) => (s.currentTrackPath, s.isPlaying)),
+    );
     final selection = ref.watch(trackSelectionProvider);
     final isMultiSelect = selection.isActive;
     final selNotifier = ref.read(trackSelectionProvider.notifier);
@@ -326,7 +328,8 @@ class _TracksViewState extends ConsumerState<TracksView> {
                       tracks: tracks,
                       visiblePaths: visiblePaths,
                       lib: lib,
-                      playback: playback,
+                      currentTrackPath: currentTrackPath,
+                      isPlaying: isPlaying,
                       favorites: favorites,
                       selection: selection,
                     )
@@ -344,15 +347,14 @@ class _TracksViewState extends ConsumerState<TracksView> {
                       itemCount: tracks.length,
                       itemBuilder: (context, index) {
                         final track = tracks[index];
-                        final isCurrent =
-                            playback.currentTrackPath == track.path;
+                        final isCurrent = currentTrackPath == track.path;
                         final isFavorited = favorites.contains(track.path);
                         final isMultiSelected = selection.isSelected(track.path);
 
                         return _MobileTrackRowTile(
                           track: track,
                           isCurrent: isCurrent,
-                          isPlaying: isCurrent && playback.isPlaying,
+                          isPlaying: isCurrent && isPlaying,
                           isFavorited: isFavorited,
                           isMultiSelectMode: isMultiSelect,
                           isMultiSelected: isMultiSelected,
@@ -381,7 +383,8 @@ class _TracksViewState extends ConsumerState<TracksView> {
     required List<Track> tracks,
     required List<String> visiblePaths,
     required LibraryState lib,
-    required dynamic playback,
+    required String? currentTrackPath,
+    required bool isPlaying,
     required Set<String> favorites,
     required TrackSelectionState selection,
   }) {
@@ -510,7 +513,7 @@ class _TracksViewState extends ConsumerState<TracksView> {
                 itemCount: tracks.length,
                 itemBuilder: (context, index) {
                   final track = tracks[index];
-                  final isCurrent = playback.currentTrackPath == track.path;
+                  final isCurrent = currentTrackPath == track.path;
                   final isFavorited = favorites.contains(track.path);
                   final isMultiSelected = selection.isSelected(track.path);
 
@@ -526,7 +529,7 @@ class _TracksViewState extends ConsumerState<TracksView> {
                     isSelected: _selectedTrackPath == track.path,
                     isMultiSelectMode: isMultiSelect,
                     isMultiSelected: isMultiSelected,
-                    isPlaying: isCurrent && (playback.isPlaying as bool),
+                    isPlaying: isCurrent && isPlaying,
                     isFavorited: isFavorited,
                     onSelect: () {
                       final isCtrl = HardwareKeyboard.instance.isControlPressed ||

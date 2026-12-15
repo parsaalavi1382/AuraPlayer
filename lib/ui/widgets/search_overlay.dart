@@ -283,7 +283,9 @@ class _CategorizedSearchResultsState
     final albums = ref.watch(albumGroupsProvider);
     final artists = ref.watch(artistGroupsProvider);
     final genres = ref.watch(genreGroupsProvider);
-    final playback = ref.watch(playbackStateProvider);
+    final (currentTrackPath, isPlaying) = ref.watch(
+      playbackStateProvider.select((s) => (s.currentTrackPath, s.isPlaying)),
+    );
     final q = widget.query.trim();
 
     if (q.isEmpty) {
@@ -349,13 +351,13 @@ class _CategorizedSearchResultsState
             title: 'Tracks',
             items: matchedTracks,
             itemBuilder: (track) {
-              final isCurrent = playback.currentTrackPath == track.path;
+              final isCurrent = currentTrackPath == track.path;
               return SearchTrackTile(
                 track: track,
                 query: q,
                 isDesktop: widget.isDesktop,
                 isCurrent: isCurrent,
-                isPlaying: isCurrent && playback.isPlaying,
+                isPlaying: isCurrent && isPlaying,
                 isFavorited: lib.favoritePaths.contains(track.path),
                 isMultiSelectMode: selection.isActive,
                 isMultiSelected: selection.isSelected(track.path),
@@ -363,7 +365,7 @@ class _CategorizedSearchResultsState
                 onPlay: () {
                   ref.read(playbackControllerProvider).playAll(
                         matchedTrackPaths,
-                        shuffle: playback.shuffle,
+                        shuffle: ref.read(playbackStateProvider).shuffle,
                         startTrackPath: track.path,
                       );
                 },

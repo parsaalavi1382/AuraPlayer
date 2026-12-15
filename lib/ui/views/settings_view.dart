@@ -78,9 +78,20 @@ class _SettingsViewState extends ConsumerState<SettingsView>
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final lib = ref.watch(libraryProvider);
+    final (settings, isScanning, scanCurrent, scanTotal, scanCurrentFile) =
+        ref.watch(
+      libraryProvider.select(
+        (s) => (
+          s.settings,
+          s.isScanning,
+          s.scanCurrent,
+          s.scanTotal,
+          s.scanCurrentFile,
+        ),
+      ),
+    );
     final notifier = ref.read(libraryProvider.notifier);
-    _syncDraftIfClean(lib.settings);
+    _syncDraftIfClean(settings);
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -105,14 +116,14 @@ class _SettingsViewState extends ConsumerState<SettingsView>
                 foregroundColor: Colors.white,
               ),
               onPressed:
-                  lib.isScanning ? null : notifier.selectAndScanMusicFolder,
+                  isScanning ? null : notifier.selectAndScanMusicFolder,
               icon: const Icon(Icons.create_new_folder_outlined, size: 18),
               label: const Text('Select Music Folder'),
             ),
-            if (lib.settings.musicFolders.isNotEmpty) ...[
+            if (settings.musicFolders.isNotEmpty) ...[
               OutlinedButton.icon(
                 key: const Key('settings_sync_now_button'),
-                onPressed: lib.isScanning
+                onPressed: isScanning
                     ? null
                     : () async {
                         final summary = await notifier.rescanAllFolders();
@@ -130,7 +141,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
               ),
               OutlinedButton.icon(
                 key: const Key('settings_full_rescan_button'),
-                onPressed: lib.isScanning
+                onPressed: isScanning
                     ? null
                     : () async {
                         final summary = await notifier.fullRescanAllFolders();
@@ -149,16 +160,16 @@ class _SettingsViewState extends ConsumerState<SettingsView>
             ],
           ],
         ),
-        if (lib.isScanning) ...[
+        if (isScanning) ...[
           const SizedBox(height: 12),
           LinearProgressIndicator(
-            value: lib.scanTotal > 0 ? lib.scanCurrent / lib.scanTotal : null,
+            value: scanTotal > 0 ? scanCurrent / scanTotal : null,
             minHeight: 3,
           ),
           const SizedBox(height: 6),
           Text(
-            lib.scanTotal > 0
-                ? 'Scanning ${lib.scanCurrent}/${lib.scanTotal}: ${lib.scanCurrentFile}'
+            scanTotal > 0
+                ? 'Scanning $scanCurrent/$scanTotal: $scanCurrentFile'
                 : 'Scanning folders...',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -166,13 +177,13 @@ class _SettingsViewState extends ConsumerState<SettingsView>
           ),
         ],
         const SizedBox(height: 12),
-        if (lib.settings.musicFolders.isEmpty)
+        if (settings.musicFolders.isEmpty)
           Text(
             'No folders added yet.',
             style: TextStyle(color: palette.textSecondary, fontSize: 13),
           )
         else
-          ...lib.settings.musicFolders.map(
+          ...settings.musicFolders.map(
             (folder) => Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
@@ -245,7 +256,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
           spacing: 10,
           runSpacing: 10,
           children: AuraPalette.all.map((p) {
-            final selected = lib.settings.theme == p.key;
+            final selected = settings.theme == p.key;
             return ChoiceChip(
               label: Text(p.label),
               selected: selected,
@@ -281,7 +292,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
                 'Bypasses the OS audio mixer for direct DAC sample-rate matching.',
                 style: TextStyle(color: palette.textSecondary, fontSize: 12),
               ),
-              value: lib.settings.exclusiveAudioMode,
+              value: settings.exclusiveAudioMode,
               activeThumbColor: palette.accent,
               onChanged: (next) async {
                 final ok = await ref
@@ -376,7 +387,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
                 backgroundColor: palette.accent,
                 foregroundColor: Colors.white,
               ),
-              onPressed: (!_draftDirty || lib.isScanning)
+              onPressed: (!_draftDirty || isScanning)
                   ? null
                   : () async {
                       final summary = await notifier.applyArtistSeparators(
@@ -401,7 +412,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
             const SizedBox(width: 10),
             OutlinedButton.icon(
               key: const Key('settings_reset_separators_button'),
-              onPressed: lib.isScanning
+              onPressed: isScanning
                   ? null
                   : () {
                       setState(() {
@@ -445,7 +456,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
                 key: Key('settings_genre_sep_chip_$sep'),
                 label: Text(sep),
                 selected: enabled,
-                onSelected: lib.settings.multiGenreEnabled
+                onSelected: settings.multiGenreEnabled
                     ? (_) {
                         setState(() {
                           _draftGenreDirty = true;
@@ -461,7 +472,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
                 deleteButtonTooltipMessage: canDelete
                     ? 'Remove separator'
                     : 'At least one separator is required',
-                onDeleted: (canDelete && lib.settings.multiGenreEnabled)
+                onDeleted: (canDelete && settings.multiGenreEnabled)
                     ? () {
                         setState(() {
                           _draftGenreDirty = true;
@@ -477,7 +488,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
               avatar: const Icon(Icons.add_rounded, size: 16),
               label: const Text('Add'),
               tooltip: 'Add genre separator',
-              onPressed: lib.settings.multiGenreEnabled
+              onPressed: settings.multiGenreEnabled
                   ? () => _showAddGenreSeparatorDialog(context)
                   : null,
             ),
@@ -492,7 +503,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
                 backgroundColor: palette.accent,
                 foregroundColor: Colors.white,
               ),
-              onPressed: (!_draftGenreDirty || lib.isScanning)
+              onPressed: (!_draftGenreDirty || isScanning)
                   ? null
                   : () async {
                       await notifier.applyGenreSeparators(
@@ -513,7 +524,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
             const SizedBox(width: 10),
             OutlinedButton.icon(
               key: const Key('settings_reset_genre_separators_button'),
-              onPressed: lib.isScanning
+              onPressed: isScanning
                   ? null
                   : () {
                       setState(() {
@@ -617,6 +628,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
         hintText: 'e.g. ft., feat., ;, &',
       ),
     );
+    if (!mounted) return;
     if (value != null &&
         value.trim().isNotEmpty &&
         !_draftSeparators.contains(value)) {
@@ -635,6 +647,7 @@ class _SettingsViewState extends ConsumerState<SettingsView>
         hintText: 'e.g. ;, ,, /, &',
       ),
     );
+    if (!mounted) return;
     if (value != null &&
         value.trim().isNotEmpty &&
         !_draftGenreSeparators.contains(value)) {

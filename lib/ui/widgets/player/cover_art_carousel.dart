@@ -99,7 +99,7 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
   static const double _desktopFeatherPad = 60.0;
 
   late final AnimationController _slideCtrl;
-  late final Animation<double> _slideCurve;
+  late final CurvedAnimation _slideCurve;
 
   // Desktop transition state
   Track? _displayedTrack;
@@ -152,6 +152,7 @@ class _AnimatedCoverCarouselState extends ConsumerState<_AnimatedCoverCarousel>
   @override
   void dispose() {
     _pageCtrl?.dispose();
+    _slideCurve.dispose();
     _slideCtrl.dispose();
     super.dispose();
   }

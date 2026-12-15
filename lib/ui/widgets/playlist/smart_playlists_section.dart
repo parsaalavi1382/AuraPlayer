@@ -93,14 +93,42 @@ class SmartPlaylistsSection extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         if (isDesktop)
-          Row(
-            key: const Key('smart_playlists_desktop_row'),
-            children: [
-              for (var i = 0; i < items.length; i++) ...[
-                if (i > 0) const SizedBox(width: 12),
-                Expanded(child: _SmartPlaylistCard(item: items[i])),
-              ],
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // At narrow desktop widths (e.g. side panel open), wrap cleanly
+              // into a 2x2 grid so cards never overflow horizontally.
+              if (constraints.maxWidth < 520 && items.length >= 4) {
+                return Column(
+                  key: const Key('smart_playlists_desktop_row'),
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: _SmartPlaylistCard(item: items[0])),
+                        const SizedBox(width: 12),
+                        Expanded(child: _SmartPlaylistCard(item: items[1])),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: _SmartPlaylistCard(item: items[2])),
+                        const SizedBox(width: 12),
+                        Expanded(child: _SmartPlaylistCard(item: items[3])),
+                      ],
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                key: const Key('smart_playlists_desktop_row'),
+                children: [
+                  for (var i = 0; i < items.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 12),
+                    Expanded(child: _SmartPlaylistCard(item: items[i])),
+                  ],
+                ],
+              );
+            },
           )
         else
           Column(
@@ -194,58 +222,70 @@ class _SmartPlaylistCard extends ConsumerWidget {
             editLabel: isFavorites ? 'Edit playlist' : null,
             onEdit: isFavorites ? openEditFavorites : null,
           ),
-          child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: palette.border),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
+          child: LayoutBuilder(
+            builder: (context, cardConstraints) {
+              final compactCard = cardConstraints.maxWidth < 110;
+              final pad = compactCard ? 8.0 : 12.0;
+              final iconBoxSize = compactCard ? 34.0 : 42.0;
+              final gap = compactCard ? 6.0 : 10.0;
+              return Container(
+                padding: EdgeInsets.all(pad),
                 decoration: BoxDecoration(
-                  color: item.accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: palette.border),
                 ),
-                alignment: Alignment.center,
-                child: item.customIcon ??
-                    Icon(item.icon, color: item.accent, size: 22),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                child: Row(
                   children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13.5,
+                    Container(
+                      width: iconBoxSize,
+                      height: iconBoxSize,
+                      decoration: BoxDecoration(
+                        color: item.accent.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
                       ),
+                      alignment: Alignment.center,
+                      child: item.customIcon ??
+                          Icon(
+                            item.icon,
+                            color: item.accent,
+                            size: compactCard ? 18 : 22,
+                          ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$count ${count == 1 ? 'track' : 'tracks'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 11.5,
+                    SizedBox(width: gap),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$count ${count == 1 ? 'track' : 'tracks'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
+              );
+            },
           ),
-        ),
       ),
       ),
     );
