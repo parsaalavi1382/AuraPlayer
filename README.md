@@ -7,7 +7,6 @@
 **A lightweight, offline-first cross-platform music player built with Flutter & Dart**  
 *Complete v2 rewrite replacing the legacy Python/PyQt6 v1 implementation*
 
-[![CI](https://github.com/parsaalavi1382/AuraPlayer/actions/workflows/ci.yml/badge.svg)](https://github.com/parsaalavi1382/AuraPlayer/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v2.0.0--beta.1-blue)](https://github.com/parsaalavi1382/AuraPlayer/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey)](#platform-support)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
