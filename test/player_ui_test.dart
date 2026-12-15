@@ -1,5 +1,5 @@
 import 'package:auraplayer/core/lyrics/lrc_parser.dart';
-import 'package:auraplayer/core/lyrics/stash_lyrics_motion.dart';
+import 'package:auraplayer/core/lyrics/word_lyrics_motion.dart';
 import 'package:auraplayer/core/providers/app_providers.dart';
 import 'package:auraplayer/main.dart';
 import 'package:auraplayer/models/track.dart';
@@ -155,7 +155,7 @@ void main() {
             )
             .first,
       );
-      expect(pastOpacity.opacity, closeTo(stashSungAlpha, 0.001));
+      expect(pastOpacity.opacity, closeTo(lyricSungAlpha, 0.001));
 
       // Upcoming line uses Stash's UPCOMING_ALPHA = 0.51
       final upcomingOpacity = tester.widget<AnimatedOpacity>(
@@ -166,7 +166,7 @@ void main() {
             )
             .first,
       );
-      expect(upcomingOpacity.opacity, closeTo(stashUpcomingAlpha, 0.001));
+      expect(upcomingOpacity.opacity, closeTo(lyricUpcomingAlpha, 0.001));
     });
 
     testWidgets(
@@ -203,7 +203,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.bySemanticsLabel('سلام دنیا'), findsOneWidget);
-      expect(stashIsEmphasis(parsed.lines.first.syllables!.first), isFalse);
+      expect(wordIsEmphasis(parsed.lines.first.syllables!.first), isFalse);
       expect(find.byType(CustomPaint), findsWidgets);
     });
 

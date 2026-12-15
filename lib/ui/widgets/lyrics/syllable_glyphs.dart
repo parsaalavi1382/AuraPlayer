@@ -1,6 +1,6 @@
 part of '../synced_lyrics_view.dart';
 
-class _StashSimpleSyllable extends StatefulWidget {
+class _SimpleSyllable extends StatefulWidget {
   final LyricSyllable syl;
   final ValueNotifier<int> clockMs;
   final TextStyle style;
@@ -8,7 +8,7 @@ class _StashSimpleSyllable extends StatefulWidget {
   final Color dim;
   final bool isRtl;
 
-  const _StashSimpleSyllable({
+  const _SimpleSyllable({
     required this.syl,
     required this.clockMs,
     required this.style,
@@ -18,10 +18,10 @@ class _StashSimpleSyllable extends StatefulWidget {
   });
 
   @override
-  State<_StashSimpleSyllable> createState() => _StashSimpleSyllableState();
+  State<_SimpleSyllable> createState() => _SimpleSyllableState();
 }
 
-class _StashSimpleSyllableState extends State<_StashSimpleSyllable>
+class _SimpleSyllableState extends State<_SimpleSyllable>
     with SingleTickerProviderStateMixin {
   late GlyphMotion _motion;
   late int _phase;
@@ -35,30 +35,30 @@ class _StashSimpleSyllableState extends State<_StashSimpleSyllable>
     _initMotion();
     _ticker = createTicker(_onFrame);
     widget.clockMs.addListener(_onClockChange);
-    if (_phase == StashLyricsMotion.phaseActive) {
+    if (_phase == WordLyricsMotion.phaseActive) {
       _startLoop();
     }
   }
 
   void _initMotion() {
     final pos = widget.clockMs.value;
-    _phase = StashLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
+    _phase = WordLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
     final p = switch (_phase) {
-      StashLyricsMotion.phaseActive =>
-        StashLyricsMotion.progressOf(pos, widget.syl.startMs, widget.syl.endMs),
-      StashLyricsMotion.phaseSung => 1.0,
+      WordLyricsMotion.phaseActive =>
+        WordLyricsMotion.progressOf(pos, widget.syl.startMs, widget.syl.endMs),
+      WordLyricsMotion.phaseSung => 1.0,
       _ => 0.0,
     };
     _motion = GlyphMotion(
-      StashLyricsMotion.wordScale,
-      StashLyricsMotion.wordY,
+      WordLyricsMotion.wordScale,
+      WordLyricsMotion.wordY,
       p,
-      StashLyricsMotion.gradientFor(_phase, p),
+      WordLyricsMotion.gradientFor(_phase, p),
     );
   }
 
   @override
-  void didUpdateWidget(covariant _StashSimpleSyllable oldWidget) {
+  void didUpdateWidget(covariant _SimpleSyllable oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.syl != widget.syl) {
       _initMotion();
@@ -89,11 +89,11 @@ class _StashSimpleSyllableState extends State<_StashSimpleSyllable>
   void _onClockChange() {
     final pos = widget.clockMs.value;
     final nextPhase =
-        StashLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
+        WordLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
     if (nextPhase != _phase) {
       _phase = nextPhase;
       _startLoop();
-    } else if (_phase == StashLyricsMotion.phaseActive && !_ticker.isActive) {
+    } else if (_phase == WordLyricsMotion.phaseActive && !_ticker.isActive) {
       _startLoop();
     }
   }
@@ -105,24 +105,24 @@ class _StashSimpleSyllableState extends State<_StashSimpleSyllable>
     _lastElapsed = elapsed;
 
     final pos = widget.clockMs.value;
-    final ph = StashLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
+    final ph = WordLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
     _phase = ph;
     final p = switch (ph) {
-      StashLyricsMotion.phaseActive =>
-        StashLyricsMotion.progressOf(pos, widget.syl.startMs, widget.syl.endMs),
-      StashLyricsMotion.phaseSung => 1.0,
+      WordLyricsMotion.phaseActive =>
+        WordLyricsMotion.progressOf(pos, widget.syl.startMs, widget.syl.endMs),
+      WordLyricsMotion.phaseSung => 1.0,
       _ => 0.0,
     };
     _motion.setGoals(
-      StashLyricsMotion.wordScale.at(p),
-      StashLyricsMotion.wordY.at(p),
-      StashLyricsMotion.glow.at(p),
-      StashLyricsMotion.gradientFor(ph, p),
+      WordLyricsMotion.wordScale.at(p),
+      WordLyricsMotion.wordY.at(p),
+      WordLyricsMotion.glow.at(p),
+      WordLyricsMotion.gradientFor(ph, p),
     );
     _motion.step(dt);
     _paintTick.value++;
 
-    if (ph != StashLyricsMotion.phaseActive && _motion.asleep()) {
+    if (ph != WordLyricsMotion.phaseActive && _motion.asleep()) {
       _ticker.stop();
     }
   }
@@ -145,7 +145,7 @@ class _StashSimpleSyllableState extends State<_StashSimpleSyllable>
   }
 }
 
-class _StashEmphasisSyllable extends StatefulWidget {
+class _EmphasisSyllable extends StatefulWidget {
   final LyricSyllable syl;
   final ValueNotifier<int> clockMs;
   final TextStyle style;
@@ -153,7 +153,7 @@ class _StashEmphasisSyllable extends StatefulWidget {
   final Color dim;
   final bool isRtl;
 
-  const _StashEmphasisSyllable({
+  const _EmphasisSyllable({
     required this.syl,
     required this.clockMs,
     required this.style,
@@ -163,10 +163,10 @@ class _StashEmphasisSyllable extends StatefulWidget {
   });
 
   @override
-  State<_StashEmphasisSyllable> createState() => _StashEmphasisSyllableState();
+  State<_EmphasisSyllable> createState() => _EmphasisSyllableState();
 }
 
-class _StashEmphasisSyllableState extends State<_StashEmphasisSyllable>
+class _EmphasisSyllableState extends State<_EmphasisSyllable>
     with SingleTickerProviderStateMixin {
   late List<String> _letters;
   late EmphasisMotion _motion;
@@ -181,7 +181,7 @@ class _StashEmphasisSyllableState extends State<_StashEmphasisSyllable>
     _initMotion();
     _ticker = createTicker(_onFrame);
     widget.clockMs.addListener(_onClockChange);
-    if (_phase == StashLyricsMotion.phaseActive) {
+    if (_phase == WordLyricsMotion.phaseActive) {
       _startLoop();
     }
   }
@@ -189,18 +189,18 @@ class _StashEmphasisSyllableState extends State<_StashEmphasisSyllable>
   void _initMotion() {
     _letters = widget.syl.text.split('');
     final pos = widget.clockMs.value;
-    _phase = StashLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
+    _phase = WordLyricsMotion.phaseOf(pos, widget.syl.startMs, widget.syl.endMs);
     _motion = EmphasisMotion(
       _letters.length,
-      _phase == StashLyricsMotion.phaseSung ? 1.0 : 0.0,
+      _phase == WordLyricsMotion.phaseSung ? 1.0 : 0.0,
     );
-    if (_phase == StashLyricsMotion.phaseActive) {
+    if (_phase == WordLyricsMotion.phaseActive) {
       _motion.update(pos, widget.syl.startMs, widget.syl.endMs, 1.0 / 60.0);
     }
   }
 
   @override
-  void didUpdateWidget(covariant _StashEmphasisSyllable oldWidget) {
+  void didUpdateWidget(covariant _EmphasisSyllable oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.syl != widget.syl) {
       _initMotion();
@@ -229,7 +229,7 @@ class _StashEmphasisSyllableState extends State<_StashEmphasisSyllable>
   }
 
   void _onClockChange() {
-    final nextPhase = StashLyricsMotion.phaseOf(
+    final nextPhase = WordLyricsMotion.phaseOf(
       widget.clockMs.value,
       widget.syl.startMs,
       widget.syl.endMs,
@@ -237,7 +237,7 @@ class _StashEmphasisSyllableState extends State<_StashEmphasisSyllable>
     if (nextPhase != _phase) {
       _phase = nextPhase;
       _startLoop();
-    } else if (_phase == StashLyricsMotion.phaseActive && !_ticker.isActive) {
+    } else if (_phase == WordLyricsMotion.phaseActive && !_ticker.isActive) {
       _startLoop();
     }
   }
@@ -432,7 +432,7 @@ class _GlyphBoxPainter extends CustomPainter {
     canvas.translate(-w * 0.5, -h * 0.5);
 
     final startX = motion.gradient * w;
-    final endX = startX + w * StashLyricsMotion.gradientEdge;
+    final endX = startX + w * WordLyricsMotion.gradientEdge;
     final shader = ui.Gradient.linear(
       isRtl ? Offset(w - startX, 0) : Offset(startX, 0),
       isRtl ? Offset(w - endX, 0) : Offset(endX, 0),

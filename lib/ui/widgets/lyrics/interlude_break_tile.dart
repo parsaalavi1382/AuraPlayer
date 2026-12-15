@@ -2,22 +2,22 @@ part of '../synced_lyrics_view.dart';
 
 // ─── Interlude Dots (`LyricsSyllableRenderer.kt`) ─────────────────────────────
 
-class _StashInterludeTile extends StatefulWidget {
-  final _StashInterludeItemData item;
+class _InterludeTile extends StatefulWidget {
+  final _InterludeItemData item;
   final ValueNotifier<int> clockMs;
-  final _StashLyricsLook look;
+  final _LyricsLook look;
 
-  const _StashInterludeTile({
+  const _InterludeTile({
     required this.item,
     required this.clockMs,
     required this.look,
   });
 
   @override
-  State<_StashInterludeTile> createState() => _StashInterludeTileState();
+  State<_InterludeTile> createState() => _InterludeTileState();
 }
 
-class _StashInterludeTileState extends State<_StashInterludeTile> {
+class _InterludeTileState extends State<_InterludeTile> {
   late bool _visible;
   late List<(int, int)> _windows;
 
@@ -30,7 +30,7 @@ class _StashInterludeTileState extends State<_StashInterludeTile> {
   }
 
   @override
-  void didUpdateWidget(covariant _StashInterludeTile oldWidget) {
+  void didUpdateWidget(covariant _InterludeTile oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item != widget.item) {
       _windows = stashDotWindows(widget.item.startMs, widget.item.endMs);
@@ -51,7 +51,7 @@ class _StashInterludeTileState extends State<_StashInterludeTile> {
   bool _computeVisible() {
     final pos = widget.clockMs.value;
     return pos >= widget.item.startMs &&
-        pos < widget.item.endMs - StashLyricsMotion.interludePreHiddenMs;
+        pos < widget.item.endMs - WordLyricsMotion.interludePreHiddenMs;
   }
 
   void _onClock() {
@@ -151,16 +151,16 @@ class _StashInterludeDotState extends State<_StashInterludeDot>
     _initMotion();
     _ticker = createTicker(_onFrame);
     widget.clockMs.addListener(_onClock);
-    if (_phase == StashLyricsMotion.phaseActive) _startLoop();
+    if (_phase == WordLyricsMotion.phaseActive) _startLoop();
   }
 
   void _initMotion() {
     final pos = widget.clockMs.value;
-    _phase = StashLyricsMotion.phaseOf(pos, widget.startMs, widget.endMs);
+    _phase = WordLyricsMotion.phaseOf(pos, widget.startMs, widget.endMs);
     final p = switch (_phase) {
-      StashLyricsMotion.phaseActive =>
-        StashLyricsMotion.progressOf(pos, widget.startMs, widget.endMs),
-      StashLyricsMotion.phaseSung => 1.0,
+      WordLyricsMotion.phaseActive =>
+        WordLyricsMotion.progressOf(pos, widget.startMs, widget.endMs),
+      WordLyricsMotion.phaseSung => 1.0,
       _ => 0.0,
     };
     _motion = DotMotion(p);
@@ -182,7 +182,7 @@ class _StashInterludeDotState extends State<_StashInterludeDot>
   }
 
   void _onClock() {
-    final next = StashLyricsMotion.phaseOf(
+    final next = WordLyricsMotion.phaseOf(
       widget.clockMs.value,
       widget.startMs,
       widget.endMs,
@@ -190,7 +190,7 @@ class _StashInterludeDotState extends State<_StashInterludeDot>
     if (next != _phase) {
       _phase = next;
       _startLoop();
-    } else if (_phase == StashLyricsMotion.phaseActive && !_ticker.isActive) {
+    } else if (_phase == WordLyricsMotion.phaseActive && !_ticker.isActive) {
       _startLoop();
     }
   }
@@ -202,18 +202,18 @@ class _StashInterludeDotState extends State<_StashInterludeDot>
     _lastElapsed = elapsed;
 
     final pos = widget.clockMs.value;
-    final ph = StashLyricsMotion.phaseOf(pos, widget.startMs, widget.endMs);
+    final ph = WordLyricsMotion.phaseOf(pos, widget.startMs, widget.endMs);
     _phase = ph;
     final p = switch (ph) {
-      StashLyricsMotion.phaseActive =>
-        StashLyricsMotion.progressOf(pos, widget.startMs, widget.endMs),
-      StashLyricsMotion.phaseSung => 1.0,
+      WordLyricsMotion.phaseActive =>
+        WordLyricsMotion.progressOf(pos, widget.startMs, widget.endMs),
+      WordLyricsMotion.phaseSung => 1.0,
       _ => 0.0,
     };
     _motion.setGoals(p);
     _motion.step(dt);
     _paintTick.value++;
-    if (ph != StashLyricsMotion.phaseActive && _motion.asleep()) {
+    if (ph != WordLyricsMotion.phaseActive && _motion.asleep()) {
       _ticker.stop();
     }
   }

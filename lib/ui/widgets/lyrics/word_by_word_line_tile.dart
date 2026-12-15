@@ -2,14 +2,14 @@ part of '../synced_lyrics_view.dart';
 
 // ─── Mode 1 & 2: Word-by-Word Renderer (`LyricsSyllableRenderer.kt`) ──────────
 
-sealed class _StashLyricsItem {
+sealed class _LyricsItem {
   int get startMs;
   int get endMs;
 }
 
-class _StashLineItem extends _StashLyricsItem {
+class _LineItem extends _LyricsItem {
   final LyricLine line;
-  _StashLineItem(this.line);
+  _LineItem(this.line);
 
   @override
   int get startMs => line.timestampMs;
@@ -17,27 +17,27 @@ class _StashLineItem extends _StashLyricsItem {
   int get endMs => line.effectiveEndMs;
 }
 
-class _StashInterludeItemData extends _StashLyricsItem {
+class _InterludeItemData extends _LyricsItem {
   @override
   final int startMs;
   @override
   final int endMs;
   final bool oppositeAligned;
 
-  _StashInterludeItemData({
+  _InterludeItemData({
     required this.startMs,
     required this.endMs,
     required this.oppositeAligned,
   });
 }
 
-List<_StashLyricsItem> _buildStashItems(List<LyricLine> lines) {
+List<_LyricsItem> _buildLyricsItems(List<LyricLine> lines) {
   final sungLines = lines.where((l) => l.text.trim().isNotEmpty).toList();
-  final out = <_StashLyricsItem>[];
+  final out = <_LyricsItem>[];
   if (sungLines.isNotEmpty &&
-      sungLines.first.timestampMs >= StashLyricsMotion.interludeMinGapMs) {
+      sungLines.first.timestampMs >= WordLyricsMotion.interludeMinGapMs) {
     out.add(
-      _StashInterludeItemData(
+      _InterludeItemData(
         startMs: 0,
         endMs: sungLines.first.timestampMs,
         oppositeAligned: sungLines.first.oppositeAligned,
@@ -46,13 +46,13 @@ List<_StashLyricsItem> _buildStashItems(List<LyricLine> lines) {
   }
   for (var i = 0; i < sungLines.length; i++) {
     final line = sungLines[i];
-    out.add(_StashLineItem(line));
+    out.add(_LineItem(line));
     if (i + 1 < sungLines.length) {
       final next = sungLines[i + 1];
       if (next.timestampMs - line.effectiveEndMs >=
-          StashLyricsMotion.interludeMinGapMs) {
+          WordLyricsMotion.interludeMinGapMs) {
         out.add(
-          _StashInterludeItemData(
+          _InterludeItemData(
             startMs: line.effectiveEndMs,
             endMs: next.timestampMs,
             oppositeAligned: next.oppositeAligned,
@@ -64,7 +64,7 @@ List<_StashLyricsItem> _buildStashItems(List<LyricLine> lines) {
   return out;
 }
 
-int _activeStashItemIndex(List<_StashLyricsItem> items, int posMs) {
+int _activeLyricsItemIndex(List<_LyricsItem> items, int posMs) {
   if (items.isEmpty) return 0;
   for (var i = 0; i < items.length; i++) {
     if (posMs >= items[i].startMs && posMs < items[i].endMs) {
@@ -80,13 +80,13 @@ int _activeStashItemIndex(List<_StashLyricsItem> items, int posMs) {
   return last < 0 ? 0 : last;
 }
 
-class _StashSyllableRenderer extends StatefulWidget {
+class _SyllableRenderer extends StatefulWidget {
   final List<LyricLine> lines;
   final ValueNotifier<int> clockMs;
-  final _StashLyricsLook look;
+  final _LyricsLook look;
   final ValueChanged<int> onLineTap;
 
-  const _StashSyllableRenderer({
+  const _SyllableRenderer({
     super.key,
     required this.lines,
     required this.clockMs,
@@ -95,12 +95,12 @@ class _StashSyllableRenderer extends StatefulWidget {
   });
 
   @override
-  State<_StashSyllableRenderer> createState() => _StashSyllableRendererState();
+  State<_SyllableRenderer> createState() => _SyllableRendererState();
 }
 
-class _StashSyllableRendererState extends State<_StashSyllableRenderer>
-    with _FollowLiveLineMixin<_StashSyllableRenderer> {
-  late List<_StashLyricsItem> _items;
+class _SyllableRendererState extends State<_SyllableRenderer>
+    with _FollowLiveLineMixin<_SyllableRenderer> {
+  late List<_LyricsItem> _items;
   late final ValueNotifier<int> _activeIndex = ValueNotifier<int>(0);
 
   @override
@@ -109,18 +109,18 @@ class _StashSyllableRendererState extends State<_StashSyllableRenderer>
   @override
   void initState() {
     super.initState();
-    _items = _buildStashItems(widget.lines);
+    _items = _buildLyricsItems(widget.lines);
     initItemKeys(_items.length);
-    _activeIndex.value = _activeStashItemIndex(_items, widget.clockMs.value);
+    _activeIndex.value = _activeLyricsItemIndex(_items, widget.clockMs.value);
     widget.clockMs.addListener(_onClockChange);
     scheduleFollow(_activeIndex.value);
   }
 
   @override
-  void didUpdateWidget(covariant _StashSyllableRenderer oldWidget) {
+  void didUpdateWidget(covariant _SyllableRenderer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.lines != widget.lines) {
-      _items = _buildStashItems(widget.lines);
+      _items = _buildLyricsItems(widget.lines);
       initItemKeys(_items.length);
     }
     if (oldWidget.clockMs != widget.clockMs) {
@@ -139,7 +139,7 @@ class _StashSyllableRendererState extends State<_StashSyllableRenderer>
   }
 
   void _onClockChange() {
-    final next = _activeStashItemIndex(_items, widget.clockMs.value);
+    final next = _activeLyricsItemIndex(_items, widget.clockMs.value);
     if (next != _activeIndex.value) {
       _activeIndex.value = next;
       scheduleFollow(next);
@@ -177,7 +177,7 @@ class _StashSyllableRendererState extends State<_StashSyllableRenderer>
             return KeyedSubtree(
               key: itemKeys[index],
               child: switch (item) {
-                _StashLineItem() => _StashWordLineTile(
+                _LineItem() => _WordByWordLineTile(
                     item: item,
                     clockMs: widget.clockMs,
                     look: widget.look,
@@ -188,7 +188,7 @@ class _StashSyllableRendererState extends State<_StashSyllableRenderer>
                       widget.onLineTap(item.startMs);
                     },
                   ),
-                _StashInterludeItemData() => _StashInterludeTile(
+                _InterludeItemData() => _InterludeTile(
                     item: item,
                     clockMs: widget.clockMs,
                     look: widget.look,
@@ -202,15 +202,15 @@ class _StashSyllableRendererState extends State<_StashSyllableRenderer>
   }
 }
 
-class _StashWordLineTile extends StatefulWidget {
-  final _StashLineItem item;
+class _WordByWordLineTile extends StatefulWidget {
+  final _LineItem item;
   final ValueNotifier<int> clockMs;
-  final _StashLyricsLook look;
+  final _LyricsLook look;
   final TextStyle leadStyle;
   final TextStyle bgStyle;
   final VoidCallback onTap;
 
-  const _StashWordLineTile({
+  const _WordByWordLineTile({
     required this.item,
     required this.clockMs,
     required this.look,
@@ -220,16 +220,16 @@ class _StashWordLineTile extends StatefulWidget {
   });
 
   @override
-  State<_StashWordLineTile> createState() => _StashWordLineTileState();
+  State<_WordByWordLineTile> createState() => _WordByWordLineTileState();
 }
 
-class _StashWordLineTileState extends State<_StashWordLineTile> {
+class _WordByWordLineTileState extends State<_WordByWordLineTile> {
   late int _phase;
 
   @override
   void initState() {
     super.initState();
-    _phase = StashLyricsMotion.phaseOf(
+    _phase = WordLyricsMotion.phaseOf(
       widget.clockMs.value,
       widget.item.startMs,
       widget.item.endMs,
@@ -238,7 +238,7 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
   }
 
   @override
-  void didUpdateWidget(covariant _StashWordLineTile oldWidget) {
+  void didUpdateWidget(covariant _WordByWordLineTile oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.clockMs != widget.clockMs) {
       oldWidget.clockMs.removeListener(_onClock);
@@ -254,7 +254,7 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
   }
 
   void _onClock() {
-    final nextPhase = StashLyricsMotion.phaseOf(
+    final nextPhase = WordLyricsMotion.phaseOf(
       widget.clockMs.value,
       widget.item.startMs,
       widget.item.endMs,
@@ -267,14 +267,14 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
   @override
   Widget build(BuildContext context) {
     final targetAlpha = switch (_phase) {
-      StashLyricsMotion.phaseActive => 1.0,
-      StashLyricsMotion.phaseSung => stashSungAlpha,
-      _ => stashUpcomingAlpha,
+      WordLyricsMotion.phaseActive => 1.0,
+      WordLyricsMotion.phaseSung => lyricSungAlpha,
+      _ => lyricUpcomingAlpha,
     };
 
     final line = widget.item.line;
     final lineDir =
-        stashIsRtlLine(line.text) ? TextDirection.rtl : TextDirection.ltr;
+        isRtlLyricLine(line.text) ? TextDirection.rtl : TextDirection.ltr;
 
     // Fallback syllables if a line inside a word-synced track only has line timing.
     final leadSyllables = line.hasWordTiming
@@ -290,7 +290,7 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
           onTap: widget.onTap,
           child: AnimatedOpacity(
             opacity: targetAlpha,
-            duration: const Duration(milliseconds: stashLineStateMs),
+            duration: const Duration(milliseconds: lyricLineStateMs),
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: widget.look.sidePadding,
@@ -301,7 +301,7 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
                     ? CrossAxisAlignment.end
                     : CrossAxisAlignment.start,
                 children: [
-                  _StashGroupRow(
+                  _SyllableGroupRow(
                     syllables: leadSyllables,
                     clockMs: widget.clockMs,
                     style: widget.leadStyle,
@@ -313,7 +313,7 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
                   for (final adlib in line.backgroundVocals)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: _StashGroupRow(
+                      child: _SyllableGroupRow(
                         syllables: adlib.hasWordTiming
                             ? adlib.syllables!
                             : _splitPlainLineToSyllables(adlib),
@@ -369,7 +369,7 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
   }
 }
 
-class _StashGroupRow extends StatelessWidget {
+class _SyllableGroupRow extends StatelessWidget {
   final List<LyricSyllable> syllables;
   final ValueNotifier<int> clockMs;
   final TextStyle style;
@@ -378,7 +378,7 @@ class _StashGroupRow extends StatelessWidget {
   final bool opposite;
   final bool isRtl;
 
-  const _StashGroupRow({
+  const _SyllableGroupRow({
     required this.syllables,
     required this.clockMs,
     required this.style,
@@ -422,8 +422,8 @@ class _StashGroupRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   for (final syl in word)
-                    if (stashIsEmphasis(syl))
-                      _StashEmphasisSyllable(
+                    if (wordIsEmphasis(syl))
+                      _EmphasisSyllable(
                         syl: syl,
                         clockMs: clockMs,
                         style: style,
@@ -432,7 +432,7 @@ class _StashGroupRow extends StatelessWidget {
                         isRtl: isRtl,
                       )
                     else
-                      _StashSimpleSyllable(
+                      _SimpleSyllable(
                         syl: syl,
                         clockMs: clockMs,
                         style: style,

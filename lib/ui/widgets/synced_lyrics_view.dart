@@ -9,7 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/lyrics/stash_lyrics_motion.dart';
+import '../../core/lyrics/word_lyrics_motion.dart';
 import '../../core/providers/app_providers.dart';
 import '../../models/lyric_line.dart';
 import '../theme/aura_theme.dart';
@@ -17,8 +17,8 @@ import 'lyrics/lyrics_editor_modal.dart';
 
 
 part 'lyrics/lyrics_follow_mixin.dart';
-part 'lyrics/stash_word_line_tile.dart';
-part 'lyrics/stash_syllable_glyphs.dart';
+part 'lyrics/word_by_word_line_tile.dart';
+part 'lyrics/syllable_glyphs.dart';
 part 'lyrics/interlude_break_tile.dart';
 part 'lyrics/standard_line_tile.dart';
 
@@ -79,7 +79,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
   /// line-synced lyrics never stall between platform position updates.
   void _onTick(Duration _) {
     if (!_isPlaying || !_isSynced) return;
-    final nextMs = StashLyricsMotion.extrapolatedPositionMs(
+    final nextMs = WordLyricsMotion.extrapolatedPositionMs(
       _basePositionMs,
       _tickWatch.elapsedMilliseconds,
       1.0,
@@ -274,7 +274,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                 constraints.maxHeight.isFinite ? constraints.maxHeight : 480.0;
 
             final fontSp =
-                stashLyricFontSizeSp(viewportW, compact: widget.compact);
+                lyricFontSizeSp(viewportW, compact: widget.compact);
             final anchor = stashLyricAnchorPx(fontSp, viewportH);
 
             // ONLY customization from Stash: active/highlight & past-line tint
@@ -283,7 +283,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
             final dim =
                 colorScheme.onSurface.withValues(alpha: isLight ? 0.38 : 0.35);
 
-            final look = _StashLyricsLook(
+            final look = _LyricsLook(
               fontSize: fontSp,
               bright: bright,
               dim: dim,
@@ -305,7 +305,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                 compact: widget.compact,
               );
             } else if (lyrics.hasWordTiming) {
-              body = _StashSyllableRenderer(
+              body = _SyllableRenderer(
                 key: ValueKey('words_${lyrics.source}_${lyrics.rawText.hashCode}'),
                 lines: lyrics.lines,
                 clockMs: _clockMs,

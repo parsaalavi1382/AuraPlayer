@@ -1,8 +1,8 @@
 part of '../synced_lyrics_view.dart';
 
-// ─── `_StashLyricsLook` (`LyricsView.kt`) ─────────────────────────────────────
+// ─── `_LyricsLook` (`LyricsView.kt`) ─────────────────────────────────────
 
-class _StashLyricsLook {
+class _LyricsLook {
   final double fontSize;
   final Color bright;
   final Color dim;
@@ -14,7 +14,7 @@ class _StashLyricsLook {
   final double anchor;
   final double bottomRoom;
 
-  const _StashLyricsLook({
+  const _LyricsLook({
     required this.fontSize,
     required this.bright,
     required this.dim,

@@ -5,7 +5,7 @@ part of '../synced_lyrics_view.dart';
 class _StashLineRenderer extends StatefulWidget {
   final List<LyricLine> lines;
   final ValueNotifier<int> clockMs;
-  final _StashLyricsLook look;
+  final _LyricsLook look;
   final ValueChanged<int> onLineTap;
 
   const _StashLineRenderer({
@@ -97,8 +97,8 @@ class _StashLineRendererState extends State<_StashLineRenderer>
             final targetColor = lit ? widget.look.bright : widget.look.dim;
             final targetAlpha = index == _currentIndex
                 ? 1.0
-                : (index < _currentIndex ? stashSungAlpha : stashUpcomingAlpha);
-            final lineDir = stashIsRtlLine(line.text)
+                : (index < _currentIndex ? lyricSungAlpha : lyricUpcomingAlpha);
+            final lineDir = isRtlLyricLine(line.text)
                 ? TextDirection.rtl
                 : TextDirection.ltr;
 
@@ -114,7 +114,7 @@ class _StashLineRendererState extends State<_StashLineRenderer>
                   },
                   child: AnimatedOpacity(
                     opacity: targetAlpha,
-                    duration: const Duration(milliseconds: stashLineStateMs),
+                    duration: const Duration(milliseconds: lyricLineStateMs),
                     child: Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: widget.look.sidePadding,
@@ -132,7 +132,7 @@ class _StashLineRendererState extends State<_StashLineRenderer>
                           : AnimatedScale(
                               scale: index == _currentIndex ? 1.02 : 1.0,
                               duration: const Duration(
-                                milliseconds: stashLineStateMs,
+                                milliseconds: lyricLineStateMs,
                               ),
                               alignment: lineDir == TextDirection.rtl
                                   ? Alignment.centerRight
@@ -257,7 +257,7 @@ class _StashInstrumentalBreakNotesState
 
 class _StashPlainRenderer extends StatelessWidget {
   final String text;
-  final _StashLyricsLook look;
+  final _LyricsLook look;
   final Color onSurface;
   final bool compact;
 
@@ -295,7 +295,7 @@ class _StashPlainRenderer extends StatelessWidget {
               Text(
                 line,
                 textDirection:
-                    stashIsRtlLine(line) ? TextDirection.rtl : TextDirection.ltr,
+                    isRtlLyricLine(line) ? TextDirection.rtl : TextDirection.ltr,
                 textAlign: TextAlign.start,
                 style: style,
               ),

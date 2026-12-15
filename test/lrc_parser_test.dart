@@ -1,5 +1,5 @@
 import 'package:auraplayer/core/lyrics/lrc_parser.dart';
-import 'package:auraplayer/core/lyrics/stash_lyrics_motion.dart';
+import 'package:auraplayer/core/lyrics/word_lyrics_motion.dart';
 import 'package:auraplayer/models/lyric_line.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -71,15 +71,15 @@ void main() {
 
     test('ports Stash CubicSpline, MotionSpring, EmphasisMotion, breaks & layout math 1:1', () {
       // Spline knots match Stash LyricsMotion.kt exactly
-      expect(StashLyricsMotion.wordScale.at(0.0), closeTo(0.95, 1e-4));
-      expect(StashLyricsMotion.wordScale.at(0.7), closeTo(1.0505, 1e-4));
-      expect(StashLyricsMotion.wordScale.at(1.0), closeTo(1.0, 1e-4));
-      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseUpcoming, 0.0), closeTo(-0.2, 1e-4));
-      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseActive, 0.5), closeTo(0.4, 1e-4));
-      expect(StashLyricsMotion.gradientFor(StashLyricsMotion.phaseSung, 1.0), closeTo(1.0, 1e-4));
+      expect(WordLyricsMotion.wordScale.at(0.0), closeTo(0.95, 1e-4));
+      expect(WordLyricsMotion.wordScale.at(0.7), closeTo(1.0505, 1e-4));
+      expect(WordLyricsMotion.wordScale.at(1.0), closeTo(1.0, 1e-4));
+      expect(WordLyricsMotion.gradientFor(WordLyricsMotion.phaseUpcoming, 0.0), closeTo(-0.2, 1e-4));
+      expect(WordLyricsMotion.gradientFor(WordLyricsMotion.phaseActive, 0.5), closeTo(0.4, 1e-4));
+      expect(WordLyricsMotion.gradientFor(WordLyricsMotion.phaseSung, 1.0), closeTo(1.0, 1e-4));
 
       // Underdamped MotionSpring settles cleanly toward goal
-      final spring = MotionSpring(0.95, StashLyricsMotion.scaleFreq, StashLyricsMotion.scaleDamp);
+      final spring = MotionSpring(0.95, WordLyricsMotion.scaleFreq, WordLyricsMotion.scaleDamp);
       spring.setGoal(1.0);
       for (var i = 0; i < 180; i++) {
         spring.step(1.0 / 60.0);
@@ -89,15 +89,15 @@ void main() {
       // isEmphasis: >=1000ms LTR true; RTL false (preserves cursive ligatures)
       const longLtr = LyricSyllable(text: 'hold', startTime: 1.0, endTime: 2.2, charStart: 0, charEnd: 4);
       const longRtl = LyricSyllable(text: 'سلام', startTime: 1.0, endTime: 2.2, charStart: 0, charEnd: 4);
-      expect(stashIsEmphasis(longLtr), isTrue);
-      expect(stashIsEmphasis(longRtl), isFalse);
+      expect(wordIsEmphasis(longLtr), isTrue);
+      expect(wordIsEmphasis(longRtl), isFalse);
 
       // Layout math matches Stash LyricsModeModel.kt
-      expect(stashLyricFontSizeSp(393.0), closeTo((393.0 - 48.0) / 14.0, 0.01));
-      expect(stashLyricBlurDp(0, 24.0), 0.0);
-      expect(stashLyricBlurDp(1, 24.0), 0.0);
-      expect(stashLyricBlurDp(2, 24.0), greaterThan(0.0));
-      expect(stashLyricBlurDp(3, 24.0), greaterThan(stashLyricBlurDp(2, 24.0)));
+      expect(lyricFontSizeSp(393.0), closeTo((393.0 - 48.0) / 14.0, 0.01));
+      expect(lyricBlurDp(0, 24.0), 0.0);
+      expect(lyricBlurDp(1, 24.0), 0.0);
+      expect(lyricBlurDp(2, 24.0), greaterThan(0.0));
+      expect(lyricBlurDp(3, 24.0), greaterThan(lyricBlurDp(2, 24.0)));
 
       // linesWithBreaks inserts intro break for >=3s intro & keeps >=3s gaps
       final broken = linesWithBreaks(const [

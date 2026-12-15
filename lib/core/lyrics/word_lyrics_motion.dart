@@ -119,7 +119,7 @@ class MotionSpring {
 
 // ─── Stash `LyricsMotion` Constants & Splines ─────────────────────────────────
 
-abstract final class StashLyricsMotion {
+abstract final class WordLyricsMotion {
   static const int phaseUpcoming = 0;
   static const int phaseActive = 1;
   static const int phaseSung = 2;
@@ -257,22 +257,22 @@ class GlyphMotion {
     double initialGradient,
   )   : _scaleSpring = MotionSpring(
           scaleSpline.at(progress),
-          StashLyricsMotion.scaleFreq,
-          StashLyricsMotion.scaleDamp,
+          WordLyricsMotion.scaleFreq,
+          WordLyricsMotion.scaleDamp,
         ),
         _ySpring = MotionSpring(
           ySpline.at(progress),
-          StashLyricsMotion.yFreq,
-          StashLyricsMotion.yDamp,
+          WordLyricsMotion.yFreq,
+          WordLyricsMotion.yDamp,
         ),
         _glowSpring = MotionSpring(
-          StashLyricsMotion.glow.at(progress),
-          StashLyricsMotion.glowFreq,
-          StashLyricsMotion.glowDamp,
+          WordLyricsMotion.glow.at(progress),
+          WordLyricsMotion.glowFreq,
+          WordLyricsMotion.glowDamp,
         ),
         scale = scaleSpline.at(progress),
         yOffset = ySpline.at(progress),
-        glow = StashLyricsMotion.glow.at(progress),
+        glow = WordLyricsMotion.glow.at(progress),
         gradient = initialGradient;
 
   void setGoals(
@@ -325,23 +325,23 @@ class DotMotion {
 
   DotMotion(double progress)
       : _scaleSpring =
-            MotionSpring(StashLyricsMotion.dotScale.at(progress), 0.7, 0.6),
+            MotionSpring(WordLyricsMotion.dotScale.at(progress), 0.7, 0.6),
         _ySpring =
-            MotionSpring(StashLyricsMotion.dotY.at(progress), 1.25, 0.4),
+            MotionSpring(WordLyricsMotion.dotY.at(progress), 1.25, 0.4),
         _glowSpring =
-            MotionSpring(StashLyricsMotion.dotGlow.at(progress), 1.0, 0.5),
+            MotionSpring(WordLyricsMotion.dotGlow.at(progress), 1.0, 0.5),
         _opacitySpring =
-            MotionSpring(StashLyricsMotion.dotOpacity.at(progress), 1.0, 0.5),
-        scale = StashLyricsMotion.dotScale.at(progress),
-        yOffset = StashLyricsMotion.dotY.at(progress),
-        glow = StashLyricsMotion.dotGlow.at(progress),
-        opacity = StashLyricsMotion.dotOpacity.at(progress);
+            MotionSpring(WordLyricsMotion.dotOpacity.at(progress), 1.0, 0.5),
+        scale = WordLyricsMotion.dotScale.at(progress),
+        yOffset = WordLyricsMotion.dotY.at(progress),
+        glow = WordLyricsMotion.dotGlow.at(progress),
+        opacity = WordLyricsMotion.dotOpacity.at(progress);
 
   void setGoals(double progress) {
-    _scaleSpring.setGoal(StashLyricsMotion.dotScale.at(progress));
-    _ySpring.setGoal(StashLyricsMotion.dotY.at(progress));
-    _glowSpring.setGoal(StashLyricsMotion.dotGlow.at(progress));
-    _opacitySpring.setGoal(StashLyricsMotion.dotOpacity.at(progress));
+    _scaleSpring.setGoal(WordLyricsMotion.dotScale.at(progress));
+    _ySpring.setGoal(WordLyricsMotion.dotY.at(progress));
+    _glowSpring.setGoal(WordLyricsMotion.dotGlow.at(progress));
+    _opacitySpring.setGoal(WordLyricsMotion.dotOpacity.at(progress));
   }
 
   void step(double dt) {
@@ -359,10 +359,10 @@ class DotMotion {
 
   void settle(double progress) {
     setGoals(progress);
-    _scaleSpring.snapTo(StashLyricsMotion.dotScale.at(progress));
-    _ySpring.snapTo(StashLyricsMotion.dotY.at(progress));
-    _glowSpring.snapTo(StashLyricsMotion.dotGlow.at(progress));
-    _opacitySpring.snapTo(StashLyricsMotion.dotOpacity.at(progress));
+    _scaleSpring.snapTo(WordLyricsMotion.dotScale.at(progress));
+    _ySpring.snapTo(WordLyricsMotion.dotY.at(progress));
+    _glowSpring.snapTo(WordLyricsMotion.dotGlow.at(progress));
+    _opacitySpring.snapTo(WordLyricsMotion.dotOpacity.at(progress));
     scale = _scaleSpring.value;
     yOffset = _ySpring.value;
     glow = _glowSpring.value;
@@ -376,35 +376,35 @@ class EmphasisMotion {
 
   EmphasisMotion(int letterCount, double initialProgress)
       : word = GlyphMotion(
-          StashLyricsMotion.wordScale,
-          StashLyricsMotion.wordY,
+          WordLyricsMotion.wordScale,
+          WordLyricsMotion.wordY,
           initialProgress,
           0.0,
         ),
         letters = List<GlyphMotion>.generate(
           letterCount,
           (_) => GlyphMotion(
-            StashLyricsMotion.letterScale,
-            StashLyricsMotion.letterY,
+            WordLyricsMotion.letterScale,
+            WordLyricsMotion.letterY,
             initialProgress,
-            initialProgress >= 1.0 ? 1.0 : StashLyricsMotion.gradientStart,
+            initialProgress >= 1.0 ? 1.0 : WordLyricsMotion.gradientStart,
           ),
         );
 
   void settleStill(int phase) {
-    final p = StashLyricsMotion.stillProgress(phase);
+    final p = WordLyricsMotion.stillProgress(phase);
     word.settle(
-      StashLyricsMotion.wordScale.at(p),
-      StashLyricsMotion.wordY.at(p),
-      StashLyricsMotion.glow.at(p),
+      WordLyricsMotion.wordScale.at(p),
+      WordLyricsMotion.wordY.at(p),
+      WordLyricsMotion.glow.at(p),
       0.0,
     );
-    final grad = StashLyricsMotion.stillGradient(phase);
+    final grad = WordLyricsMotion.stillGradient(phase);
     for (final l in letters) {
       l.settle(
-        StashLyricsMotion.letterScale.at(p),
-        StashLyricsMotion.letterY.at(p),
-        StashLyricsMotion.glow.at(p),
+        WordLyricsMotion.letterScale.at(p),
+        WordLyricsMotion.letterY.at(p),
+        WordLyricsMotion.glow.at(p),
         grad,
       );
     }
@@ -412,31 +412,31 @@ class EmphasisMotion {
 
   /// Returns true when nothing is moving and the syllable is not ACTIVE.
   bool update(int posMs, int startMs, int endMs, double dt) {
-    final phase = StashLyricsMotion.phaseOf(posMs, startMs, endMs);
+    final phase = WordLyricsMotion.phaseOf(posMs, startMs, endMs);
     final wp = switch (phase) {
-      StashLyricsMotion.phaseActive =>
-        StashLyricsMotion.progressOf(posMs, startMs, endMs),
-      StashLyricsMotion.phaseSung => 1.0,
+      WordLyricsMotion.phaseActive =>
+        WordLyricsMotion.progressOf(posMs, startMs, endMs),
+      WordLyricsMotion.phaseSung => 1.0,
       _ => 0.0,
     };
     word.setGoals(
-      StashLyricsMotion.wordScale.at(wp),
-      StashLyricsMotion.wordY.at(wp),
-      StashLyricsMotion.glow.at(wp),
+      WordLyricsMotion.wordScale.at(wp),
+      WordLyricsMotion.wordY.at(wp),
+      WordLyricsMotion.glow.at(wp),
       0.0,
     );
     word.step(dt);
-    var settled = phase != StashLyricsMotion.phaseActive && word.asleep();
+    var settled = phase != WordLyricsMotion.phaseActive && word.asleep();
 
     final n = letters.length;
     if (n == 0) return settled;
 
     final slice =
-        math.max(1, endMs - startMs - StashLyricsMotion.letterTailMs) / n;
+        math.max(1, endMs - startMs - WordLyricsMotion.letterTailMs) / n;
     final rel = (posMs - startMs).toDouble();
     var activeIdx = -1;
     var activePct = 0.0;
-    if (phase == StashLyricsMotion.phaseActive && rel >= 0.0) {
+    if (phase == WordLyricsMotion.phaseActive && rel >= 0.0) {
       final idx = (rel / slice).floor();
       if (idx >= 0 && idx < n) {
         activeIdx = idx;
@@ -444,59 +444,59 @@ class EmphasisMotion {
       }
     }
 
-    final restScale = StashLyricsMotion.letterScale.at(0.0);
-    final restY = StashLyricsMotion.letterY.at(0.0);
-    final restGlow = StashLyricsMotion.glow.at(0.0);
+    final restScale = WordLyricsMotion.letterScale.at(0.0);
+    final restY = WordLyricsMotion.letterY.at(0.0);
+    final restGlow = WordLyricsMotion.glow.at(0.0);
 
     for (var k = 0; k < n; k++) {
       final letterStart = k * slice;
       final int letterPhase;
       if (rel < letterStart) {
-        letterPhase = StashLyricsMotion.phaseUpcoming;
+        letterPhase = WordLyricsMotion.phaseUpcoming;
       } else if (rel >= letterStart + slice) {
-        letterPhase = StashLyricsMotion.phaseSung;
+        letterPhase = WordLyricsMotion.phaseSung;
       } else {
-        letterPhase = StashLyricsMotion.phaseActive;
+        letterPhase = WordLyricsMotion.phaseActive;
       }
 
       var tScale = restScale;
       var tY = restY;
       var tGlow = restGlow;
-      var tGrad = StashLyricsMotion.gradientStart;
+      var tGrad = WordLyricsMotion.gradientStart;
 
-      if (phase == StashLyricsMotion.phaseSung) {
-        tScale = StashLyricsMotion.letterScale.at(1.0);
-        tY = StashLyricsMotion.letterY.at(1.0);
-        tGlow = StashLyricsMotion.glow.at(1.0);
+      if (phase == WordLyricsMotion.phaseSung) {
+        tScale = WordLyricsMotion.letterScale.at(1.0);
+        tY = WordLyricsMotion.letterY.at(1.0);
+        tGlow = WordLyricsMotion.glow.at(1.0);
         tGrad = 1.0;
-      } else if (phase == StashLyricsMotion.phaseActive) {
+      } else if (phase == WordLyricsMotion.phaseActive) {
         if (activeIdx != -1) {
           final dist = (k - activeIdx).abs().toDouble();
           final falloff = 1.0 / (1.0 + math.pow(dist, 2.8));
           final glowFalloff = 1.0 / (1.0 + dist * 0.9);
           tScale +=
-              (StashLyricsMotion.letterScale.at(activePct) - restScale) *
+              (WordLyricsMotion.letterScale.at(activePct) - restScale) *
                   falloff;
-          tY += (StashLyricsMotion.letterY.at(activePct) - restY) * falloff;
+          tY += (WordLyricsMotion.letterY.at(activePct) - restY) * falloff;
           tGlow +=
-              (StashLyricsMotion.glow.at(activePct) - restGlow) * glowFalloff;
+              (WordLyricsMotion.glow.at(activePct) - restGlow) * glowFalloff;
         }
-        if (letterPhase == StashLyricsMotion.phaseUpcoming) {
+        if (letterPhase == WordLyricsMotion.phaseUpcoming) {
           tScale = restScale;
           tY = restY;
           tGlow = restGlow;
-        } else if (letterPhase == StashLyricsMotion.phaseSung &&
+        } else if (letterPhase == WordLyricsMotion.phaseSung &&
             activeIdx == -1) {
-          tGlow = StashLyricsMotion.glow.at(StashLyricsMotion.sungLetterGlow);
+          tGlow = WordLyricsMotion.glow.at(WordLyricsMotion.sungLetterGlow);
         }
         tGrad = switch (letterPhase) {
-          StashLyricsMotion.phaseUpcoming => StashLyricsMotion.gradientStart,
-          StashLyricsMotion.phaseSung => 1.0,
+          WordLyricsMotion.phaseUpcoming => WordLyricsMotion.gradientStart,
+          WordLyricsMotion.phaseSung => 1.0,
           _ => k == activeIdx
-              ? StashLyricsMotion.gradientStart +
-                  StashLyricsMotion.gradientSpan *
-                      StashLyricsMotion.easeSinOut(activePct)
-              : StashLyricsMotion.gradientStart,
+              ? WordLyricsMotion.gradientStart +
+                  WordLyricsMotion.gradientSpan *
+                      WordLyricsMotion.easeSinOut(activePct)
+              : WordLyricsMotion.gradientStart,
         };
       }
 
@@ -597,9 +597,9 @@ double breakNoteAlpha(int index, double? progress, double? breathPhase) {
 
 const double stashLyricsSidePadDp = 24.0;
 const double stashLyricsMaxFontSp = 34.0;
-const double stashUpcomingAlpha = 0.51;
-const double stashSungAlpha = 0.497;
-const int stashLineStateMs = 300;
+const double lyricUpcomingAlpha = 0.51;
+const double lyricSungAlpha = 0.497;
+const int lyricLineStateMs = 300;
 const int stashBlurFadeMs = 150;
 const int stashFollowMs = 400;
 const int stashUserScrollGraceMs = 5000;
@@ -609,7 +609,7 @@ const double stashBreakNoteFit = 0.8;
 const double stashBreakNoteSpacing = 0.45;
 
 /// Stash's exact type scale: `min(34, (width - 2 * 24) / 14)`.
-double stashLyricFontSizeSp(double widthDp, {bool compact = false}) {
+double lyricFontSizeSp(double widthDp, {bool compact = false}) {
   final sidePad = compact ? 14.0 : stashLyricsSidePadDp;
   final maxSp = compact ? 22.0 : stashLyricsMaxFontSp;
   final computed = math.max(0.0, widthDp - 2.0 * sidePad) / 14.0;
@@ -623,7 +623,7 @@ double stashLyricAnchorPx(double fontPx, double viewportPx) =>
 /// Stash's exact distance blur radius in dp:
 /// `distance <= 1 -> 0`, `distance == 2 -> 0.04em`, `distance >= 3 -> 0.09em`,
 /// converted from CSS sigma via `(sigma - 0.5) / 0.57735`.
-double stashLyricBlurDp(int distance, double fontSp) {
+double lyricBlurDp(int distance, double fontSp) {
   if (distance <= 1) return 0.0;
   final sigma = distance == 2 ? 0.04 * fontSp : 0.09 * fontSp;
   return math.max(0.0, (sigma - 0.5) / 0.57735);
@@ -648,10 +648,10 @@ int stashCurrentLineIndex(List<LyricLine> lines, int positionMs) {
 List<(int, int)> stashDotWindows(int startMs, int endMs) {
   final total = (endMs - startMs).toDouble();
   final base = total / 3.0;
-  final pad = StashLyricsMotion.interludePaddingMs / 3.0;
+  final pad = WordLyricsMotion.interludePaddingMs / 3.0;
   final d1 = math.max(startMs.toDouble(), startMs + base + pad);
   final d2 = math.max(d1, startMs + base * 2.0 + pad * 2.0);
-  final d3 = math.max(d2, startMs + total + StashLyricsMotion.interludePaddingMs);
+  final d3 = math.max(d2, startMs + total + WordLyricsMotion.interludePaddingMs);
   return [
     (startMs, d1.truncate()),
     (d1.truncate(), d2.truncate()),
@@ -666,7 +666,7 @@ final RegExp _stashRtlCharPattern = RegExp(
 
 bool stashIsRtlChar(String ch) => _stashRtlCharPattern.hasMatch(ch);
 
-bool stashIsRtlLine(String text) {
+bool isRtlLyricLine(String text) {
   for (final rune in text.runes) {
     final ch = String.fromCharCode(rune);
     if (RegExp(r'\p{L}', unicode: true).hasMatch(ch)) {
@@ -678,8 +678,8 @@ bool stashIsRtlLine(String text) {
 
 /// Exact port of Stash's `isEmphasis(s: TtmlSyllable)`:
 /// duration >= 1000ms AND no UTF-16 surrogates AND no RTL characters.
-bool stashIsEmphasis(LyricSyllable syl) {
-  if (syl.endMs - syl.startMs < StashLyricsMotion.emphasisMinMs) return false;
+bool wordIsEmphasis(LyricSyllable syl) {
+  if (syl.endMs - syl.startMs < WordLyricsMotion.emphasisMinMs) return false;
   for (final unit in syl.text.codeUnits) {
     if (unit >= 0xD800 && unit <= 0xDFFF) return false; // surrogate pair
   }
