@@ -13,6 +13,7 @@ import '../../models/player_state_model.dart';
 import '../../models/track.dart';
 import '../database/app_database.dart';
 import '../permissions/folder_picker_service.dart';
+import '../utils/path_utils.dart';
 import 'aura_audio_handler.dart';
 import 'os_media_controls.dart';
 
@@ -55,6 +56,8 @@ class PlaybackSnapshot {
   final String audioOutputDevice;
   final List<AudioOutputDeviceInfo> availableAudioDevices;
   final String? errorMessage;
+  final int errorId;
+  final Set<String> unplayablePaths;
   final TrackTransitionDirection transitionDirection;
   final int transitionId;
 
@@ -72,9 +75,15 @@ class PlaybackSnapshot {
     this.audioOutputDevice = 'auto',
     this.availableAudioDevices = const [],
     this.errorMessage,
+    this.errorId = 0,
+    this.unplayablePaths = const {},
     this.transitionDirection = TrackTransitionDirection.none,
     this.transitionId = 0,
   });
+
+  /// Returns `true` if [path] was recently confirmed corrupted or unplayable.
+  bool isTrackUnplayable(String path) =>
+      unplayablePaths.contains(normalizePathKey(path));
 
   PlaybackSnapshot copyWith({
     String? Function()? currentTrackPath,
@@ -90,6 +99,8 @@ class PlaybackSnapshot {
     String? audioOutputDevice,
     List<AudioOutputDeviceInfo>? availableAudioDevices,
     String? Function()? errorMessage,
+    int? errorId,
+    Set<String>? unplayablePaths,
     TrackTransitionDirection? transitionDirection,
     int? transitionId,
   }) {
@@ -111,6 +122,8 @@ class PlaybackSnapshot {
           availableAudioDevices ?? this.availableAudioDevices,
       errorMessage:
           errorMessage != null ? errorMessage() : this.errorMessage,
+      errorId: errorId ?? this.errorId,
+      unplayablePaths: unplayablePaths ?? this.unplayablePaths,
       transitionDirection: transitionDirection ?? this.transitionDirection,
       transitionId: transitionId ?? this.transitionId,
     );
@@ -173,7 +186,13 @@ class PlaybackController {
 
   bool _disposed = false;
 
+  static const int _maxConsecutivePlaybackErrors = 3;
+
   bool _isRecoveringMissing = false;
+
+  bool _isHandlingPlaybackError = false;
+
+  int _consecutivePlaybackErrors = 0;
 
   bool _isDucked = false;
 
@@ -377,16 +396,25 @@ class PlaybackController {
           : 0;
     }
 
-    final initialTrack = _trackLookup(activeQueue[startIndex]);
+    final initialPath = activeQueue[startIndex];
+    final initialTrack = _trackLookup(initialPath);
+    _consecutivePlaybackErrors = 0;
+    final initialKey = normalizePathKey(initialPath);
+    final updatedUnplayable = _snapshot.unplayablePaths.contains(initialKey)
+        ? Set<String>.unmodifiable(
+            Set<String>.of(_snapshot.unplayablePaths)..remove(initialKey),
+          )
+        : _snapshot.unplayablePaths;
     _updateSnapshot(
       _snapshot.copyWith(
         queue: activeQueue,
         queueIndex: startIndex,
-        currentTrackPath: () => activeQueue[startIndex],
+        currentTrackPath: () => initialPath,
         shuffle: shuffle,
         positionSeconds: 0.0,
         durationSeconds: initialTrack?.duration ?? 0.0,
         errorMessage: () => null,
+        unplayablePaths: updatedUnplayable,
       ),
     );
 
@@ -599,6 +627,22 @@ class PlaybackController {
       _preMuteVolume = _snapshot.volume;
       await setVolume(0.0);
     }
+  }
+
+  /// Clears the unplayable marker for a single track (e.g. on manual retry).
+  void clearUnplayablePath(String path) {
+    final key = normalizePathKey(path);
+    if (!_snapshot.unplayablePaths.contains(key)) return;
+    final next = Set<String>.of(_snapshot.unplayablePaths)..remove(key);
+    _updateSnapshot(
+      _snapshot.copyWith(unplayablePaths: Set<String>.unmodifiable(next)),
+    );
+  }
+
+  /// Clears all unplayable markers (e.g. after a library rescan).
+  void clearAllUnplayablePaths() {
+    if (_snapshot.unplayablePaths.isEmpty) return;
+    _updateSnapshot(_snapshot.copyWith(unplayablePaths: const {}));
   }
 
   Future<void> dispose() async {

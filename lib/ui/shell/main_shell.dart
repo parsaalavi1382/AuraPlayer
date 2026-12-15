@@ -456,6 +456,45 @@ class _MainShellState extends ConsumerState<MainShell> {
     ref.listen<List<DetailRouteEntry>>(detailNavigationProvider, (prev, next) {
       _syncDetailStack(next);
     });
+    ref.listen<(int, String?)>(
+      playbackStateProvider.select((s) => (s.errorId, s.errorMessage)),
+      (prev, next) {
+        final (errorId, message) = next;
+        if (errorId == 0 || message == null || message.isEmpty) return;
+        if (prev != null && prev.$1 == errorId) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        if (messenger == null) return;
+        final errorBg = Theme.of(context).colorScheme.error;
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: errorBg,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+            ),
+          );
+      },
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {

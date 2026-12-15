@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/providers/playback_providers.dart';
 import '../../../models/track.dart';
 import '../../theme/aura_theme.dart';
 import '../artwork_widget.dart';
@@ -48,6 +49,18 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
+    final isUnplayable = ref.watch(
+      playbackStateProvider.select(
+        (s) => s.isTrackUnplayable(widget.track.path),
+      ),
+    );
+    final isBroken = widget.track.fileMissing || isUnplayable;
+    final errorColor = Theme.of(context).colorScheme.error;
+    final titleColor = isBroken
+        ? errorColor
+        : (widget.isCurrent ? palette.accent : palette.textPrimary);
+    final subtitleColor =
+        isBroken ? errorColor.withValues(alpha: 0.85) : palette.textSecondary;
     final showEq = widget.isCurrent;
     final showHoverPlay = _isDesktop && _hovered && !showEq;
 
@@ -69,9 +82,13 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
             child: Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Icon(
-                Icons.drag_indicator_rounded,
+                isBroken
+                    ? Icons.error_outline_rounded
+                    : Icons.drag_indicator_rounded,
                 size: 18,
-                color: palette.textSecondary.withValues(alpha: 0.7),
+                color: isBroken
+                    ? errorColor
+                    : palette.textSecondary.withValues(alpha: 0.7),
               ),
             ),
           ),
@@ -98,8 +115,7 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
                       ? () => widget.onNavigateToAlbum(widget.track)
                       : null,
                   style: TextStyle(
-                    color:
-                        widget.isCurrent ? palette.accent : palette.textPrimary,
+                    color: titleColor,
                     fontWeight:
                         widget.isCurrent ? FontWeight.w700 : FontWeight.w500,
                     fontSize: 13,
@@ -111,7 +127,7 @@ class _QueueTrackTileState extends ConsumerState<QueueTrackTile> {
                   interactive: _isDesktop,
                   onArtistTap: widget.onNavigateToArtist,
                   style: TextStyle(
-                    color: palette.textSecondary,
+                    color: subtitleColor,
                     fontSize: 11,
                   ),
                 ),

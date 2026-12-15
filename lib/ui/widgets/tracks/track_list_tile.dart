@@ -64,9 +64,18 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
   @override
   Widget build(BuildContext context) {
     final palette = context.auraColors;
-    final titleColor = widget.track.fileMissing
-        ? palette.danger
+    final isUnplayable = ref.watch(
+      playbackStateProvider.select(
+        (s) => s.isTrackUnplayable(widget.track.path),
+      ),
+    );
+    final isBroken = widget.track.fileMissing || isUnplayable;
+    final errorColor = Theme.of(context).colorScheme.error;
+    final titleColor = isBroken
+        ? errorColor
         : (widget.isCurrent ? palette.accent : palette.textPrimary);
+    final subtitleColor =
+        isBroken ? errorColor.withValues(alpha: 0.85) : palette.textSecondary;
 
     final bgColor = widget.isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
@@ -121,17 +130,31 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            widget.track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: titleColor,
-                              fontWeight: widget.isCurrent
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              fontSize: 13.5,
-                            ),
+                          Row(
+                            children: [
+                              if (isBroken) ...[
+                                Icon(
+                                  Icons.error_outline_rounded,
+                                  size: 14,
+                                  color: errorColor,
+                                ),
+                                const SizedBox(width: 5),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  widget.track.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: titleColor,
+                                    fontWeight: widget.isCurrent
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 2),
                           ArtistLinksText(
@@ -139,7 +162,7 @@ class _DesktopTrackRowTileState extends ConsumerState<_DesktopTrackRowTile> {
                             userEdited: widget.track.isMetadataUserEdited,
                             interactive: !widget.isMultiSelectMode,
                             style: TextStyle(
-                              color: palette.textSecondary,
+                              color: subtitleColor,
                               fontSize: 12,
                             ),
                           ),
@@ -245,9 +268,16 @@ class _MobileTrackRowTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.auraColors;
-    final titleColor = track.fileMissing
-        ? palette.danger
+    final isUnplayable = ref.watch(
+      playbackStateProvider.select((s) => s.isTrackUnplayable(track.path)),
+    );
+    final isBroken = track.fileMissing || isUnplayable;
+    final errorColor = Theme.of(context).colorScheme.error;
+    final titleColor = isBroken
+        ? errorColor
         : (isCurrent ? palette.accent : palette.textPrimary);
+    final subtitleColor =
+        isBroken ? errorColor.withValues(alpha: 0.85) : palette.textSecondary;
 
     final rowBg = isMultiSelected
         ? palette.accent.withValues(alpha: 0.22)
@@ -274,16 +304,30 @@ class _MobileTrackRowTile extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: titleColor,
-                        fontWeight:
-                            isCurrent ? FontWeight.w600 : FontWeight.w500,
-                        fontSize: 14,
-                      ),
+                    Row(
+                      children: [
+                        if (isBroken) ...[
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 14,
+                            color: errorColor,
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Expanded(
+                          child: Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: titleColor,
+                              fontWeight:
+                                  isCurrent ? FontWeight.w600 : FontWeight.w500,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -291,7 +335,7 @@ class _MobileTrackRowTile extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: palette.textSecondary,
+                        color: subtitleColor,
                         fontSize: 12,
                       ),
                     ),

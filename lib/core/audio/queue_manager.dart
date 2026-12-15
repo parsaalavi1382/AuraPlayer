@@ -6,9 +6,14 @@ extension PlaybackQueueManager on PlaybackController {
   Future<void> playQueueIndex(
     int index, {
     TrackTransitionDirection transition = TrackTransitionDirection.none,
+    bool isErrorAutoAdvance = false,
   }) async {
     if (index < 0 || index >= _snapshot.queue.length) return;
     final path = _snapshot.queue[index];
+    if (!isErrorAutoAdvance) {
+      _consecutivePlaybackErrors = 0;
+      clearUnplayablePath(path);
+    }
     if (Platform.isIOS &&
         !isAudioExtensionSupportedOnPlatform(
           p.extension(path).toLowerCase(),
@@ -71,7 +76,7 @@ extension PlaybackQueueManager on PlaybackController {
         unawaited(player.play());
       } catch (e) {
         if (reqId == _playRequestId && !_disposed) {
-          _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+          _schedulePlaybackErrorConfirmation(path, e);
         }
       } finally {
         if (reqId == _playRequestId) {

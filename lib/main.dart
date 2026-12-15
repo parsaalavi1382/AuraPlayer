@@ -108,7 +108,8 @@ class _AuraPlayerAppState extends ConsumerState<AuraPlayerApp>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       ref.read(playbackControllerProvider).saveSessionNow();
-      if (state == AppLifecycleState.detached) {
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.detached) {
         PendingTagWriteService.flushAll(ref.read(appDatabaseProvider));
       }
     }

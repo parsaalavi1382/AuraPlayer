@@ -33,6 +33,9 @@ extension PlaybackBackendBridge on PlaybackController {
     _subscriptions.add(
       mkPlayer.stream.playing.listen((playing) {
         if (_isLoadingQueue || _isSyncingWindow) return;
+        if (playing && mkPlayer.state.duration > Duration.zero) {
+          _consecutivePlaybackErrors = 0;
+        }
         _updateSnapshot(_snapshot.copyWith(isPlaying: playing));
         _osMediaControls.updatePlaybackStatus(isPlaying: playing);
         _syncAudioHandler();
@@ -49,6 +52,9 @@ extension PlaybackBackendBridge on PlaybackController {
     _subscriptions.add(
       mkPlayer.stream.position.listen((pos) {
         if (_isLoadingQueue) return;
+        if (pos > Duration.zero) {
+          _consecutivePlaybackErrors = 0;
+        }
         if (!_isSyncingWindow &&
             mkPlayer.state.playlist.index == 1 &&
             _mkPreQueuedIndex != null) {
@@ -115,15 +121,13 @@ extension PlaybackBackendBridge on PlaybackController {
     );
 
     _subscriptions.add(
-      mkPlayer.stream.error.listen((_) {
-        if (_disposed || _isLoadingQueue || _isRecoveringMissing) return;
+      mkPlayer.stream.error.listen((error) {
+        if (_disposed || _isRecoveringMissing || _isHandlingPlaybackError) {
+          return;
+        }
         final current = _snapshot.currentTrackPath;
         if (current == null) return;
-        unawaited(() async {
-          if (!await _checkFileExists(current)) {
-            await _recoverFromMissingPaths([current]);
-          }
-        }());
+        _schedulePlaybackErrorConfirmation(current, error);
       }),
     );
 
@@ -339,6 +343,9 @@ extension PlaybackBackendBridge on PlaybackController {
 
       _subscriptions.add(
         player.playingStream.listen((playing) {
+          if (playing && !_isLoadingQueue) {
+            _consecutivePlaybackErrors = 0;
+          }
           _updateSnapshot(_snapshot.copyWith(isPlaying: playing));
           _osMediaControls.updatePlaybackStatus(isPlaying: playing);
           _syncAudioHandler();
@@ -355,6 +362,9 @@ extension PlaybackBackendBridge on PlaybackController {
       _subscriptions.add(
         player.positionStream.listen((pos) {
           if (_isLoadingQueue) return;
+          if (pos > Duration.zero) {
+            _consecutivePlaybackErrors = 0;
+          }
           final secs = pos.inMilliseconds / 1000.0;
           _updateSnapshot(_snapshot.copyWith(positionSeconds: secs));
         }),
@@ -382,15 +392,13 @@ extension PlaybackBackendBridge on PlaybackController {
       _subscriptions.add(
         player.playbackEventStream.listen(
           (_) {},
-          onError: (Object _, StackTrace _) {
-            if (_disposed || _isLoadingQueue || _isRecoveringMissing) return;
+          onError: (Object error, StackTrace _) {
+            if (_disposed || _isRecoveringMissing || _isHandlingPlaybackError) {
+              return;
+            }
             final current = _snapshot.currentTrackPath;
             if (current == null) return;
-            unawaited(() async {
-              if (!await _checkFileExists(current)) {
-                await _recoverFromMissingPaths([current]);
-              }
-            }());
+            _schedulePlaybackErrorConfirmation(current, error);
           },
         ),
       );
@@ -663,8 +671,8 @@ extension PlaybackBackendBridge on PlaybackController {
         }
       } catch (e) {
         await mkPlayer.setVolume(targetVol);
-        if (reqId == _playRequestId) {
-          _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        if (reqId == _playRequestId && !_disposed) {
+          _schedulePlaybackErrorConfirmation(paths[initialIndex], e);
         }
         return;
       } finally {
@@ -794,8 +802,8 @@ extension PlaybackBackendBridge on PlaybackController {
         }
       } catch (e) {
         await mkPlayer.setVolume(targetVol);
-        if (reqId == _playRequestId) {
-          _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        if (reqId == _playRequestId && !_disposed) {
+          _schedulePlaybackErrorConfirmation(paths[initialIndex], e);
         }
         return;
       } finally {
@@ -845,7 +853,7 @@ extension PlaybackBackendBridge on PlaybackController {
     } catch (e) {
       if (reqId == _playRequestId && !_disposed) {
         await player.setVolume(targetVolume);
-        _updateSnapshot(_snapshot.copyWith(errorMessage: () => e.toString()));
+        _schedulePlaybackErrorConfirmation(paths[initialIndex], e);
       }
       return;
     } finally {
@@ -1020,5 +1028,180 @@ extension PlaybackBackendBridge on PlaybackController {
       unawaited(_recordPlayStats(newPath));
     }
     unawaited(_persistSession());
+  }
+
+  /// Debounces backend error events (350ms) and verifies that playback has not
+  /// actually started or progressed before treating [trackPath] as fatally
+  /// corrupted, preventing false positives from non-fatal `libmpv` warnings on
+  /// Windows.
+  void _schedulePlaybackErrorConfirmation(String trackPath, Object error) {
+    final capturedRequestId = _playRequestId;
+    final initialPos = livePlayerPosition;
+    unawaited(() async {
+      if (_disposed || _isRecoveringMissing || _isHandlingPlaybackError) return;
+      if (!await _checkFileExists(trackPath)) {
+        await _recoverFromMissingPaths([trackPath]);
+        return;
+      }
+
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+
+      if (_disposed || _isRecoveringMissing || _isHandlingPlaybackError) return;
+      if (_playRequestId != capturedRequestId) return;
+      final activePath = _snapshot.currentTrackPath;
+      if (activePath == null || !pathsEqual(activePath, trackPath)) return;
+
+      if (_isLoadingQueue) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (_disposed ||
+            _isLoadingQueue ||
+            _isRecoveringMissing ||
+            _isHandlingPlaybackError ||
+            _playRequestId != capturedRequestId) {
+          return;
+        }
+        final recheckedActive = _snapshot.currentTrackPath;
+        if (recheckedActive == null || !pathsEqual(recheckedActive, trackPath)) {
+          return;
+        }
+      }
+
+      final mkPlayer = _mkPlayer;
+      if (mkPlayer != null) {
+        final pos = mkPlayer.state.position;
+        final dur = mkPlayer.state.duration;
+        final isHealthyStream = pos > initialPos ||
+            pos > Duration.zero ||
+            (mkPlayer.state.playing && dur > Duration.zero);
+        if (isHealthyStream) return;
+      } else {
+        final player = _player;
+        if (player != null) {
+          final pos = player.position;
+          final isHealthyStream = pos > initialPos ||
+              pos > Duration.zero ||
+              (player.playing &&
+                  player.processingState == ProcessingState.ready);
+          if (isHealthyStream) return;
+        }
+      }
+
+      await _handleConfirmedCorruptedTrack(trackPath, error);
+    }());
+  }
+
+  /// Handles a confirmed corrupted/unplayable audio file:
+  /// 1. Records its normalized path in `unplayablePaths`.
+  /// 2. Removes it from `queue` and `_originalQueue`.
+  /// 3. Emits a clear red error notification message (`errorMessage` + `errorId`).
+  /// 4. Closes/resets the player if the queue is now empty, or auto-advances
+  ///    to the next track (capped at 3 consecutive failures).
+  Future<void> _handleConfirmedCorruptedTrack(
+    String failedPath,
+    Object error,
+  ) async {
+    if (_disposed || _isHandlingPlaybackError) return;
+    _isHandlingPlaybackError = true;
+    try {
+      final track = _trackLookup(failedPath);
+      final title = (track?.title.isNotEmpty ?? false)
+          ? track!.title
+          : p.basename(failedPath);
+      final message =
+          'Unable to play "$title" — corrupted or unsupported audio file';
+
+      final failedKey = normalizePathKey(failedPath);
+      final nextUnplayable = Set<String>.of(_snapshot.unplayablePaths)
+        ..add(failedKey);
+
+      final oldIndex = _snapshot.queueIndex;
+      _originalQueue.removeWhere((path) => normalizePathKey(path) == failedKey);
+      final nextQueue = _snapshot.queue
+          .where((path) => normalizePathKey(path) != failedKey)
+          .toList();
+
+      _consecutivePlaybackErrors++;
+
+      if (nextQueue.isEmpty) {
+        _originalQueue.clear();
+        await _forceStopBackend();
+        _updateSnapshot(
+          _snapshot.copyWith(
+            queue: const [],
+            queueIndex: -1,
+            currentTrackPath: () => null,
+            positionSeconds: 0.0,
+            durationSeconds: 0.0,
+            isPlaying: false,
+            unplayablePaths: Set.unmodifiable(nextUnplayable),
+            errorMessage: () => message,
+            errorId: _snapshot.errorId + 1,
+          ),
+        );
+        _syncAudioHandlerQueue(const []);
+        _audioHandler?.syncMediaItem(null);
+        await _osMediaControls.updateTrack(null);
+        _syncAudioHandler(processingStateOverride: AudioProcessingState.idle);
+        await _persistSession();
+        return;
+      }
+
+      int? targetIdx;
+      if (oldIndex >= 0 && oldIndex < nextQueue.length) {
+        targetIdx = oldIndex;
+      } else if (_snapshot.repeatMode == AuraRepeatMode.all) {
+        targetIdx = 0;
+      }
+
+      final canAutoAdvance = targetIdx != null &&
+          _consecutivePlaybackErrors <
+              PlaybackController._maxConsecutivePlaybackErrors;
+
+      if (canAutoAdvance) {
+        _updateSnapshot(
+          _snapshot.copyWith(
+            queue: nextQueue,
+            unplayablePaths: Set.unmodifiable(nextUnplayable),
+            errorMessage: () => message,
+            errorId: _snapshot.errorId + 1,
+          ),
+        );
+        _syncAudioHandlerQueue(nextQueue);
+        await playQueueIndex(
+          targetIdx,
+          transition: TrackTransitionDirection.forward,
+          isErrorAutoAdvance: true,
+        );
+      } else {
+        final fallbackIdx = oldIndex.clamp(0, nextQueue.length - 1);
+        final fallbackPath = nextQueue[fallbackIdx];
+        final fallbackTrack = _trackLookup(fallbackPath);
+        await _forceStopBackend();
+        _updateSnapshot(
+          _snapshot.copyWith(
+            queue: nextQueue,
+            queueIndex: fallbackIdx,
+            currentTrackPath: () => fallbackPath,
+            positionSeconds: 0.0,
+            durationSeconds: fallbackTrack?.duration ?? 0.0,
+            isPlaying: false,
+            unplayablePaths: Set.unmodifiable(nextUnplayable),
+            errorMessage: () => message,
+            errorId: _snapshot.errorId + 1,
+          ),
+        );
+        _syncAudioHandlerQueue(nextQueue);
+        _audioHandler?.syncMediaItem(fallbackTrack);
+        await _osMediaControls.updateTrack(fallbackTrack);
+        await _osMediaControls.updatePlaybackStatus(
+          isPlaying: false,
+          isStopped: true,
+        );
+        _syncAudioHandler(processingStateOverride: AudioProcessingState.idle);
+        await _persistSession();
+      }
+    } finally {
+      _isHandlingPlaybackError = false;
+    }
   }
 }

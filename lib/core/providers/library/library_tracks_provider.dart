@@ -453,6 +453,7 @@ class LibraryNotifier extends _LibraryNotifierBase
         isScanning: false,
         lastScanSummary: () => summary,
       );
+      ref.read(playbackControllerProvider).clearAllUnplayablePaths();
       if (summary.missingPaths.isNotEmpty) {
         await ref
             .read(playbackControllerProvider)
