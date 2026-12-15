@@ -4,22 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/providers/app_providers.dart';
 import '../../models/library_groups.dart';
 import '../../models/player_state_model.dart';
-import '../../models/track.dart';
 import '../theme/aura_theme.dart';
-import '../widgets/artwork_widget.dart';
 import '../widgets/detail/entity_hero_artwork.dart';
 import '../widgets/fast_scroll_bar.dart';
 import '../widgets/library/animated_library_view_switcher.dart';
+import '../widgets/library/circular_collection_collage.dart';
 import '../widgets/library/collection_context_menu.dart';
 import '../widgets/library/library_grid_card.dart';
 import '../widgets/library/library_toolbar.dart';
 import '../widgets/library/resizable_table_header.dart';
 
-/// Circular multi-album genre avatar collage:
-/// - `N == 0`: capitalized first letter of the genre's name centered in a circle.
-/// - `N == 1`: single album cover filling the entire circle.
-/// - `N == 2` or `3`: vertical 2-half split (left: 1st added, right: 2nd added).
-/// - `N >= 4`: 2x2 quadrant grid (TL: 1st, TR: 2nd, BL: 3rd, BR: 4th).
+/// Circular multi-album genre avatar collage (thin wrapper over
+/// [CircularCollectionCollage]).
 class GenreAvatarCollage extends StatelessWidget {
   final GenreGroup genre;
   final double size;
@@ -30,109 +26,12 @@ class GenreAvatarCollage extends StatelessWidget {
     required this.size,
   });
 
-  Widget _buildCroppedTile(Track track, double tileWidth, double tileHeight) {
-    final artSize = tileWidth > tileHeight ? tileWidth : tileHeight;
-    return SizedBox(
-      width: tileWidth,
-      height: tileHeight,
-      child: ClipRect(
-        child: OverflowBox(
-          minWidth: artSize,
-          maxWidth: artSize,
-          minHeight: artSize,
-          maxHeight: artSize,
-          child: ArtworkWidget(
-            track: track,
-            size: artSize,
-            borderRadius: 0,
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final palette = context.auraColors;
-    final covers = genre.collageArtworkTracks;
-    final count = covers.length;
-
-    return SizedBox(
-      width: size,
-      height: size,
-      child: ClipOval(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final side = constraints.biggest.shortestSide.isFinite &&
-                    constraints.biggest.shortestSide > 0
-                ? constraints.biggest.shortestSide
-                : size;
-            if (count == 0) {
-              final trimmed = genre.name.trim();
-              final initial = trimmed.isNotEmpty
-                  ? trimmed.characters.first.toUpperCase()
-                  : '?';
-              return EntityGeneratedFallback(
-                backgroundColor: palette.surfaceSelected,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    palette.accent.withValues(alpha: 0.24),
-                    palette.surfaceSelected,
-                  ],
-                ),
-                child: Text(
-                  initial,
-                  style: TextStyle(
-                    color: palette.accent,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 64,
-                    height: 1.0,
-                  ),
-                ),
-              );
-            }
-            if (count == 1) {
-              return ArtworkWidget(
-                track: covers[0],
-                size: side,
-                borderRadius: 0,
-              );
-            }
-            if (count == 2 || count == 3) {
-              final halfW = side / 2.0;
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildCroppedTile(covers[0], halfW, side),
-                  _buildCroppedTile(covers[1], halfW, side),
-                ],
-              );
-            }
-            final half = side / 2.0;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildCroppedTile(covers[0], half, half),
-                    _buildCroppedTile(covers[1], half, half),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildCroppedTile(covers[2], half, half),
-                    _buildCroppedTile(covers[3], half, half),
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
-      ),
+    return CircularCollectionCollage(
+      fallbackName: genre.name,
+      covers: genre.collageArtworkTracks,
+      size: size,
     );
   }
 }
@@ -169,17 +68,6 @@ class _GenresViewState extends ConsumerState<GenresView> {
         GenreSortField.trackCount => 'Track Count',
         GenreSortField.duration => 'Duration',
       };
-
-  static String _formatGenreDuration(double totalSeconds) {
-    final secs = totalSeconds.round().clamp(0, 86400 * 10);
-    final h = secs ~/ 3600;
-    final m = (secs % 3600) ~/ 60;
-    final s = secs % 60;
-    if (h > 0) {
-      return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-    }
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
 
   /// Opens `GenreDetailView` inside `MainShell` with circular Hero flight.
   void _onGenreTap(GenreGroup genre) {
@@ -353,7 +241,7 @@ class _GenresViewState extends ConsumerState<GenresView> {
                   SizedBox(
                     width: durationW,
                     child: Text(
-                      _formatGenreDuration(genre.totalDuration),
+                      formatCollectionDuration(genre.totalDuration),
                       textAlign: TextAlign.right,
                       maxLines: 1,
                       style: TextStyle(
@@ -479,27 +367,14 @@ class _GenresViewState extends ConsumerState<GenresView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        const leftPad = 20.0;
-        const rightPad = 16.0;
-        const toggleSlotW = 48.0;
-        const dividerW = 12.0;
-        final rawUsableW =
-            constraints.maxWidth - leftPad - rightPad - toggleSlotW - dividerW * 2;
-        final usableW = rawUsableW > 0 ? rawUsableW : 0.0;
-
-        final maxSideW = (usableW - 140.0).clamp(0.0, usableW);
-        final minDur = maxSideW >= 64.0 ? 64.0 : 0.0;
-        final minCount = maxSideW >= 152.0 ? 88.0 : 0.0;
-        final effTrackCountW = trackCountW.clamp(
-          minCount,
-          (maxSideW - minDur).clamp(minCount, maxSideW),
+        final cols = computeThreeColumnCollectionWidths(
+          maxWidth: constraints.maxWidth,
+          desiredMiddleW: trackCountW,
+          desiredDurationW: durationW,
         );
-        final effDurW = durationW.clamp(
-          minDur,
-          (maxSideW - effTrackCountW).clamp(minDur, maxSideW),
-        );
-        final genreNameW =
-            (usableW - effTrackCountW - effDurW).clamp(0.0, usableW);
+        final genreNameW = cols.primaryW;
+        final effTrackCountW = cols.middleW;
+        final effDurW = cols.durationW;
 
         void resizeAdjacent(int leftIdx, double dx) {
           final next = computeBidirectionalAdjacentResize(

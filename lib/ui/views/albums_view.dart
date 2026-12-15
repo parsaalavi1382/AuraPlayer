@@ -51,17 +51,6 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
     AlbumSortField.duration => 'Duration',
   };
 
-  static String _formatAlbumDuration(double totalSeconds) {
-    final secs = totalSeconds.round().clamp(0, 86400 * 10);
-    final h = secs ~/ 3600;
-    final m = (secs % 3600) ~/ 60;
-    final s = secs % 60;
-    if (h > 0) {
-      return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-    }
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
-
   /// Opens the dedicated Album Detail page inside `MainShell` with Hero cover flight.
   void _onAlbumTap(AlbumGroup album) {
     ref.read(detailNavigationProvider.notifier).openAlbum(
@@ -258,7 +247,7 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
                 SizedBox(
                   width: durationW,
                   child: Text(
-                    _formatAlbumDuration(album.totalDuration),
+                    formatCollectionDuration(album.totalDuration),
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     style: TextStyle(
@@ -391,29 +380,14 @@ class _AlbumsViewState extends ConsumerState<AlbumsView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        const leftPad = 20.0;
-        const rightPad = 16.0;
-        const toggleSlotW = 48.0;
-        const dividerW = 12.0;
-        final rawUsableW =
-            constraints.maxWidth - leftPad - rightPad - toggleSlotW - dividerW * 2;
-        final usableW = rawUsableW > 0 ? rawUsableW : 0.0;
-
-        final maxSideW = (usableW - 140.0).clamp(0.0, usableW);
-        final minDur = maxSideW >= 64.0 ? 64.0 : 0.0;
-        final minRel = maxSideW >= 152.0 ? 88.0 : 0.0;
-        final effReleaseW = releaseDateW.clamp(
-          minRel,
-          (maxSideW - minDur).clamp(minRel, maxSideW),
+        final cols = computeThreeColumnCollectionWidths(
+          maxWidth: constraints.maxWidth,
+          desiredMiddleW: releaseDateW,
+          desiredDurationW: durationW,
         );
-        final effDurW = durationW.clamp(
-          minDur,
-          (maxSideW - effReleaseW).clamp(minDur, maxSideW),
-        );
-        final albumNameW = (usableW - effReleaseW - effDurW).clamp(
-          0.0,
-          usableW,
-        );
+        final albumNameW = cols.primaryW;
+        final effReleaseW = cols.middleW;
+        final effDurW = cols.durationW;
 
         void resizeAdjacent(int leftIdx, double dx) {
           final next = computeBidirectionalAdjacentResize(

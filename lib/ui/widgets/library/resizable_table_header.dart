@@ -243,3 +243,46 @@ class ResizableTableHeaderRow extends StatelessWidget {
     );
   }
 }
+
+/// Formats total collection duration in seconds as `H:MM:SS` or `MM:SS`.
+String formatCollectionDuration(double totalSeconds) {
+  final secs = totalSeconds.round().clamp(0, 86400 * 10);
+  final h = secs ~/ 3600;
+  final m = (secs % 3600) ~/ 60;
+  final s = secs % 60;
+  if (h > 0) {
+    return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+  return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+}
+
+/// Computes effective `(primaryW, middleW, durationW)` widths for 3-column
+/// Desktop collection tables (`Albums`, `Artists`, `Genres`) aligned with the
+/// 48px trailing View Mode toggle button.
+({double primaryW, double middleW, double durationW})
+    computeThreeColumnCollectionWidths({
+  required double maxWidth,
+  required double desiredMiddleW,
+  required double desiredDurationW,
+}) {
+  const leftPad = 20.0;
+  const rightPad = 16.0;
+  const toggleSlotW = 48.0;
+  const dividerW = 12.0;
+  final rawUsableW = maxWidth - leftPad - rightPad - toggleSlotW - dividerW * 2;
+  final usableW = rawUsableW > 0 ? rawUsableW : 0.0;
+
+  final maxSideW = (usableW - 140.0).clamp(0.0, usableW);
+  final minDur = maxSideW >= 64.0 ? 64.0 : 0.0;
+  final minMid = maxSideW >= 152.0 ? 88.0 : 0.0;
+  final effMiddleW = desiredMiddleW.clamp(
+    minMid,
+    (maxSideW - minDur).clamp(minMid, maxSideW),
+  );
+  final effDurW = desiredDurationW.clamp(
+    minDur,
+    (maxSideW - effMiddleW).clamp(minDur, maxSideW),
+  );
+  final primaryW = (usableW - effMiddleW - effDurW).clamp(0.0, usableW);
+  return (primaryW: primaryW, middleW: effMiddleW, durationW: effDurW);
+}

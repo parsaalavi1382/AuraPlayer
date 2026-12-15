@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +7,8 @@ import '../../core/providers/app_providers.dart';
 import '../../core/storage/app_storage_guard.dart';
 import '../../models/player_state_model.dart';
 import '../theme/aura_theme.dart';
+import '../widgets/settings/separator_editor_section.dart';
+import '../widgets/settings/settings_about_card.dart';
 
 const String kAuraPlayerVersion = 'v2.0.0-beta.1';
 const String kAuraPlayerLicense = 'GPL-3.0';
@@ -319,314 +320,136 @@ class _SettingsViewState extends ConsumerState<SettingsView>
         ],
 
         const SizedBox(height: 28),
-        Text(
-          'MULTI-ARTIST SEPARATORS',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Active separators automatically split collaborating artists during folder scans.',
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ..._draftSeparators.map((sep) {
-              final enabled = !_draftDisabled.contains(sep);
-              final canDelete = _draftSeparators.length > 1;
-              return InputChip(
-                label: Text(sep),
-                selected: enabled,
-                onSelected: (_) {
-                  setState(() {
-                    _draftDirty = true;
-                    if (_draftDisabled.contains(sep)) {
-                      _draftDisabled.remove(sep);
-                    } else {
-                      _draftDisabled.add(sep);
-                    }
-                  });
-                },
-                deleteIcon: const Icon(Icons.close_rounded, size: 16),
-                deleteButtonTooltipMessage: canDelete
-                    ? 'Remove separator'
-                    : 'At least one separator is required',
-                onDeleted: canDelete
-                    ? () {
-                        setState(() {
-                          _draftDirty = true;
-                          _draftSeparators.remove(sep);
-                          _draftDisabled.remove(sep);
-                        });
-                      }
-                    : null,
-              );
-            }),
-            ActionChip(
-              key: const Key('settings_add_separator_button'),
-              avatar: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Add'),
-              tooltip: 'Add artist separator',
-              onPressed: () => _showAddSeparatorDialog(context),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            FilledButton.icon(
-              key: const Key('settings_save_separators_button'),
-              style: FilledButton.styleFrom(
-                backgroundColor: palette.accent,
-                foregroundColor: Colors.white,
+        SeparatorEditorSection(
+          headerTitle: 'MULTI-ARTIST SEPARATORS',
+          description:
+              'Active separators automatically split collaborating artists during folder scans.',
+          descriptionTopSpacing: 6,
+          separators: _draftSeparators,
+          disabledSeparators: _draftDisabled,
+          dirty: _draftDirty,
+          isScanning: isScanning,
+          addButtonKey: const Key('settings_add_separator_button'),
+          addTooltip: 'Add artist separator',
+          saveButtonKey: const Key('settings_save_separators_button'),
+          resetButtonKey: const Key('settings_reset_separators_button'),
+          onToggleSeparator: (sep) {
+            setState(() {
+              _draftDirty = true;
+              if (_draftDisabled.contains(sep)) {
+                _draftDisabled.remove(sep);
+              } else {
+                _draftDisabled.add(sep);
+              }
+            });
+          },
+          onDeleteSeparator: (sep) {
+            setState(() {
+              _draftDirty = true;
+              _draftSeparators.remove(sep);
+              _draftDisabled.remove(sep);
+            });
+          },
+          onAddPressed: () => _showAddSeparatorDialog(context),
+          onSavePressed: () async {
+            final summary = await notifier.applyArtistSeparators(
+              separators: _draftSeparators,
+              disabled: _draftDisabled,
+            );
+            if (!context.mounted) return;
+            setState(() => _draftDirty = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  summary != null
+                      ? 'Separators saved & ${summary.totalFound} tracks rescanned.'
+                      : 'Artist separators saved.',
+                ),
               ),
-              onPressed: (!_draftDirty || isScanning)
-                  ? null
-                  : () async {
-                      final summary = await notifier.applyArtistSeparators(
-                        separators: _draftSeparators,
-                        disabled: _draftDisabled,
-                      );
-                      if (!context.mounted) return;
-                      setState(() => _draftDirty = false);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            summary != null
-                                ? 'Separators saved & ${summary.totalFound} tracks rescanned.'
-                                : 'Artist separators saved.',
-                          ),
-                        ),
-                      );
-                    },
-              icon: const Icon(Icons.save_rounded, size: 18),
-              label: const Text('Save'),
-            ),
-            const SizedBox(width: 10),
-            OutlinedButton.icon(
-              key: const Key('settings_reset_separators_button'),
-              onPressed: isScanning
-                  ? null
-                  : () {
-                      setState(() {
-                        _draftSeparators = List<String>.of(
-                          kDefaultArtistSeparators,
-                        );
-                        _draftDisabled = <String>[];
-                        _draftDirty = true;
-                      });
-                    },
-              icon: const Icon(Icons.restart_alt_rounded, size: 18),
-              label: const Text('Reset'),
-            ),
-          ],
+            );
+          },
+          onResetPressed: () {
+            setState(() {
+              _draftSeparators = List<String>.of(kDefaultArtistSeparators);
+              _draftDisabled = <String>[];
+              _draftDirty = true;
+            });
+          },
         ),
 
         const SizedBox(height: 28),
-        Text(
-          'MULTI-GENRE SEPARATORS',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Active separators automatically split multi-genre tags across the Genres tab and track chips (tracks edited via Edit Metadata always split only on ";").',
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ..._draftGenreSeparators.map((sep) {
-              final enabled = !_draftGenreDisabled.contains(sep);
-              final canDelete = _draftGenreSeparators.length > 1;
-              return InputChip(
-                key: Key('settings_genre_sep_chip_$sep'),
-                label: Text(sep),
-                selected: enabled,
-                onSelected: settings.multiGenreEnabled
-                    ? (_) {
-                        setState(() {
-                          _draftGenreDirty = true;
-                          if (_draftGenreDisabled.contains(sep)) {
-                            _draftGenreDisabled.remove(sep);
-                          } else {
-                            _draftGenreDisabled.add(sep);
-                          }
-                        });
-                      }
-                    : null,
-                deleteIcon: const Icon(Icons.close_rounded, size: 16),
-                deleteButtonTooltipMessage: canDelete
-                    ? 'Remove separator'
-                    : 'At least one separator is required',
-                onDeleted: (canDelete && settings.multiGenreEnabled)
-                    ? () {
-                        setState(() {
-                          _draftGenreDirty = true;
-                          _draftGenreSeparators.remove(sep);
-                          _draftGenreDisabled.remove(sep);
-                        });
-                      }
-                    : null,
-              );
-            }),
-            ActionChip(
-              key: const Key('settings_add_genre_separator_button'),
-              avatar: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Add'),
-              tooltip: 'Add genre separator',
-              onPressed: settings.multiGenreEnabled
-                  ? () => _showAddGenreSeparatorDialog(context)
-                  : null,
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            FilledButton.icon(
-              key: const Key('settings_save_genre_separators_button'),
-              style: FilledButton.styleFrom(
-                backgroundColor: palette.accent,
-                foregroundColor: Colors.white,
+        SeparatorEditorSection(
+          headerTitle: 'MULTI-GENRE SEPARATORS',
+          description:
+              'Active separators automatically split multi-genre tags across the Genres tab and track chips (tracks edited via Edit Metadata always split only on ";").',
+          descriptionTopSpacing: 10,
+          separators: _draftGenreSeparators,
+          disabledSeparators: _draftGenreDisabled,
+          enabled: settings.multiGenreEnabled,
+          dirty: _draftGenreDirty,
+          isScanning: isScanning,
+          chipKeyBuilder: (sep) => Key('settings_genre_sep_chip_$sep'),
+          addButtonKey: const Key('settings_add_genre_separator_button'),
+          addTooltip: 'Add genre separator',
+          saveButtonKey: const Key('settings_save_genre_separators_button'),
+          resetButtonKey: const Key('settings_reset_genre_separators_button'),
+          onToggleSeparator: (sep) {
+            setState(() {
+              _draftGenreDirty = true;
+              if (_draftGenreDisabled.contains(sep)) {
+                _draftGenreDisabled.remove(sep);
+              } else {
+                _draftGenreDisabled.add(sep);
+              }
+            });
+          },
+          onDeleteSeparator: (sep) {
+            setState(() {
+              _draftGenreDirty = true;
+              _draftGenreSeparators.remove(sep);
+              _draftGenreDisabled.remove(sep);
+            });
+          },
+          onAddPressed: () => _showAddGenreSeparatorDialog(context),
+          onSavePressed: () async {
+            await notifier.applyGenreSeparators(
+              separators: _draftGenreSeparators,
+              disabled: _draftGenreDisabled,
+            );
+            if (!context.mounted) return;
+            setState(() => _draftGenreDirty = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Genre separators saved & applied.'),
               ),
-              onPressed: (!_draftGenreDirty || isScanning)
-                  ? null
-                  : () async {
-                      await notifier.applyGenreSeparators(
-                        separators: _draftGenreSeparators,
-                        disabled: _draftGenreDisabled,
-                      );
-                      if (!context.mounted) return;
-                      setState(() => _draftGenreDirty = false);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Genre separators saved & applied.'),
-                        ),
-                      );
-                    },
-              icon: const Icon(Icons.save_rounded, size: 18),
-              label: const Text('Save'),
-            ),
-            const SizedBox(width: 10),
-            OutlinedButton.icon(
-              key: const Key('settings_reset_genre_separators_button'),
-              onPressed: isScanning
-                  ? null
-                  : () {
-                      setState(() {
-                        _draftGenreSeparators = List<String>.of(
-                          kDefaultGenreSeparators,
-                        );
-                        _draftGenreDisabled = List<String>.of(
-                          kDefaultDisabledGenreSeparators,
-                        );
-                        _draftGenreDirty = true;
-                      });
-                    },
-              icon: const Icon(Icons.restart_alt_rounded, size: 18),
-              label: const Text('Reset'),
-            ),
-          ],
+            );
+          },
+          onResetPressed: () {
+            setState(() {
+              _draftGenreSeparators = List<String>.of(kDefaultGenreSeparators);
+              _draftGenreDisabled = List<String>.of(
+                kDefaultDisabledGenreSeparators,
+              );
+              _draftGenreDirty = true;
+            });
+          },
         ),
 
         const SizedBox(height: 32),
-        Text(
-          'ABOUT',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          key: const Key('settings_about_card'),
-          child: Column(
-            children: [
-              ListTile(
-                leading: Icon(
-                  Icons.music_note_rounded,
-                  color: palette.accent,
-                ),
-                title: Text(
-                  'AuraPlayer',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                subtitle: Text(
-                  'Version $kAuraPlayerVersion • License: $kAuraPlayerLicense',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
-                ),
-              ),
-              Divider(height: 1, color: palette.border),
-              ListTile(
-                key: const Key('settings_about_github_tile'),
-                leading: Icon(
-                  Icons.code_rounded,
-                  color: palette.textSecondary,
-                ),
-                title: Text(
-                  'GitHub Repository',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  kAuraPlayerRepoUrl,
-                  style: TextStyle(color: palette.accent, fontSize: 12.5),
-                ),
-                trailing: Icon(
-                  Icons.copy_rounded,
-                  size: 18,
-                  color: palette.textSecondary,
-                ),
-                onTap: () async {
-                  await Clipboard.setData(
-                    const ClipboardData(text: kAuraPlayerRepoUrl),
-                  );
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('GitHub repository URL copied to clipboard.'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
+        const SettingsAboutCard(
+          version: kAuraPlayerVersion,
+          license: kAuraPlayerLicense,
+          repoUrl: kAuraPlayerRepoUrl,
         ),
       ],
     );
   }
 
   Future<void> _showAddSeparatorDialog(BuildContext context) async {
-    final value = await showDialog<String>(
-      context: context,
-      builder: (_) => const _AddSeparatorDialog(
-        title: 'Add Artist Separator',
-        hintText: 'e.g. ft., feat., ;, &',
-      ),
+    final value = await showAddSeparatorDialog(
+      context,
+      title: 'Add Artist Separator',
+      hintText: 'e.g. ft., feat., ;, &',
     );
     if (!mounted) return;
     if (value != null &&
@@ -640,12 +463,10 @@ class _SettingsViewState extends ConsumerState<SettingsView>
   }
 
   Future<void> _showAddGenreSeparatorDialog(BuildContext context) async {
-    final value = await showDialog<String>(
-      context: context,
-      builder: (_) => const _AddSeparatorDialog(
-        title: 'Add Genre Separator',
-        hintText: 'e.g. ;, ,, /, &',
-      ),
+    final value = await showAddSeparatorDialog(
+      context,
+      title: 'Add Genre Separator',
+      hintText: 'e.g. ;, ,, /, &',
     );
     if (!mounted) return;
     if (value != null &&
@@ -656,54 +477,5 @@ class _SettingsViewState extends ConsumerState<SettingsView>
         _draftGenreSeparators.add(value);
       });
     }
-  }
-}
-
-class _AddSeparatorDialog extends StatefulWidget {
-  final String title;
-  final String hintText;
-
-  const _AddSeparatorDialog({
-    required this.title,
-    required this.hintText,
-  });
-
-  @override
-  State<_AddSeparatorDialog> createState() => _AddSeparatorDialogState();
-}
-
-class _AddSeparatorDialogState extends State<_AddSeparatorDialog> {
-  final TextEditingController _ctrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _ctrl,
-        autofocus: true,
-        decoration: InputDecoration(
-          hintText: widget.hintText,
-          border: const OutlineInputBorder(),
-        ),
-        onSubmitted: (value) => Navigator.of(context).pop(value),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text),
-          child: const Text('Add'),
-        ),
-      ],
-    );
   }
 }
