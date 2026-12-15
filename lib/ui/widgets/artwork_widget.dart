@@ -11,6 +11,76 @@ import '../../core/providers/app_providers.dart';
 import '../../models/track.dart';
 import '../theme/aura_theme.dart';
 
+/// Memoizes on-demand artwork byte lookups for coverless tracks so `build()`
+/// never spawns duplicate futures or watches the entire library tracks list.
+class _CoverlessArtworkView extends ConsumerStatefulWidget {
+  final Track track;
+  final double size;
+  final int cacheWidth;
+
+  const _CoverlessArtworkView({
+    super.key,
+    required this.track,
+    required this.size,
+    required this.cacheWidth,
+  });
+
+  @override
+  ConsumerState<_CoverlessArtworkView> createState() =>
+      _CoverlessArtworkViewState();
+}
+
+class _CoverlessArtworkViewState extends ConsumerState<_CoverlessArtworkView> {
+  late Future<Uint8List?> _artFuture;
+
+  Future<Uint8List?> _createFuture() {
+    final allTracks = ref.read(libraryProvider).tracks;
+    return MetadataScanner.loadTrackArtworkBytes(
+      widget.track,
+      libraryTracks: allTracks,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _artFuture = _createFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CoverlessArtworkView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track.path != widget.track.path ||
+        oldWidget.track.albumKey != widget.track.albumKey) {
+      _artFuture = _createFuture();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.auraColors;
+    return FutureBuilder<Uint8List?>(
+      future: _artFuture,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (bytes != null && bytes.isNotEmpty) {
+          return Image.memory(
+            bytes,
+            width: widget.size,
+            height: widget.size,
+            cacheWidth: widget.cacheWidth,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) =>
+                DefaultDiscPlaceholder(size: widget.size, palette: palette),
+          );
+        }
+        return DefaultDiscPlaceholder(size: widget.size, palette: palette);
+      },
+    );
+  }
+}
+
 /// Shared Desktop track-row thumbnail dimensions used identically across
 /// `TracksView`, `ArtistDetailView` Tracks, and list views.
 const double kDesktopTrackThumbnailSize = 44.0;
@@ -63,29 +133,11 @@ class ArtworkWidget extends ConsumerWidget {
             DefaultDiscPlaceholder(size: size, palette: palette),
       );
     } else {
-      final allTracks = ref.watch(libraryProvider.select((s) => s.tracks));
-      artChild = FutureBuilder<Uint8List?>(
+      artChild = _CoverlessArtworkView(
         key: ValueKey('art_${t.path}_${t.albumKey}'),
-        future: MetadataScanner.loadTrackArtworkBytes(
-          t,
-          libraryTracks: allTracks,
-        ),
-        builder: (context, snapshot) {
-          final bytes = snapshot.data;
-          if (bytes != null && bytes.isNotEmpty) {
-            return Image.memory(
-              bytes,
-              width: size,
-              height: size,
-              cacheWidth: cachePx,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) =>
-                  DefaultDiscPlaceholder(size: size, palette: palette),
-            );
-          }
-          return DefaultDiscPlaceholder(size: size, palette: palette);
-        },
+        track: t,
+        size: size,
+        cacheWidth: cachePx,
       );
     }
 

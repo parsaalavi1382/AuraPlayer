@@ -434,7 +434,7 @@ class LyricsStorageService {
         if (embeddedTagWriterOverride != null) {
           await embeddedTagWriterOverride!(trackPath, nextLyrics);
         } else {
-          EmbeddedLyricsWriter.write(file, nextLyrics);
+          await EmbeddedLyricsWriter.writeAsync(file, nextLyrics);
 
           // Post-write verification: read back embedded lyrics from disk to
           // confirm the tag actually persisted before reporting success.

@@ -87,7 +87,7 @@ class PendingTagWriteService {
     try {
       final hasAccess = await AppStorageGuard.hasAllFilesAccess();
       if (!hasAccess) return false;
-      EmbeddedMetadataWriter.write(file, patch);
+      await EmbeddedMetadataWriter.writeAsync(file, patch);
 
       await db.deletePendingTagWrite(trackPath);
       _pendingEmbeddedLyrics.remove(_norm(trackPath));

@@ -14,6 +14,7 @@ import 'package:auraplayer/core/providers/app_providers.dart';
 import 'package:auraplayer/core/storage/app_storage_guard.dart';
 import 'package:auraplayer/models/track.dart';
 import 'package:auraplayer/ui/theme/aura_theme.dart';
+import 'package:auraplayer/ui/widgets/lyrics/lyrics_editor_modal.dart';
 import 'package:auraplayer/ui/widgets/player_bars.dart';
 import 'package:auraplayer/ui/widgets/side_panel.dart';
 
@@ -614,6 +615,107 @@ void main() {
         await tester.tap(find.byKey(const Key('storage_guard_cancel_button')));
         await tester.pumpAndSettle();
         expect(await cancelFuture2, isFalse);
+      },
+    );
+
+    testWidgets(
+      'Plain text hides Move to banner in LRC/TXT/Embedded and suggests Move to LRC in TTML/JSON',
+      (tester) async {
+        final dir = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('aura_plain_move_'),
+        ))!;
+        addTearDown(() async {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        });
+        final trackPath = p.join(dir.path, 'plain_move.mp3');
+        await tester.runAsync(
+          () => File(trackPath).writeAsBytes(const <int>[0, 1, 2, 3]),
+        );
+        final track = Track(
+          path: trackPath,
+          title: 'Plain Move',
+          artists: const ['Artist'],
+          album: 'Album',
+          duration: 180,
+        );
+        final db = (await tester.runAsync(
+          () => openTestDatabase(tracks: [track]),
+        ))!;
+        addTearDown(() async => db.close());
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              enableNativeAudioProvider.overrideWithValue(false),
+            ],
+            child: MaterialApp(
+              theme: buildAuraTheme('dark'),
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: FilledButton(
+                      onPressed: () => showLyricsEditorModal(ctx, track: track),
+                      child: const Text('Open'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 250));
+
+        const plainLyrics = 'Just some plain unsynced lyrics\nSecond line';
+
+        for (final tabKey in const [
+          'lyrics_format_tab_lrc',
+          'lyrics_format_tab_txt',
+          'lyrics_format_tab_embedded',
+        ]) {
+          await tester.tap(find.byKey(Key(tabKey)));
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.enterText(
+            find.byKey(const Key('lyrics_editor_text_field')),
+            plainLyrics,
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(
+            find.byKey(const Key('lyrics_editor_mismatch_banner')),
+            findsNothing,
+            reason: 'Plain text in $tabKey should not show Move to banner',
+          );
+        }
+
+        for (final tabKey in const [
+          'lyrics_format_tab_ttml',
+          'lyrics_format_tab_json',
+        ]) {
+          await tester.tap(find.byKey(Key(tabKey)));
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.enterText(
+            find.byKey(const Key('lyrics_editor_text_field')),
+            plainLyrics,
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(
+            find.byKey(const Key('lyrics_editor_mismatch_banner')),
+            findsOneWidget,
+            reason: 'Plain text in $tabKey should show Move to LRC banner',
+          );
+          expect(find.text('Move to LRC'), findsOneWidget);
+        }
+
+        // Close modal cleanly and flush any pending debounce timers before teardown.
+        await tester.tap(find.byKey(const Key('lyrics_editor_close_button')));
+        await tester.pump(const Duration(milliseconds: 350));
       },
     );
   });

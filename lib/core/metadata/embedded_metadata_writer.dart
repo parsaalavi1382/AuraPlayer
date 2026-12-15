@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
@@ -145,6 +146,13 @@ class EmbeddedMetadataWriter {
 
   static bool isSupportedPath(String path) =>
       kSupportedExtensions.contains(p.extension(path).toLowerCase());
+
+  /// Offloads binary Read-Modify-Write tag patching to a background isolate so
+  /// large FLAC/MP3/M4A file rewrites never block the UI thread.
+  static Future<void> writeAsync(File file, MetadataPatch patch) {
+    final path = file.path;
+    return Isolate.run(() => write(File(path), patch));
+  }
 
   static void write(File file, MetadataPatch patch) {
     final ext = p.extension(file.path).toLowerCase();

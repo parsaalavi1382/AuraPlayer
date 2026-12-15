@@ -179,6 +179,15 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
     if (_selectedFormat == LyricsFormat.embedded) return null;
     final suggested = detection.suggestedFormat;
     if (suggested == null || suggested == _selectedFormat) return null;
+    // Plain/unsynced text is valid in .lrc, .txt, and embedded; only suggest
+    // moving to .lrc when editing in structured formats (.ttml or .json).
+    if (suggested == LyricsFormat.txt) {
+      if (_selectedFormat == LyricsFormat.ttml ||
+          _selectedFormat == LyricsFormat.json) {
+        return LyricsFormat.lrc;
+      }
+      return null;
+    }
     return suggested;
   }
 

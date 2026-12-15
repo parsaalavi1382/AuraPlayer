@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
@@ -13,6 +14,13 @@ import 'package:path/path.dart' as p;
 /// artwork byte-for-byte while updating only the lyrics tag (`LYRICS` / `USLT`).
 class EmbeddedLyricsWriter {
   EmbeddedLyricsWriter._();
+
+  /// Offloads binary embedded lyrics patching to a background isolate so large
+  /// audio file rewrites never block the UI thread.
+  static Future<void> writeAsync(File file, String? lyrics) {
+    final path = file.path;
+    return Isolate.run(() => write(File(path), lyrics));
+  }
 
   /// Writes [lyrics] (or removes the lyrics tag when `lyrics == null ||
   /// lyrics.trim().isEmpty`) into [file] atomically.

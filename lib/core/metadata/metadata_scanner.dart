@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/painting.dart';
@@ -117,7 +118,9 @@ class MetadataScanner {
     bool primaryFailed = false;
 
     try {
-      final tag = readAllMetadata(file, getImage: true);
+      final tag = await Isolate.run(
+        () => readAllMetadata(File(normalizedPath), getImage: true),
+      );
       switch (tag) {
         case Mp3Metadata m:
           rawTitle = _nonEmptyOrNull(m.songName);
