@@ -17,12 +17,16 @@ extension LibrarySearchActions on LibraryNotifier {
 
 /// Filtered and sorted track list matching search query and column sort state.
 final filteredTracksProvider = Provider<List<Track>>((ref) {
-  final lib = ref.watch(libraryProvider);
-  final query = lib.searchQuery.trim().toLowerCase();
+  final (tracks, rawQuery, sortField, sortAscending) = ref.watch(
+    libraryProvider.select(
+      (s) => (s.tracks, s.searchQuery, s.sortField, s.sortAscending),
+    ),
+  );
+  final query = rawQuery.trim().toLowerCase();
 
-  var list = query.isEmpty
-      ? List<Track>.of(lib.tracks)
-      : lib.tracks.where((t) {
+  final list = query.isEmpty
+      ? List<Track>.of(tracks)
+      : tracks.where((t) {
           return t.title.toLowerCase().contains(query) ||
               t.album.toLowerCase().contains(query) ||
               t.genre.toLowerCase().contains(query) ||
@@ -33,7 +37,7 @@ final filteredTracksProvider = Provider<List<Track>>((ref) {
       a.toLowerCase().compareTo(b.toLowerCase());
 
   list.sort((a, b) {
-    final cmp = switch (lib.sortField) {
+    final cmp = switch (sortField) {
       TrackSortField.title => compareStrings(a.title, b.title),
       TrackSortField.artist =>
         compareStrings(a.artistsDisplay, b.artistsDisplay),
@@ -41,7 +45,8 @@ final filteredTracksProvider = Provider<List<Track>>((ref) {
       TrackSortField.genre => compareStrings(a.genre, b.genre),
       TrackSortField.duration => a.duration.compareTo(b.duration),
     };
-    return lib.sortAscending ? cmp : -cmp;
+    if (cmp == 0) return compareStrings(a.title, b.title);
+    return sortAscending ? cmp : -cmp;
   });
 
   return list;

@@ -156,6 +156,54 @@ void main() {
       expect(lines.first.backgroundVocals.length, 1);
       expect(lines.first.backgroundVocals.first.text, 'yeah');
     });
+
+    test(
+      'parses TTML nested word <span> inside ttm:role="x-bg" and numeric XML entities',
+      () {
+        const ttml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+  <body>
+    <div>
+      <p begin="00:01.000" end="00:05.000" ttm:agent="v1">
+        <span begin="00:01.000" end="00:01.600">I&#8217;m</span>
+        <span begin="00:01.600" end="00:02.400">here</span>
+        <span ttm:role="x-bg">
+          <span begin="00:02.500" end="00:03.100">(ooh</span>
+          <span begin="00:03.100" end="00:03.800">yeah</span>
+          <span begin="00:03.800" end="00:04.500">baby)</span>
+        </span>
+      </p>
+      <p begin="00:05.200" end="00:08.000" ttm:agent="v2">
+        <span begin="00:05.200" end="00:06.000">Don&#x2019;t</span>
+        <span begin="00:06.000" end="00:07.000">stop&#x27;s</span>
+        <span begin="00:07.000" end="00:07.800">A&amp;B</span>
+      </p>
+    </div>
+  </body>
+</tt>
+''';
+        final lines = parseTtml(ttml);
+        expect(lines.length, 2);
+
+        // First line: lead must NOT contain leaked background words, and
+        // decimal entity &#8217; must decode cleanly to right single quote.
+        expect(lines[0].text, 'I\u2019m here');
+        expect(lines[0].syllables!.map((s) => s.text).toList(), [
+          'I\u2019m',
+          'here',
+        ]);
+        expect(lines[0].backgroundVocals.length, 1);
+        expect(lines[0].backgroundVocals.first.text, 'ooh yeah baby');
+        expect(
+          lines[0].backgroundVocals.first.syllables!.map((s) => s.text).toList(),
+          ['ooh', 'yeah', 'baby'],
+        );
+
+        // Second line: hex entities &#x2019; / &#x27; and &amp; decode cleanly.
+        expect(lines[1].text, "Don\u2019t stop's A&B");
+      },
+    );
   });
 
 }

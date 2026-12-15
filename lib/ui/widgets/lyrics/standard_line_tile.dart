@@ -108,7 +108,10 @@ class _StashLineRendererState extends State<_StashLineRenderer>
                 textDirection: lineDir,
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
-                  onTap: () => widget.onLineTap(line.timestampMs),
+                  onTap: () {
+                    resetUserScroll();
+                    widget.onLineTap(line.timestampMs);
+                  },
                   child: AnimatedOpacity(
                     opacity: targetAlpha,
                     duration: const Duration(milliseconds: stashLineStateMs),

@@ -46,6 +46,7 @@ class LibraryState {
   final AppSettings settings;
   final bool isInitialized;
   final bool isScanning;
+  final bool isManualScan;
   final int scanCurrent;
   final int scanTotal;
   final String scanCurrentFile;
@@ -61,6 +62,7 @@ class LibraryState {
     this.settings = const AppSettings(),
     this.isInitialized = false,
     this.isScanning = false,
+    this.isManualScan = false,
     this.scanCurrent = 0,
     this.scanTotal = 0,
     this.scanCurrentFile = '',
@@ -73,7 +75,7 @@ class LibraryState {
   Track? trackByPath(String? path) {
     if (path == null) return null;
     for (final t in tracks) {
-      if (t.path == path) return t;
+      if (pathsEqual(t.path, path)) return t;
     }
     return null;
   }
@@ -94,6 +96,7 @@ class LibraryState {
     AppSettings? settings,
     bool? isInitialized,
     bool? isScanning,
+    bool? isManualScan,
     int? scanCurrent,
     int? scanTotal,
     String? scanCurrentFile,
@@ -109,6 +112,7 @@ class LibraryState {
       settings: settings ?? this.settings,
       isInitialized: isInitialized ?? this.isInitialized,
       isScanning: isScanning ?? this.isScanning,
+      isManualScan: isManualScan ?? this.isManualScan,
       scanCurrent: scanCurrent ?? this.scanCurrent,
       scanTotal: scanTotal ?? this.scanTotal,
       scanCurrentFile: scanCurrentFile ?? this.scanCurrentFile,
@@ -420,6 +424,7 @@ class LibraryNotifier extends _LibraryNotifierBase
 
     state = state.copyWith(
       isScanning: true,
+      isManualScan: true,
       scanCurrent: 0,
       scanTotal: 0,
       scanCurrentFile: '',
@@ -451,6 +456,7 @@ class LibraryNotifier extends _LibraryNotifierBase
         tracks: refreshedTracks,
         playlists: refreshedPlaylists,
         isScanning: false,
+        isManualScan: false,
         lastScanSummary: () => summary,
       );
       ref.read(playbackControllerProvider).clearAllUnplayablePaths();
@@ -461,7 +467,7 @@ class LibraryNotifier extends _LibraryNotifierBase
       }
       return summary;
     } catch (_) {
-      state = state.copyWith(isScanning: false);
+      state = state.copyWith(isScanning: false, isManualScan: false);
       return null;
     }
   }

@@ -183,11 +183,10 @@ final artistRepresentativeAlbumProvider = Provider.family<AlbumGroup?, String>((
   ref,
   targetKey,
 ) {
-  final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
+  final albums = ref.watch(albumGroupsProvider);
   final activeSeparators = ref.watch(
     libraryProvider.select((s) => s.settings.activeSeparators),
   );
-  final albums = buildAlbumGroups(tracks);
   final primaryWithArt = <(AlbumGroup, int)>[];
 
   int earliestMtime(AlbumGroup album) {

@@ -50,12 +50,25 @@ List<LyricLine> parseTtml(String ttmlText) {
 
   String unescapeXml(String input) {
     return input
-        .replaceAll('&amp;', '&')
+        .replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
+          final code = int.tryParse(m.group(1)!, radix: 16);
+          if (code != null && code > 0 && code <= 0x10FFFF) {
+            return String.fromCharCode(code);
+          }
+          return m.group(0)!;
+        })
+        .replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
+          final code = int.tryParse(m.group(1)!);
+          if (code != null && code > 0 && code <= 0x10FFFF) {
+            return String.fromCharCode(code);
+          }
+          return m.group(0)!;
+        })
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
         .replaceAll('&quot;', '"')
         .replaceAll('&apos;', "'")
-        .replaceAll('&#39;', "'");
+        .replaceAll('&amp;', '&');
   }
 
   String stripTags(String input) {
@@ -104,15 +117,67 @@ List<LyricLine> parseTtml(String ttmlText) {
     final mainSyllables = <_RawSyllable>[];
     final bgVocals = <LyricLine>[];
 
-    // Check for explicit background vocal span (`ttm:role="x-bg"`).
-    final bgSpanPattern = RegExp(
-      r'<span\b([^>]*ttm:role\s*=\s*"x-bg"[^>]*)>(.*?)</span>',
+    // Extract balanced `<span ... ttm:role="x-bg" ...>...</span>` blocks
+    // using depth-aware tag matching so nested word `<span>` elements inside
+    // background vocals never truncate at the first inner `</span>`.
+    final bgOpenPattern = RegExp(
+      r'<span\b([^>]*ttm:role\s*=\s*"x-bg"[^>]*)>',
       dotAll: true,
       caseSensitive: false,
     );
-    final bodyWithoutBg = pBody.replaceAllMapped(bgSpanPattern, (bgMatch) {
-      final bgAttrs = parseAttrs(bgMatch.group(1) ?? '');
-      final inner = bgMatch.group(2) ?? '';
+    final anySpanTagPattern = RegExp(
+      r'<(/?)span\b([^>]*)>',
+      dotAll: true,
+      caseSensitive: false,
+    );
+
+    final bgMatchesList = <({int start, int end, String attrs, String inner})>[];
+    var searchFrom = 0;
+    while (searchFrom < pBody.length) {
+      final openMatch = bgOpenPattern.firstMatch(pBody.substring(searchFrom));
+      if (openMatch == null) break;
+      final openStart = searchFrom + openMatch.start;
+      final openEnd = searchFrom + openMatch.end;
+      final attrsRaw = openMatch.group(1) ?? '';
+
+      var depth = 1;
+      var closeStart = -1;
+      var closeEnd = -1;
+      for (final tag in anySpanTagPattern.allMatches(pBody, openEnd)) {
+        final isClosing = tag.group(1) == '/';
+        final tagAttrs = tag.group(2) ?? '';
+        final isSelfClosing = !isClosing && tagAttrs.trimRight().endsWith('/');
+        if (isSelfClosing) continue;
+        if (isClosing) {
+          depth--;
+          if (depth == 0) {
+            closeStart = tag.start;
+            closeEnd = tag.end;
+            break;
+          }
+        } else {
+          depth++;
+        }
+      }
+
+      if (closeStart < 0) break;
+      bgMatchesList.add((
+        start: openStart,
+        end: closeEnd,
+        attrs: attrsRaw,
+        inner: pBody.substring(openEnd, closeStart),
+      ));
+      searchFrom = closeEnd;
+    }
+
+    final bodyWithoutBgBuf = StringBuffer();
+    var bodyCursor = 0;
+    for (final bgMatch in bgMatchesList) {
+      bodyWithoutBgBuf.write(pBody.substring(bodyCursor, bgMatch.start));
+      bodyCursor = bgMatch.end;
+
+      final bgAttrs = parseAttrs(bgMatch.attrs);
+      final inner = bgMatch.inner;
       final bgWords = <_RawSyllable>[];
       final bgMatches = spanPattern.allMatches(inner).toList();
       for (var i = 0; i < bgMatches.length; i++) {
@@ -176,8 +241,9 @@ List<LyricLine> parseTtml(String ttmlText) {
           );
         }
       }
-      return '';
-    });
+    }
+    bodyWithoutBgBuf.write(pBody.substring(bodyCursor));
+    final bodyWithoutBg = bodyWithoutBgBuf.toString();
 
     final spanMatches = spanPattern.allMatches(bodyWithoutBg).toList();
     for (var i = 0; i < spanMatches.length; i++) {

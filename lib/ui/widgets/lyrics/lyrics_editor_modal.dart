@@ -8,6 +8,7 @@ import '../../../core/metadata/embedded_metadata_writer.dart';
 import '../../../core/metadata/pending_tag_write_service.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/storage/app_storage_guard.dart';
+import '../../../core/utils/path_utils.dart';
 import '../../../models/track.dart';
 import '../../shell/main_shell.dart';
 import '../../theme/aura_theme.dart';
@@ -143,7 +144,7 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
   void _invalidateLyricsIfNeeded() {
     ref.invalidate(trackLyricsSourcePrefProvider(widget.track.path));
     final activePath = ref.read(playbackStateProvider).currentTrackPath;
-    if (activePath == widget.track.path) {
+    if (activePath != null && pathsEqual(activePath, widget.track.path)) {
       ref.invalidate(currentLyricsProvider);
     }
   }
@@ -255,8 +256,9 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
         );
       }
     } else {
+      final activePath = ref.read(playbackStateProvider).currentTrackPath;
       final isActivePlaying =
-          ref.read(playbackStateProvider).currentTrackPath == widget.track.path;
+          activePath != null && pathsEqual(activePath, widget.track.path);
       if (isActivePlaying) {
         if (!EmbeddedMetadataWriter.isSupportedPath(widget.track.path)) {
           res = const LyricsOperationResult(
@@ -354,8 +356,9 @@ class _LyricsEditorBodyState extends ConsumerState<_LyricsEditorBody> {
         _selectedFormat,
       );
     } else {
+      final activePath = ref.read(playbackStateProvider).currentTrackPath;
       final isActivePlaying =
-          ref.read(playbackStateProvider).currentTrackPath == widget.track.path;
+          activePath != null && pathsEqual(activePath, widget.track.path);
       if (isActivePlaying) {
         if (!await AppStorageGuard.ensureFullAccess(context: context)) {
           res = const LyricsOperationResult(

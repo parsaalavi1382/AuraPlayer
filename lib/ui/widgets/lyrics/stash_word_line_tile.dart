@@ -179,13 +179,14 @@ class _StashSyllableRendererState extends State<_StashSyllableRenderer>
               child: switch (item) {
                 _StashLineItem() => _StashWordLineTile(
                     item: item,
-                    index: index,
-                    activeIndex: _activeIndex,
                     clockMs: widget.clockMs,
                     look: widget.look,
                     leadStyle: leadStyle,
                     bgStyle: bgStyle,
-                    onTap: () => widget.onLineTap(item.startMs),
+                    onTap: () {
+                      resetUserScroll();
+                      widget.onLineTap(item.startMs);
+                    },
                   ),
                 _StashInterludeItemData() => _StashInterludeTile(
                     item: item,
@@ -203,8 +204,6 @@ class _StashSyllableRendererState extends State<_StashSyllableRenderer>
 
 class _StashWordLineTile extends StatefulWidget {
   final _StashLineItem item;
-  final int index;
-  final ValueNotifier<int> activeIndex;
   final ValueNotifier<int> clockMs;
   final _StashLyricsLook look;
   final TextStyle leadStyle;
@@ -213,8 +212,6 @@ class _StashWordLineTile extends StatefulWidget {
 
   const _StashWordLineTile({
     required this.item,
-    required this.index,
-    required this.activeIndex,
     required this.clockMs,
     required this.look,
     required this.leadStyle,
@@ -228,7 +225,6 @@ class _StashWordLineTile extends StatefulWidget {
 
 class _StashWordLineTileState extends State<_StashWordLineTile> {
   late int _phase;
-  late int _activeIdx;
 
   @override
   void initState() {
@@ -238,9 +234,7 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
       widget.item.startMs,
       widget.item.endMs,
     );
-    _activeIdx = widget.activeIndex.value;
     widget.clockMs.addListener(_onClock);
-    widget.activeIndex.addListener(_onActiveChange);
   }
 
   @override
@@ -250,18 +244,12 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
       oldWidget.clockMs.removeListener(_onClock);
       widget.clockMs.addListener(_onClock);
     }
-    if (oldWidget.activeIndex != widget.activeIndex) {
-      oldWidget.activeIndex.removeListener(_onActiveChange);
-      widget.activeIndex.addListener(_onActiveChange);
-    }
     _onClock();
-    _onActiveChange();
   }
 
   @override
   void dispose() {
     widget.clockMs.removeListener(_onClock);
-    widget.activeIndex.removeListener(_onActiveChange);
     super.dispose();
   }
 
@@ -273,13 +261,6 @@ class _StashWordLineTileState extends State<_StashWordLineTile> {
     );
     if (nextPhase != _phase && mounted) {
       setState(() => _phase = nextPhase);
-    }
-  }
-
-  void _onActiveChange() {
-    final nextActive = widget.activeIndex.value;
-    if (nextActive != _activeIdx && mounted) {
-      setState(() => _activeIdx = nextActive);
     }
   }
 

@@ -10,6 +10,7 @@ import 'package:xml/xml.dart';
 
 import '../metadata/pending_tag_write_service.dart';
 import '../storage/app_storage_guard.dart';
+import '../utils/path_utils.dart';
 import 'embedded_lyrics_writer.dart';
 
 /// Supported lyrics storage sources in resolution priority order.
@@ -133,7 +134,8 @@ class LyricsStorageService {
     assert(format.isSidecar);
     final root = await _resolveFallbackRoot();
     if (root == null) return null;
-    final hash = sha1.convert(utf8.encode(trackPath)).toString();
+    final hash =
+        sha1.convert(utf8.encode(normalizePathKey(trackPath))).toString();
     return File(p.join(root.path, 'lyrics', '$hash.${format.ext}'));
   }
 
@@ -332,18 +334,33 @@ class LyricsStorageService {
 
   static Future<void> _atomicWrite(File target, String content) async {
     final tmp = File('${target.path}.aura_tmp');
+    final bak = File('${target.path}.aura_bak');
+    var movedToBackup = false;
     try {
       tmp.writeAsStringSync(content, flush: true);
       if (target.existsSync()) {
-        target.deleteSync();
+        if (bak.existsSync()) {
+          bak.deleteSync();
+        }
+        target.renameSync(bak.path);
+        movedToBackup = true;
       }
       tmp.renameSync(target.path);
+      if (movedToBackup && bak.existsSync()) {
+        try {
+          bak.deleteSync();
+        } catch (_) {}
+      }
     } catch (_) {
       try {
         if (tmp.existsSync()) tmp.deleteSync();
       } catch (_) {}
-      // Direct write fallback when rename across mount points is unsupported.
-      target.writeAsStringSync(content, flush: true);
+      if (movedToBackup && bak.existsSync() && !target.existsSync()) {
+        try {
+          bak.renameSync(target.path);
+        } catch (_) {}
+      }
+      rethrow;
     }
   }
 

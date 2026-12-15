@@ -86,11 +86,7 @@ final currentTrackProvider = Provider<Track?>((ref) {
   final currentPath =
       ref.watch(playbackStateProvider.select((s) => s.currentTrackPath));
   if (currentPath == null) return null;
-  final tracks = ref.watch(libraryProvider.select((s) => s.tracks));
-  for (final t in tracks) {
-    if (t.path == currentPath) return t;
-  }
-  return null;
+  return ref.watch(libraryProvider.select((s) => s.trackByPath(currentPath)));
 });
 
 /// Per-track persisted lyrics display source (`'auto'` or `'ttml'`/`'json'`/

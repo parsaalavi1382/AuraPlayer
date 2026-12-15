@@ -43,6 +43,7 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
 
   bool _placed = false;
   bool _dragging = false;
+  bool _isProgrammaticScroll = false;
   int _lastTargetIndex = -1;
   Timer? _graceTimer;
 
@@ -59,6 +60,26 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
     scrollController.dispose();
   }
 
+  /// Cancels any active manual-scroll grace window (e.g. when the user taps a
+  /// lyric line to seek directly to it).
+  void resetUserScroll() {
+    _dragging = false;
+    _graceTimer?.cancel();
+    _graceTimer = null;
+  }
+
+  void _startGraceTimer() {
+    _graceTimer?.cancel();
+    _graceTimer = Timer(
+      const Duration(milliseconds: stashUserScrollGraceMs),
+      () {
+        if (mounted && !_dragging && _lastTargetIndex >= 0) {
+          _glideTo(_lastTargetIndex, anchorPx: currentAnchorPx, animated: true);
+        }
+      },
+    );
+  }
+
   void onScrollNotification(ScrollNotification notification, int currentTarget) {
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
@@ -66,15 +87,17 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
       _graceTimer?.cancel();
     } else if (notification is ScrollEndNotification && _dragging) {
       _dragging = false;
-      _graceTimer?.cancel();
-      _graceTimer = Timer(
-        const Duration(milliseconds: stashUserScrollGraceMs),
-        () {
-          if (mounted && !_dragging && _lastTargetIndex >= 0) {
-            _glideTo(_lastTargetIndex, anchorPx: currentAnchorPx, animated: true);
-          }
-        },
-      );
+      _startGraceTimer();
+    } else if (!_isProgrammaticScroll && !_dragging) {
+      // Desktop mouse-wheel / trackpad scroll notifications have dragDetails == null.
+      if (notification is UserScrollNotification &&
+          notification.direction != ScrollDirection.idle) {
+        _startGraceTimer();
+      } else if (notification is ScrollUpdateNotification &&
+          notification.dragDetails == null &&
+          (notification.scrollDelta?.abs() ?? 0.0) > 0.5) {
+        _startGraceTimer();
+      }
     }
   }
 
@@ -87,13 +110,18 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
     final target = index.clamp(0, itemKeys.length - 1);
     if (target == _lastTargetIndex && _placed) return;
     _lastTargetIndex = target;
-    if (_dragging) return;
+    if (_dragging || (_graceTimer?.isActive ?? false)) return;
 
     final animated = _placed;
     _placed = true;
     final gen = ++_followGen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _dragging || gen != _followGen) return;
+      if (!mounted ||
+          _dragging ||
+          (_graceTimer?.isActive ?? false) ||
+          gen != _followGen) {
+        return;
+      }
       _glideTo(target, anchorPx: currentAnchorPx, animated: animated);
     });
   }
@@ -124,14 +152,19 @@ mixin _FollowLiveLineMixin<T extends StatefulWidget> on State<T> {
 
     if ((targetOffset - scrollController.offset).abs() < 1.0) return;
 
-    if (animated) {
-      await scrollController.animateTo(
-        targetOffset,
-        duration: const Duration(milliseconds: stashFollowMs),
-        curve: Curves.fastOutSlowIn,
-      );
-    } else {
-      scrollController.jumpTo(targetOffset);
+    _isProgrammaticScroll = true;
+    try {
+      if (animated) {
+        await scrollController.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: stashFollowMs),
+          curve: Curves.fastOutSlowIn,
+        );
+      } else {
+        scrollController.jumpTo(targetOffset);
+      }
+    } finally {
+      _isProgrammaticScroll = false;
     }
   }
 }
