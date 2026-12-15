@@ -1,35 +1,123 @@
 <div align="center">
-  <h1>🎵 AuraPlayer</h1>
-  <p><strong>A Sleek, Native, Offline-First Cross-Platform Music Player</strong></p>
-  <p>
-    <img src="https://img.shields.io/badge/v2.0%20Flutter%20Edition-Coming%20Soon-orange?style=for-the-badge&logo=flutter" alt="v2.0 Coming Soon" />
-    <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-blue?style=for-the-badge" alt="Platforms" />
-    <img src="https://img.shields.io/badge/Legacy%20Release-v1.1.1%20(Python%20%2F%20PyQt6)-brightgreen?style=for-the-badge&logo=python" alt="Legacy v1.1.1" />
-  </p>
+
+# AuraPlayer
+
+**A lightweight, offline-first cross-platform music player built with Flutter & Dart**  
+*Complete v2 rewrite replacing the legacy Python/PyQt6 v1 implementation*
+
+[![CI](https://github.com/parsaalavi1382/AuraPlayer/actions/workflows/ci.yml/badge.svg)](https://github.com/parsaalavi1382/AuraPlayer/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v2.0.0--beta.1-blue)](https://github.com/parsaalavi1382/AuraPlayer/releases)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey)](#platform-support)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
+
+<p>
+  <img src="docs/screenshots/desktop_library.png" alt="AuraPlayer Desktop Library" width="48%" />
+  &nbsp;
+  <img src="docs/screenshots/desktop_player.png" alt="AuraPlayer Desktop Player" width="48%" />
+</p>
+<p>
+  <img src="docs/screenshots/mobile_library.jpg" alt="AuraPlayer Mobile Library" width="32%" />
+  &nbsp;
+  <img src="docs/screenshots/mobile_player.jpg" alt="AuraPlayer Mobile Player" width="32%" />
+</p>
+
 </div>
 
 ---
 
-## 🚧 Coming Soon: AuraPlayer v2.0 (Cross-Platform Flutter Rewrite)
+## Platform Support
 
-AuraPlayer is undergoing a complete, ground-up native rewrite in **Flutter & Dart** to bring the offline-first music experience to **both Desktop and Mobile** (`Windows`, `macOS`, `Linux`, `Android`, and `iOS`).
-
-### ✨ What’s Coming in v2.0
-* **True 5-Platform Native Experience:** A single unified codebase delivering a full-featured desktop interface (resizable columns, hover cover previews, right-click context menus) alongside a smooth, gesture-friendly mobile UI.
-* **Word-by-Word Synchronized Lyrics:** Supports **Word-by-Word** (Apple Music & Enhanced `<mm:ss.xx>` LRC), **Line-Synced** (`[mm:ss.xx]`), and **Plain** lyrics with 60/120fps theme-adaptive illumination and blurred album-art backdrops.
-* **Smart Incremental Library & Multi-Artist Support:** Instant startup via persistent SQLite caching, automatic artist splitting (`feat.`, `&`, `,`, `/`), and dedicated Artist, Album, Genre, and Playlist views.
-* **Native OS Media Controls & Audio Device Routing:** Seamless integration with **Windows SMTC**, **macOS Now Playing**, **Linux MPRIS**, **Android Media Notifications**, and **iOS Lock Screen** controls, plus per-app audio output device selection on desktop.
-* **Fluid Lottie Micro-Interactions & Dynamic Themes:** Smooth Lottie-animated playback controls and adaptive color palettes extracted directly from your album artwork.
-
-> 📢 **Stay Tuned:** Official v2.0 releases are coming soon! Join our Telegram channel **[@Auraplayer_app](https://t.me/Auraplayer_app)** for development updates, previews, and release announcements.
+| Platform | Status | Notes |
+| --- | --- | --- |
+| **Windows** | `Official Release (Tested)` | Installer (`.exe`) & Portable (`.zip`) in GitHub Releases. |
+| **Android** | `Official Release (Tested)` | Direct `.apk` in GitHub Releases. |
+| **Linux** | `Source Build / Community Help Wanted` | Builds from source; seeking community testing & packaging. |
+| **macOS** | `Source Build / Community Help Wanted` | Builds from source; seeking community testing & entitlements/packaging help. |
+| **iOS** | `Source Build / Community Help Wanted` | Builds from source; seeking community testing & signing/packaging help. |
 
 ---
 
-## 📦 Legacy Desktop Release (`v1.1.1`)
+## Key Features
 
-Looking for the previous Python/PyQt6 desktop edition? You can still download the compiled **v1.1.1** binaries from the **[Releases](https://github.com/parsaalavi1382/AuraPlayer/releases)** page.
+### Word-by-Word Synced Lyrics & Built-in Editor
+- Supports **`.ttml`** (syllable/word-level timing), **`.lrc`** (line-synced and enhanced word-level), **`.json`** timed lyrics, **`.txt`** plain lyrics, and **embedded** lyrics tags.
+- Smooth spring-based word-by-word and syllable-level animation with background vocal rendering and instrumental interlude indicators.
+- Built-in multi-format **Lyrics Editor** with live format detection, per-track active source override, and two-layer sidecar + embedded tag persistence.
 
+<p align="center">
+  <img src="docs/screenshots/lyrics_demo.gif" alt="AuraPlayer Word-by-Word Synced Lyrics Demo" width="75%" />
+</p>
 
-## Acknowledgments
+### Audio Engine & Library Management
+- **Gapless playback** with a dual backend architecture: `media_kit` on desktop and `just_audio` on mobile.
+- Multi-format audio support including **FLAC**, **WAV**, **M4A**, **MP3**, and **OGG**.
+- Automatic missing-track recovery, fast alphabetical and date-added scrubbing, and resilient SQLite library caching.
 
-- Synced and word-by-word lyrics motion, physics, and visual layout are ported from and inspired by [Stash](https://github.com/rawnaldclark/Stash) (GPL-3.0), which itself takes visual inspiration from Spicy Lyrics.
+### Embedded Metadata & Smart Organization
+- Built-in **Track**, **Album**, and **Artist** metadata & cover art editor, including **deferred tag writing** for actively playing tracks so playback is never interrupted.
+- Configurable **multi-artist** and **multi-genre** separator splitting with drag-and-drop chip reordering and inline editing.
+- Custom playlists and smart playlists (Favorites, Recently Added, Most Played, etc.).
+
+### Native OS Integration & Privacy
+- **100% offline-first**: zero accounts, zero tracking, and zero telemetry.
+- Native **Windows SMTC** (System Media Transport Controls) and **Android MediaSession** lock-screen/notification controls (including Shuffle and Repeat actions).
+- Desktop keyboard shortcuts for playback, volume, search, and navigation.
+
+---
+
+## Installation
+
+### Windows
+1. Download **`AuraPlayer-v2.0.0-beta.1-windows-setup.exe`** (installer) or **`AuraPlayer-v2.0.0-beta.1-windows-portable.zip`** (portable) from [GitHub Releases](https://github.com/parsaalavi1382/AuraPlayer/releases).
+2. If Windows Defender SmartScreen appears on unsigned beta binaries, click **More info** → **Run anyway**.
+
+### Android
+1. Download **`AuraPlayer-v2.0.0-beta.1-android.apk`** from [GitHub Releases](https://github.com/parsaalavi1382/AuraPlayer/releases).
+2. Open the APK on your device and allow **Install unknown apps** for your browser or file manager if prompted.
+
+---
+
+## Building from Source
+
+### Desktop (Windows / Linux / macOS)
+```bash
+git clone https://github.com/parsaalavi1382/AuraPlayer.git
+cd AuraPlayer
+flutter pub get
+flutter test
+```
+
+Run on your target desktop platform:
+```bash
+# Windows
+flutter run -d windows
+
+# Linux (requires libmpv / mpv development libraries installed)
+flutter run -d linux
+
+# macOS
+flutter run -d macos
+```
+
+### Mobile (Android / iOS)
+```bash
+# Android (connected device or emulator)
+flutter run
+
+# iOS (on macOS with Xcode configured)
+flutter run -d ios
+```
+
+---
+
+## Contributing & License
+
+Contributions are warmly welcome! We are especially looking for community help testing and polishing **Linux**, **macOS**, and **iOS** builds, as well as beta feedback via [GitHub Issues](https://github.com/parsaalavi1382/AuraPlayer/issues) and [GitHub Discussions](https://github.com/parsaalavi1382/AuraPlayer/discussions).
+
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, architecture notes, and PR guidelines.
+- See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+AuraPlayer is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.
+
+### Acknowledgments
+- Inspired by [Stash](https://github.com/rawnaldclark/Stash) for synced word-by-word lyrics rendering concepts.
