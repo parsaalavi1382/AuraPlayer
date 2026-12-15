@@ -13,14 +13,14 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 
 <p>
-  <img src="docs/screenshots/desktop_library.png" alt="AuraPlayer Desktop Library" width="48%" />
+  <img src="Docs/screenshots/desktop_library.png" alt="AuraPlayer Desktop Library" width="48%" />
   &nbsp;
-  <img src="docs/screenshots/desktop_player.png" alt="AuraPlayer Desktop Player" width="48%" />
+  <img src="Docs/screenshots/desktop_player.png" alt="AuraPlayer Desktop Player" width="48%" />
 </p>
 <p>
-  <img src="docs/screenshots/mobile_library.jpg" alt="AuraPlayer Mobile Library" width="32%" />
+  <img src="Docs/screenshots/mobile_library.jpg" alt="AuraPlayer Mobile Library" width="32%" />
   &nbsp;
-  <img src="docs/screenshots/mobile_player.jpg" alt="AuraPlayer Mobile Player" width="32%" />
+  <img src="Docs/screenshots/mobile_player.jpg" alt="AuraPlayer Mobile Player" width="32%" />
 </p>
 
 </div>
@@ -47,7 +47,7 @@
 - Built-in multi-format **Lyrics Editor** with live format detection, per-track active source override, and two-layer sidecar + embedded tag persistence.
 
 <p align="center">
-  <img src="docs/screenshots/lyrics_demo.gif" alt="AuraPlayer Word-by-Word Synced Lyrics Demo" width="75%" />
+  <img src="Docs/screenshots/lyrics_demo.gif" alt="AuraPlayer Word-by-Word Synced Lyrics Demo" width="75%" />
 </p>
 
 ### Audio Engine & Library Management
